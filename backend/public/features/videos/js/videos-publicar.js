@@ -1,5 +1,5 @@
 /* ================================================================
-   CSARIEL'S · VIDEOS · PUBLICAR · ENTRADA v5.5
+   CSARIEL'S · VIDEOS · PUBLICAR · ENTRADA v5.6
    ================================================================
    ORQUESTADOR · CARGA INTELIGENTE · ALTO RENDIMIENTO
 
@@ -11,15 +11,14 @@
    - Delegación dinámica de funciones sin referencias obsoletas.
    - Diagnóstico de carga y tiempos de inicialización.
 
-   v5.5:
-   - Al publicar, los ajustes de publicación vuelven a sus valores por
-     defecto (tema vacío, descarga permitida, sin contenido sensible,
-     sin meme) y el idioma se recalcula. El envoltorio de
-     csResetFormularioPublicacion conserva la función original de
-     publicar-preview.js y no la reemplaza.
-   - Estilo suave del letrero «¿Te interesa?» del visor en la página de
-     videos. Solo cambia apariencia; no mueve el letrero.
+   v5.6:
+   - Se quita el estilo del letrero «¿Te interesa?». Ahora lo define
+     solo visor-media-global.css (v1.7), que sirve al feed y al perfil
+     público. Este archivo ya no inyecta CSS del visor.
+   - Se mantiene el reinicio de ajustes de publicación al publicar
+     (csResetFormularioPublicacion envuelve la función original).
 
+   v5.5: reinicio de ajustes al publicar.
    v5.4: el puente window.subirVideo ya NO sobrescribe la función real
    de videos-cola.js.
 
@@ -38,7 +37,7 @@
 
     window.__csarielsVideosPublicarLoaded = true;
 
-    var VERSION = '5.5.0';
+    var VERSION = '5.6.0';
     var BASE = '/features/videos/js/publicar/';
 
     var inicio = Date.now();
@@ -254,62 +253,6 @@
     ].join('\n');
 
     /* ============================================================
-       2b. ESTILO SUAVE DEL LETRERO «¿TE INTERESA?» (visor)
-       Solo apariencia. No cambia posición, tamaño de contenedor ni
-       el comportamiento de los botones.
-       ============================================================ */
-
-    var CSS_VISOR_LETRERO_SUTIL = [
-        '.vmg-notif {',
-        'background:rgba(10,14,22,.42)!important;',
-        'border:1px solid rgba(255,255,255,.10)!important;',
-        'box-shadow:none!important;',
-        'padding:5px 8px!important;',
-        'border-radius:999px!important;',
-        'gap:6px!important;',
-        'opacity:.85;',
-        'max-width:calc(100% - 96px)!important;',
-        'backdrop-filter:none!important;',
-        '-webkit-backdrop-filter:none!important;',
-        '}',
-
-        '.vmg-notif-texto {',
-        'font-size:.7rem!important;',
-        'font-weight:500!important;',
-        'color:rgba(255,255,255,.80)!important;',
-        'white-space:nowrap;',
-        '}',
-
-        '.vmg-notif-texto svg {',
-        'width:12px!important;',
-        'height:12px!important;',
-        '}',
-
-        '.vmg-notif-acciones {',
-        'gap:4px!important;',
-        '}',
-
-        '.vmg-notif-btn {',
-        'padding:4px 9px!important;',
-        'font-size:.66rem!important;',
-        'background:transparent!important;',
-        'border-width:1px!important;',
-        'border-radius:999px!important;',
-        'white-space:nowrap;',
-        '}',
-
-        '.vmg-notif-si {',
-        'border-color:rgba(0,229,255,.45)!important;',
-        'color:#7fdcff!important;',
-        '}',
-
-        '.vmg-notif-no {',
-        'border-color:rgba(255,255,255,.18)!important;',
-        'color:rgba(255,255,255,.70)!important;',
-        '}'
-    ].join('\n');
-
-    /* ============================================================
        3. INYECCIÓN DE CSS
        ============================================================ */
 
@@ -332,10 +275,6 @@
 
     function inyectarEstilosRespaldo() {
         return inyectarEstilo('cs-composer-respaldo', CSS_RESPALDO_COMPOSITOR);
-    }
-
-    function inyectarEstiloVisorSutil() {
-        return inyectarEstilo('cs-visor-letrero-sutil', CSS_VISOR_LETRERO_SUTIL);
     }
 
     /* ============================================================
@@ -765,11 +704,6 @@
             inyectarEstilosRespaldo
         );
 
-        paso(
-            'estilo suave del letrero del visor',
-            inyectarEstiloVisorSutil
-        );
-
         var N = ns();
 
         if (!validarModulos()) {
@@ -1038,11 +972,6 @@
     paso(
         'estilos iniciales',
         inyectarEstilosRespaldo
-    );
-
-    paso(
-        'estilo suave del letrero del visor',
-        inyectarEstiloVisorSutil
     );
 
     iniciar().catch(function (e) {
