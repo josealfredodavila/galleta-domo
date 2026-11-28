@@ -1,6 +1,11 @@
 /* ================================================================
-   VISOR-MEDIA-GLOBAL.CSS · Csariel's · v1.6
+   VISOR-MEDIA-GLOBAL.CSS · Csariel's · v1.7
    Prefijo vmg- para no chocar con ningún otro estilo.
+   Cambios v1.7:
+   - Letrero «¿Te interesa?» más sutil: fondo translúcido, borde
+     tenue, texto y botones más pequeños, sin sombra fuerte.
+   - Se quita backdrop-filter del letrero (costoso en Android).
+   - La posición y el ancho del letrero no cambian.
    Cambios v1.6:
    - Reacciones dentro del visor (.vmg) transparentes y flotantes
      sobre el video sin cápsula, borde ni fondo oscuro.
@@ -340,7 +345,8 @@
     transform: scale(1.2);
 }
 
-/* LETRERO DISCRETO «¿TE INTERESA?» */
+/* LETRERO SUTIL «¿TE INTERESA?»
+   Translúcido, compacto y sin sombra fuerte. No cambia su posición. */
 .vmg-notif {
     position: absolute;
     left: 50%;
@@ -349,17 +355,16 @@
     z-index: 6;
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    padding: 7px 11px;
+    gap: 6px;
+    padding: 5px 8px;
     border-radius: 999px;
-    background: rgba(10, 14, 22, 0.84);
+    background: rgba(10, 14, 22, 0.42);
     color: #fff;
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
-    border: 1px solid rgba(255, 255, 255, 0.16);
+    border: 1px solid rgba(255, 255, 255, 0.10);
     width: max-content;
-    max-width: calc(100% - 28px);
-    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.4);
+    max-width: calc(100% - 96px);
+    box-shadow: none;
+    opacity: 0.85;
     transition: opacity 0.25s ease, transform 0.25s ease;
 }
 
@@ -371,56 +376,56 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    font-size: 12px;
-    font-weight: 600;
-    color: rgba(255, 255, 255, 0.95);
+    font-size: 11px;
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.80);
     white-space: nowrap;
 }
 
 .vmg-notif-texto svg {
-    width: 15px;
-    height: 15px;
+    width: 12px;
+    height: 12px;
     flex-shrink: 0;
 }
 
 .vmg-notif-acciones {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: 4px;
 }
 
 .vmg-notif-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    padding: 5px 10px;
+    padding: 4px 9px;
     border-radius: 999px;
-    border: 1px solid rgba(255, 255, 255, 0.2);
-    background: rgba(255, 255, 255, 0.06);
-    color: #fff;
-    font-size: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    background: transparent;
+    color: rgba(255, 255, 255, 0.70);
+    font-size: 11px;
     cursor: pointer;
     transition: background 0.15s ease, border-color 0.15s ease;
     white-space: nowrap;
 }
 
 .vmg-notif-btn:hover {
-    background: rgba(255, 255, 255, 0.14);
-    border-color: rgba(255, 255, 255, 0.35);
+    background: rgba(255, 255, 255, 0.10);
+    border-color: rgba(255, 255, 255, 0.30);
 }
 
 .vmg-notif-si {
-    border-color: rgba(0, 229, 255, 0.55);
-    color: #b9f5ff;
+    border-color: rgba(0, 229, 255, 0.45);
+    color: #7fdcff;
 }
 
 .vmg-notif-si:hover {
-    background: rgba(0, 229, 255, 0.16);
+    background: rgba(0, 229, 255, 0.12);
 }
 
 .vmg-notif-no {
     border-color: rgba(255, 255, 255, 0.16);
-    color: rgba(255, 255, 255, 0.85);
+    color: rgba(255, 255, 255, 0.70);
 }
 
 /* HOJA DE ACCIONES */
