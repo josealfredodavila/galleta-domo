@@ -1,5 +1,5 @@
 // ================================================================
-// CSARIEL'S · VIDEOS · COLA DE SUBIDA (v1.2)
+// CSARIEL'S · VIDEOS · COLA DE SUBIDA (v1.3)
 // ================================================================
 // Subida de videos en segundo plano con reintentos.
 // Flujo por cada item:
@@ -8,16 +8,20 @@
 //   3. registrado → pide el procesamiento a /api/video/queue
 //   4. jobId      → se sigue hasta 'completado' o 'fallido'
 //
+// v1.3:
+//  - Cada item guarda los metadatos de publicación: temaId, idiomaId,
+//    permitirDescarga, esSensible y permiteMeme. Los items anteriores
+//    (sin esos campos) usan valores por defecto.
+//  - Esos metadatos se envían en el body de POST /api/video/queue.
+//  - Un 400 del servidor (dato inválido) ya no se reintenta: el item se
+//    descarta y se muestra el motivo en la tarjeta de subida.
+//  - Un fallo fatal ya no muestra el mensaje de cuota por error.
+//
 // v1.2:
-//  - No depende de las utilidades de videos-utils.js: tiene sus propias
-//    funciones de sesión, red y lectura de JSON. Antes, si faltaba una
-//    de esas utilidades, la subida fallaba sin mostrar nada.
-//  - Si falta alguna clave de videos-config.js usa un valor por defecto.
-//  - Si el navegador deja vacío el tipo del video (pasa en Android),
-//    se deduce por la extensión antes de subirlo.
-//  - Los errores se muestran en la tarjeta de subida (#colaEstado),
-//    para que se vean sin abrir la consola.
-//  - Cancelar (#colaCancelar) queda conectado aquí.
+//  - Funciones propias de sesión, red y lectura de JSON.
+//  - Deduce el tipo MIME por extensión cuando file.type viene vacío.
+//  - Errores visibles en la tarjeta de subida (#colaEstado).
+//  - Cancelar (#colaCancelar) conectado.
 // Expuesto en window.VideosApp.cola y window.subirVideo.
 // ================================================================
 
@@ -151,6 +155,29 @@
 
     function jsonSeguro(datos) {
         return datos && typeof datos === 'object' ? datos : {};
+    }
+
+    /* Metadatos de publicación de un item. Items antiguos usan valores por defecto. */
+    function metaPublicacionDe(it) {
+        return {
+            temaId: it.temaId || null,
+            idiomaId: it.idiomaId || null,
+            permitirDescarga: it.permitirDescarga !== false,
+            esSensible: it.esSensible === true,
+            permiteMeme: it.permiteMeme === true
+        };
+    }
+
+    /* Metadatos actuales del formulario (ajustes de publicación). */
+    function metaPublicacionActual() {
+        var ns = (window.VideosPublicarNS && window.VideosPublicarNS.state) || {};
+        return {
+            temaId: ns.temaId || null,
+            idiomaId: ns.idiomaId || null,
+            permitirDescarga: ns.permitirDescarga !== false,
+            esSensible: ns.esSensible === true,
+            permiteMeme: ns.permiteMeme === true
+        };
     }
 
     /* ----------------------------------------------------------------
@@ -361,7 +388,7 @@
                 await colaGuardar(it);
             }
 
-            // Etapa 3: pedir el procesamiento del video
+            // Etapa 3: pedir el procesamiento del video (con metadatos de publicación)
             if (it.etapa === 'registrado') {
                 var q = await fetchConTimeout(C.ENDPOINT_COLA_VIDEO, {
                     method: 'POST',
@@ -369,18 +396,25 @@
                         'Content-Type': 'application/json',
                         'Authorization': 'Bearer ' + session.access_token
                     },
-                    body: JSON.stringify({
+                    body: JSON.stringify(Object.assign({
                         videoId: it.videoId,
                         videoUrl: it.url,
                         bucket: 'videos',
                         filePath: it.path,
                         audioUrl: it.sonidoUrl || null
-                    })
+                    }, metaPublicacionDe(it)))
                 }, C.TIMEOUT_COLA_MS);
 
                 var qj = jsonSeguro(await leerJson(q));
                 if (!q.ok || !qj.success || !qj.jobId) {
-                    throw errorEtapa('Procesamiento', q, qj);
+                    var fe = errorEtapa('Procesamiento', q, qj);
+                    // 400: dato inválido del servidor. No tiene sentido reintentar.
+                    if (q.status === 400) {
+                        fe.fatal = true;
+                        fe.mensajeUsuario = 'No se pudo publicar tu video: ' +
+                            String(qj.error || 'datos no válidos') + '.';
+                    }
+                    throw fe;
                 }
 
                 it.jobId = qj.jobId;
@@ -401,9 +435,12 @@
                 S.mensajeError = '';
                 if (e.cuota && window.VideosPublicar && typeof window.VideosPublicar.mostrarAvisoCuota === 'function') {
                     window.VideosPublicar.mostrarAvisoCuota(e.cuota);
-                } else {
+                } else if (e.cuota) {
                     S.mensajeError = 'No se pudo publicar tu video: se alcanzó el límite de tu espacio.';
                     mostrarToast('No se pudo publicar tu video', 'error', 4500);
+                } else {
+                    S.mensajeError = e.mensajeUsuario || 'No se pudo publicar tu video.';
+                    mostrarToast(S.mensajeError, 'error', 4500);
                 }
                 return false;
             }
@@ -509,6 +546,8 @@
         var titulo = valorInputSeguro('inputTituloVideo').trim();
         var descripcion = valorInputSeguro('inputDescripcionVideo').trim();
 
+        var meta = metaPublicacionActual();
+
         var item = {
             id: 'v' + Date.now() + '-' + Math.random().toString(36).slice(2, 8),
             creado: Date.now(),
@@ -522,6 +561,11 @@
             ubicacionNombre: pub.ubicacionNombre || null,
             latitud: pub.latitud || null,
             longitud: pub.longitud || null,
+            temaId: meta.temaId,
+            idiomaId: meta.idiomaId,
+            permitirDescarga: meta.permitirDescarga,
+            esSensible: meta.esSensible,
+            permiteMeme: meta.permiteMeme,
             etapa: 'pendiente',
             intentos: 0,
             siguienteIntento: 0,
