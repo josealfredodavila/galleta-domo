@@ -1,5 +1,5 @@
 /* ================================================================
-   CSARIEL'S · VIDEOS · PUBLICAR · ENTRADA v5.4
+   CSARIEL'S · VIDEOS · PUBLICAR · ENTRADA v5.5
    ================================================================
    ORQUESTADOR · CARGA INTELIGENTE · ALTO RENDIMIENTO
 
@@ -11,10 +11,17 @@
    - Delegación dinámica de funciones sin referencias obsoletas.
    - Diagnóstico de carga y tiempos de inicialización.
 
+   v5.5:
+   - Al publicar, los ajustes de publicación vuelven a sus valores por
+     defecto (tema vacío, descarga permitida, sin contenido sensible,
+     sin meme) y el idioma se recalcula. El envoltorio de
+     csResetFormularioPublicacion conserva la función original de
+     publicar-preview.js y no la reemplaza.
+   - Estilo suave del letrero «¿Te interesa?» del visor en la página de
+     videos. Solo cambia apariencia; no mueve el letrero.
+
    v5.4: el puente window.subirVideo ya NO sobrescribe la función real
-   de videos-cola.js. Antes la v5.3 la reemplazaba por un puente que
-   no tenía subirVideo, y el botón Publicar lanzaba error.
-   El puente solo se define si no existe ninguna función previa.
+   de videos-cola.js.
 
    NO modifica tablas, RPC, Supabase, rutas ni almacenamiento.
    NO reconstruye los módulos existentes.
@@ -31,7 +38,7 @@
 
     window.__csarielsVideosPublicarLoaded = true;
 
-    var VERSION = '5.4.0';
+    var VERSION = '5.5.0';
     var BASE = '/features/videos/js/publicar/';
 
     var inicio = Date.now();
@@ -247,24 +254,88 @@
     ].join('\n');
 
     /* ============================================================
+       2b. ESTILO SUAVE DEL LETRERO «¿TE INTERESA?» (visor)
+       Solo apariencia. No cambia posición, tamaño de contenedor ni
+       el comportamiento de los botones.
+       ============================================================ */
+
+    var CSS_VISOR_LETRERO_SUTIL = [
+        '.vmg-notif {',
+        'background:rgba(10,14,22,.42)!important;',
+        'border:1px solid rgba(255,255,255,.10)!important;',
+        'box-shadow:none!important;',
+        'padding:5px 8px!important;',
+        'border-radius:999px!important;',
+        'gap:6px!important;',
+        'opacity:.85;',
+        'max-width:calc(100% - 96px)!important;',
+        'backdrop-filter:none!important;',
+        '-webkit-backdrop-filter:none!important;',
+        '}',
+
+        '.vmg-notif-texto {',
+        'font-size:.7rem!important;',
+        'font-weight:500!important;',
+        'color:rgba(255,255,255,.80)!important;',
+        'white-space:nowrap;',
+        '}',
+
+        '.vmg-notif-texto svg {',
+        'width:12px!important;',
+        'height:12px!important;',
+        '}',
+
+        '.vmg-notif-acciones {',
+        'gap:4px!important;',
+        '}',
+
+        '.vmg-notif-btn {',
+        'padding:4px 9px!important;',
+        'font-size:.66rem!important;',
+        'background:transparent!important;',
+        'border-width:1px!important;',
+        'border-radius:999px!important;',
+        'white-space:nowrap;',
+        '}',
+
+        '.vmg-notif-si {',
+        'border-color:rgba(0,229,255,.45)!important;',
+        'color:#7fdcff!important;',
+        '}',
+
+        '.vmg-notif-no {',
+        'border-color:rgba(255,255,255,.18)!important;',
+        'color:rgba(255,255,255,.70)!important;',
+        '}'
+    ].join('\n');
+
+    /* ============================================================
        3. INYECCIÓN DE CSS
        ============================================================ */
 
-    function inyectarEstilosRespaldo() {
+    function inyectarEstilo(id, css) {
         if (!document.head) return false;
 
-        if (document.getElementById('cs-composer-respaldo')) {
+        if (document.getElementById(id)) {
             return true;
         }
 
         var st = document.createElement('style');
 
-        st.id = 'cs-composer-respaldo';
-        st.textContent = CSS_RESPALDO_COMPOSITOR;
+        st.id = id;
+        st.textContent = css;
 
         document.head.appendChild(st);
 
         return true;
+    }
+
+    function inyectarEstilosRespaldo() {
+        return inyectarEstilo('cs-composer-respaldo', CSS_RESPALDO_COMPOSITOR);
+    }
+
+    function inyectarEstiloVisorSutil() {
+        return inyectarEstilo('cs-visor-letrero-sutil', CSS_VISOR_LETRERO_SUTIL);
     }
 
     /* ============================================================
@@ -601,7 +672,85 @@
     }
 
     /* ============================================================
-       13. INICIALIZACIÓN DEL ECOSISTEMA
+       13. AJUSTES DE PUBLICACIÓN: REINICIO AL PUBLICAR
+       ============================================================ */
+
+    /* Vuelve los ajustes a sus valores por defecto y recalcula el idioma.
+       Si el módulo de ajustes no existe, no hace nada. */
+    function reiniciarAjustesPublicacion() {
+        var N = ns();
+
+        if (!N || !N.ajustes || !N.ui) return Promise.resolve(false);
+
+        N.ajustes.resetAjustes();
+
+        paso('sincronizar ajustes (reinicio)', function () {
+            if (typeof N.ui.sincronizarAjustes === 'function') {
+                N.ui.sincronizarAjustes();
+            }
+        });
+
+        return Promise.resolve()
+            .then(function () {
+                return N.ajustes.idiomaPredeterminado();
+            })
+            .then(function (idioma) {
+                if (idioma) {
+                    N.ajustes.setAjuste('idiomaId', idioma);
+                }
+
+                if (typeof N.ui.sincronizarAjustes === 'function') {
+                    N.ui.sincronizarAjustes();
+                }
+
+                return true;
+            })
+            .catch(function (e) {
+                console.warn(
+                    '[VideosPublicar] No se pudo recalcular el idioma:',
+                    e && e.message ? e.message : e
+                );
+
+                return false;
+            });
+    }
+
+    /* Envuelve csResetFormularioPublicacion (la usa videos-cola.js al
+       encolar una publicación). Conserva la función anterior: si existe,
+       se llama primero; si no, se usa el reinicio de vista previa del
+       módulo preview. Se instala una sola vez. */
+    function instalarResetPublicacion() {
+        if (window.__csResetPublicacionInstalado) return true;
+
+        window.__csResetPublicacionInstalado = true;
+
+        var previo = typeof window.csResetFormularioPublicacion === 'function'
+            ? window.csResetFormularioPublicacion
+            : null;
+
+        window.csResetFormularioPublicacion = function () {
+            try {
+                if (previo) {
+                    previo();
+                } else {
+                    var preview = obtenerModulo('preview');
+
+                    if (preview && typeof preview.resetFormularioPublicacion === 'function') {
+                        preview.resetFormularioPublicacion();
+                    }
+                }
+            } catch (e) {
+                console.error('[VideosPublicar] Error reiniciando el formulario:', e);
+            }
+
+            return reiniciarAjustesPublicacion();
+        };
+
+        return true;
+    }
+
+    /* ============================================================
+       14. INICIALIZACIÓN DEL ECOSISTEMA
        ============================================================ */
 
     function arrancar() {
@@ -614,6 +763,11 @@
         paso(
             'estilos de respaldo',
             inyectarEstilosRespaldo
+        );
+
+        paso(
+            'estilo suave del letrero del visor',
+            inyectarEstiloVisorSutil
         );
 
         var N = ns();
@@ -699,6 +853,11 @@
         );
 
         paso(
+            'reinicio de ajustes al publicar',
+            instalarResetPublicacion
+        );
+
+        paso(
             'restauración de borradores',
             function () {
                 if (typeof N.borradores.restaurarLocal === 'function') {
@@ -720,7 +879,7 @@
     }
 
     /* ============================================================
-       14. INICIALIZACIÓN SEGURA
+       15. INICIALIZACIÓN SEGURA
        ============================================================ */
 
     function iniciar() {
@@ -749,7 +908,7 @@
     }
 
     /* ============================================================
-       15. CONTRATO PÚBLICO
+       16. CONTRATO PÚBLICO
        ============================================================ */
 
     window.VideosPublicar = {
@@ -782,6 +941,9 @@
 
         resetFormularioPublicacion:
             delegar('preview', 'resetFormularioPublicacion'),
+
+        resetAjustesPublicacion:
+            reiniciarAjustesPublicacion,
 
         refrescarFeedAutomatico:
             delegar('preview', 'refrescarFeedAutomatico'),
@@ -844,7 +1006,7 @@
     };
 
     /* ============================================================
-       16. PUENTE window.subirVideo (solo si no existe)
+       17. PUENTE window.subirVideo (solo si no existe)
        videos-cola.js define la función real de subida. Este puente
        NUNCA la sobrescribe: solo se define si todavía no existe, y
        en ese caso avisa con un error claro en lugar de fallar en
@@ -868,7 +1030,7 @@
     }
 
     /* ============================================================
-       17. ARRANQUE
+       18. ARRANQUE
        ============================================================ */
 
     paso('puente subirVideo', puenteSubirVideo);
@@ -876,6 +1038,11 @@
     paso(
         'estilos iniciales',
         inyectarEstilosRespaldo
+    );
+
+    paso(
+        'estilo suave del letrero del visor',
+        inyectarEstiloVisorSutil
     );
 
     iniciar().catch(function (e) {
