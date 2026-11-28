@@ -1,11 +1,23 @@
 /* ================================================================
-   CSARIEL'S · VIDEOS · PUBLICAR · INTERFAZ COMÚN (v1)
+   CSARIEL'S · VIDEOS · PUBLICAR · INTERFAZ COMÚN (v2)
    ================================================================
    Segundo módulo de la división de videos-publicar.js.
    - Toast propio (.cs-toast) y confirmación (.cs-confirm-*).
    - Marca de agua (escudo con la "C") sobre los videos.
    - Estilos inyectados del compositor (una sola vez).
    - Botones ♪ y ◆ del header.
+   - Panel «Ajustes de publicación» dentro del formulario:
+     tema, idioma, permitir descarga, contenido sensible y meme.
+
+   v2:
+   - Panel de ajustes. Los valores se guardan en NS.state con
+     NS.ajustes.setAjuste, así cola y subida los leen directamente.
+   - Si no hay catálogos (error de red), el panel muestra una nota y
+     la publicación sigue sin tema ni idioma.
+   - Se reintenta al cargar la página hasta que el formulario exista.
+   - Si el usuario inicia sesión después, el idioma por defecto se
+     vuelve a calcular (solo si él no eligió uno).
+
    Los botones llaman a NS.sheets al hacer clic, porque las hojas se
    cargan después de este archivo.
    Expuesto en NS.ui y en window.csToast / window.csConfirm (contrato).
@@ -154,7 +166,7 @@
        ESTILOS DEL COMPOSITOR (una sola inyección)
        Componentes que no están en videos-publicar.css: pestañas, filas de
        sonidos y ubicaciones, estados de reproducción, vista previa modal,
-       borradores y marca de agua.
+       borradores, marca de agua y panel de ajustes de publicación.
        ---------------------------------------------------------------- */
 
     function inyectarEstilosExtra() {
@@ -436,10 +448,65 @@
 
             .cs-btn-primary:not(:disabled):active { transform: scale(.97); }
 
+            /* ---- Panel de ajustes de publicación (v2) ---- */
+            .cs-ajustes {
+                display: flex; flex-direction: column; gap: 10px;
+                margin: 10px 0 12px;
+                padding: 12px;
+                background: rgba(255,255,255,.03);
+                border: 1px solid rgba(255,255,255,.08);
+                border-radius: 12px;
+            }
+            .cs-aj-titulo {
+                font-size: .66rem; letter-spacing: .12em; text-transform: uppercase;
+                color: #7fdcff; font-weight: 700;
+            }
+            .cs-aj-fila { display: flex; flex-direction: column; gap: 4px; }
+            .cs-aj-fila label { font-size: .7rem; color: #9fb4c8; }
+            .cs-aj-fila select {
+                background: #0b1410; color: #fff;
+                border: 1px solid rgba(255,255,255,.15);
+                border-radius: 8px; padding: 9px 10px;
+                font-size: .85rem; font-family: inherit;
+            }
+            .cs-aj-fila select:focus-visible { outline: 2px solid #00f0ff; outline-offset: 2px; }
+            .cs-aj-fila select:disabled { opacity: .5; }
+            .cs-aj-switch {
+                position: relative;
+                display: flex; align-items: center; gap: 10px;
+                cursor: pointer; font-size: .8rem; color: #e6eef5;
+            }
+            .cs-aj-switch input {
+                position: absolute; opacity: 0; width: 0; height: 0; margin: 0;
+            }
+            .cs-aj-pista {
+                width: 38px; height: 22px; border-radius: 999px; flex-shrink: 0;
+                background: rgba(255,255,255,.15);
+                position: relative;
+                transition: background .2s ease;
+            }
+            .cs-aj-pista::after {
+                content: ''; position: absolute; top: 3px; left: 3px;
+                width: 16px; height: 16px; border-radius: 50%;
+                background: #fff;
+                transition: transform .2s ease;
+            }
+            .cs-aj-switch input:checked + .cs-aj-pista {
+                background: linear-gradient(90deg, #ff2bd6, #00f0ff);
+            }
+            .cs-aj-switch input:checked + .cs-aj-pista::after {
+                transform: translateX(16px);
+            }
+            .cs-aj-switch input:focus-visible + .cs-aj-pista {
+                outline: 2px solid #00f0ff; outline-offset: 2px;
+            }
+            .cs-aj-nota { font-size: .66rem; color: #7d8f9f; line-height: 1.4; }
+
             @media (prefers-reduced-motion: reduce) {
                 .cs-sonido-item, .cs-fav-btn.on, #csPreviewBadge { animation: none !important; }
                 .cs-eq:not(.cs-eq-live) .cs-eq-bar { animation: none !important; height: 14px; }
                 .cs-sonido-item.cs-cargando .cs-sonido-play-ico { animation: none !important; }
+                .cs-aj-pista, .cs-aj-pista::after { transition: none !important; }
             }
         `;
         document.head.appendChild(st);
@@ -487,6 +554,264 @@
     }
 
     /* ----------------------------------------------------------------
+       PANEL DE AJUSTES DE PUBLICACIÓN (v2)
+       ---------------------------------------------------------------- */
+
+    var ajustesListeners = false;
+    var ajustesIntentos = 0;
+    var MAX_INTENTOS_AJUSTES = 40;
+
+    /* Crea un switch (checkbox estilizado) con su etiqueta. */
+    function crearSwitch(id, texto) {
+        var label = document.createElement('label');
+        label.className = 'cs-aj-switch';
+        label.setAttribute('for', id);
+
+        var input = document.createElement('input');
+        input.type = 'checkbox';
+        input.id = id;
+
+        var pista = document.createElement('span');
+        pista.className = 'cs-aj-pista';
+        pista.setAttribute('aria-hidden', 'true');
+
+        var txt = document.createElement('span');
+        txt.className = 'cs-aj-txt';
+        txt.textContent = texto;
+
+        label.appendChild(input);
+        label.appendChild(pista);
+        label.appendChild(txt);
+        return label;
+    }
+
+    /* Crea el bloque completo del panel (sin datos todavía). */
+    function construirPanelAjustes() {
+        var panel = document.createElement('div');
+        panel.id = 'csAjustes';
+        panel.className = 'cs-ajustes';
+
+        var titulo = document.createElement('div');
+        titulo.className = 'cs-aj-titulo';
+        titulo.textContent = vt('videos_ajustes_titulo', 'Ajustes de publicación');
+        panel.appendChild(titulo);
+
+        var filaTema = document.createElement('div');
+        filaTema.className = 'cs-aj-fila';
+        var lblTema = document.createElement('label');
+        lblTema.setAttribute('for', 'csAjTema');
+        lblTema.textContent = vt('videos_ajustes_tema', 'Tema');
+        var selTema = document.createElement('select');
+        selTema.id = 'csAjTema';
+        filaTema.appendChild(lblTema);
+        filaTema.appendChild(selTema);
+        panel.appendChild(filaTema);
+
+        var filaIdioma = document.createElement('div');
+        filaIdioma.className = 'cs-aj-fila';
+        var lblIdioma = document.createElement('label');
+        lblIdioma.setAttribute('for', 'csAjIdioma');
+        lblIdioma.textContent = vt('videos_ajustes_idioma', 'Idioma');
+        var selIdioma = document.createElement('select');
+        selIdioma.id = 'csAjIdioma';
+        filaIdioma.appendChild(lblIdioma);
+        filaIdioma.appendChild(selIdioma);
+        panel.appendChild(filaIdioma);
+
+        panel.appendChild(crearSwitch('csAjDescarga', vt('videos_ajustes_descarga', 'Permitir descargar')));
+        panel.appendChild(crearSwitch('csAjSensible', vt('videos_ajustes_sensible', 'Contenido sensible')));
+        panel.appendChild(crearSwitch('csAjMeme', vt('videos_ajustes_meme', 'Permitir usar como meme')));
+
+        var nota = document.createElement('div');
+        nota.id = 'csAjNota';
+        nota.className = 'cs-aj-nota';
+        panel.appendChild(nota);
+
+        return panel;
+    }
+
+    /* Llena un <select> con una opción vacía y las opciones del catálogo. */
+    function llenarSelect(sel, opcionVacia, lista, textoDe, valorActual) {
+        sel.innerHTML = '';
+
+        var vacia = document.createElement('option');
+        vacia.value = '';
+        vacia.textContent = opcionVacia;
+        sel.appendChild(vacia);
+
+        lista.forEach(function (item) {
+            var op = document.createElement('option');
+            op.value = item.id;
+            op.textContent = textoDe(item);
+            sel.appendChild(op);
+        });
+
+        sel.value = valorActual && lista.some(function (x) { return x.id === valorActual; })
+            ? valorActual
+            : '';
+    }
+
+    /* Pinta las opciones y el estado de los controles según NS.state. */
+    function sincronizarAjustes() {
+        var cat = NS.state.catalogos || { temas: [], idiomas: [], error: false };
+
+        var selTema = $('csAjTema');
+        var selIdioma = $('csAjIdioma');
+
+        if (selTema) {
+            llenarSelect(
+                selTema,
+                vt('videos_ajustes_sin_tema', 'Sin tema'),
+                cat.temas,
+                function (t) { return (t.emoji ? t.emoji + ' ' : '') + t.nombre; },
+                NS.state.temaId
+            );
+            selTema.disabled = cat.temas.length === 0;
+        }
+
+        if (selIdioma) {
+            llenarSelect(
+                selIdioma,
+                vt('videos_ajustes_sin_idioma', 'Sin idioma'),
+                cat.idiomas,
+                function (i) { return i.nombre_nativo || i.nombre || i.codigo; },
+                NS.state.idiomaId
+            );
+            selIdioma.disabled = cat.idiomas.length === 0;
+        }
+
+        var d = $('csAjDescarga');
+        var s = $('csAjSensible');
+        var m = $('csAjMeme');
+        if (d) d.checked = NS.state.permitirDescarga !== false;
+        if (s) s.checked = NS.state.esSensible === true;
+        if (m) m.checked = NS.state.permiteMeme === true;
+
+        var nota = $('csAjNota');
+        if (nota) {
+            var texto = '';
+            if (cat.error) {
+                texto = 'No se pudieron cargar algunas opciones. Puedes publicar igual.';
+            } else if (cat.cargado && cat.temas.length === 0) {
+                texto = 'Aún no hay temas disponibles. Puedes publicar sin tema.';
+            } else if (NS.state.permiteMeme) {
+                texto = 'Otros podrán usar tu video como meme.';
+            } else {
+                texto = 'Si permites el meme, otros podrán usar tu video en sus propias publicaciones.';
+            }
+            nota.textContent = texto;
+        }
+    }
+
+    /* Escucha los cambios de los controles una sola vez. */
+    function engancharAjustes() {
+        if (ajustesListeners) return;
+        ajustesListeners = true;
+
+        var panel = $('csAjustes');
+        if (!panel) return;
+
+        panel.addEventListener('change', function (e) {
+            var t = e.target;
+            if (!t) return;
+
+            if (t.id === 'csAjTema') {
+                NS.ajustes.setAjuste('temaId', t.value || null);
+            } else if (t.id === 'csAjIdioma') {
+                NS.ajustes.setAjuste('idiomaId', t.value || null, true);
+            } else if (t.id === 'csAjDescarga') {
+                NS.ajustes.setAjuste('permitirDescarga', t.checked);
+            } else if (t.id === 'csAjSensible') {
+                NS.ajustes.setAjuste('esSensible', t.checked);
+            } else if (t.id === 'csAjMeme') {
+                NS.ajustes.setAjuste('permiteMeme', t.checked);
+            } else {
+                return;
+            }
+
+            sincronizarAjustes();
+            document.dispatchEvent(new CustomEvent('csariels:publicacion:ajustes', {
+                detail: NS.ajustes.ajustesActuales()
+            }));
+        });
+    }
+
+    /* Inserta el panel dentro del formulario y carga los datos. Devuelve false
+       si el formulario todavía no existe (se reintenta). */
+    async function inyectarAjustesPublicacion() {
+        if (!NS.ajustes) return false;
+
+        var form = $('formSubirVideo');
+        if (!form) return false;
+
+        if (!$('csAjustes')) {
+            var panel = construirPanelAjustes();
+            var barra = form.querySelector('.pf-composer-barra');
+            if (barra && barra.parentNode) {
+                barra.parentNode.insertBefore(panel, barra);
+            } else {
+                form.appendChild(panel);
+            }
+        }
+
+        if (!NS.state.catalogos.cargado) {
+            await NS.ajustes.cargarCatalogos();
+        }
+
+        if (!NS.state.idiomaManual && !NS.state.idiomaId) {
+            var idioma = await NS.ajustes.idiomaPredeterminado();
+            if (idioma) NS.ajustes.setAjuste('idiomaId', idioma);
+        }
+
+        engancharAjustes();
+        sincronizarAjustes();
+        return true;
+    }
+
+    /* Reintenta hasta que el formulario exista (la hoja puede cargarse después). */
+    function iniciarAjustesCuandoListo() {
+        inyectarAjustesPublicacion().then(function (ok) {
+            if (!ok && ajustesIntentos++ < MAX_INTENTOS_AJUSTES) {
+                setTimeout(iniciarAjustesCuandoListo, 250);
+            }
+        }).catch(function (e) {
+            U.warn('Ajustes de publicación no disponibles:', e && e.message ? e.message : e);
+        });
+    }
+
+    /* Si el usuario inicia sesión después de cargar la página, recalcula el
+       idioma por defecto (solo si él no eligió uno). */
+    function engancharCambioSesion() {
+        var sb = U.getSupabaseClient();
+        if (!sb || !sb.auth || typeof sb.auth.onAuthStateChange !== 'function') return;
+        sb.auth.onAuthStateChange(function (evento) {
+            if (evento !== 'SIGNED_IN') return;
+            if (NS.state.idiomaManual) return;
+            NS.ajustes.idiomaPredeterminado().then(function (idioma) {
+                if (idioma && !NS.state.idiomaManual) {
+                    NS.ajustes.setAjuste('idiomaId', idioma);
+                    sincronizarAjustes();
+                }
+            });
+        });
+    }
+
+    /* ----------------------------------------------------------------
+       ARRANQUE DEL PANEL
+       ---------------------------------------------------------------- */
+
+    function arrancarAjustes() {
+        iniciarAjustesCuandoListo();
+        engancharCambioSesion();
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', arrancarAjustes, { once: true });
+    } else {
+        arrancarAjustes();
+    }
+
+    /* ----------------------------------------------------------------
        EXPOSICIÓN
        ---------------------------------------------------------------- */
 
@@ -499,6 +824,8 @@
         inyectarEstilosFeed: inyectarEstilosFeed,
         inyectarEstilosExtra: inyectarEstilosExtra,
         inyectarBotonesHeader: inyectarBotonesHeader,
-        actualizarBotonesSonidoUbicacion: actualizarBotonesSonidoUbicacion
+        actualizarBotonesSonidoUbicacion: actualizarBotonesSonidoUbicacion,
+        inyectarAjustesPublicacion: inyectarAjustesPublicacion,
+        sincronizarAjustes: sincronizarAjustes
     };
 })();
