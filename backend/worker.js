@@ -1,28 +1,29 @@
 /* ================================================================
    WORKER.JS - CSARIEL'S ECOSYSTEM
-   VERSIÓN v5.5 - DYNAMIC FILTER GRAPH / FFmpeg FIX
+   VERSIÓN v5.6 - SINCRONIZACIÓN DE PUBLICACIONES / FFmpeg
 
-   ACTUALIZACIONES:
-   - Construcción dinámica de entradas FFmpeg.
-   - Índices explícitos para video, logo y música.
-   - Grafo de filtros generado según las entradas reales.
-   - Etiquetas de filtros únicas y consistentes.
-   - Eliminación total de drawtext.
-   - Marca de agua PNG al 50%.
-   - Marca de agua en esquina superior izquierda.
-   - Audio original 40% + música externa 100%.
-   - Música externa en bucle.
-   - Compatibilidad R2 y Supabase Storage.
-   - Conservación segura del original.
-   - Actualización de base de datos.
-   - Limpieza de temporales.
-   - BullMQ + Redis.
+   ACTUALIZACIONES v5.6:
+   - Tras procesar el video, sincroniza public.publicaciones de forma
+     idempotente: busca por usuario_id + media_url; si existe actualiza,
+     si no existe inserta. Un reintento del job no duplica la publicación.
+   - Usa media_url como vínculo con videos (la tabla publicaciones no
+     tiene video_id).
+   - Guarda tema_id, idioma_id, permitir_descarga, es_sensible y
+     permite_meme recibidos en el job (los valida video-processor.js).
+   - Si la sincronización falla, el job falla y BullMQ reintenta. El
+     estado del video solo pasa a error_procesamiento en el último intento.
+
+   CONSERVA (v5.5):
+   - Grafo de filtros dinámico y entradas con índices explícitos.
+   - Marca de agua PNG al 50% en esquina superior izquierda.
+   - Audio original 40% + música externa 100%, música en bucle.
+   - Compatibilidad R2 y Supabase Storage, borrado seguro del original.
+   - BullMQ + Redis, limpieza de temporales, drawtext desactivado.
    ================================================================ */
 
 const { Worker } = require('bullmq');
 const IORedis = require('ioredis');
 const ffmpeg = require('fluent-ffmpeg');
-// ELIMINADO: const ffmpegPath = require('ffmpeg-static');
 const { createClient } = require('@supabase/supabase-js');
 
 const {
@@ -188,6 +189,8 @@ const COLA_NOMBRE = 'video-processing';
 const TEMP_DIR = os.tmpdir();
 
 const MAX_CONCURRENT = 1;
+
+const CONTENIDO_MAX = 2000;
 
 const LOGO_PATH = path.join(
     __dirname,
@@ -412,7 +415,7 @@ async function descargarVideoOriginal(
         maxContentLength: 200 * 1024 * 1024,
         maxBodyLength: 200 * 1024 * 1024,
         headers: {
-            'User-Agent': 'Csariels-Video-Worker/5.5'
+            'User-Agent': 'Csariels-Video-Worker/5.6'
         }
     });
 
@@ -1058,10 +1061,119 @@ async function subirVideoProcesado(
 }
 
 // ================================================================
-// ACTUALIZAR BASE DE DATOS
+// SINCRONIZAR PUBLICACIÓN (v5.6, idempotente)
+// ================================================================
+// Clave lógica: usuario_id + media_url. Si ya existe una publicación
+// con esa clave se actualiza; si no, se inserta. Un reintento del
+// job no crea filas duplicadas.
+// Nota: si dos jobs del mismo video corrieran a la vez, podría haber
+// una carrera. Con concurrency = 1 no ocurre; un índice único
+// (usuario_id, media_url) lo cerraría por completo (requiere aprobación).
 // ================================================================
 
-async function actualizarVideoDB(videoId, processedUrl) {
+function textoContenidoPublicacion(titulo, descripcion) {
+    const partes = [titulo, descripcion]
+        .map(function (t) { return typeof t === 'string' ? t.trim() : ''; })
+        .filter(Boolean);
+
+    return partes.join('\n\n').slice(0, CONTENIDO_MAX) || null;
+}
+
+async function sincronizarPublicacion(datos) {
+    const ahora = new Date().toISOString();
+
+    const campos = {
+        contenido: datos.contenido,
+        media_url: datos.mediaUrl,
+        media_type: 'video',
+        estado: 'publicado',
+        perfil_destino_id: null,
+        tema_id: datos.temaId,
+        idioma_id: datos.idiomaId,
+        permitir_descarga: datos.permitirDescarga,
+        es_sensible: datos.esSensible,
+        permite_meme: datos.permiteMeme,
+        updated_at: ahora
+    };
+
+    const { data: existentes, error: errBusca } = await supabaseAdmin
+        .from('publicaciones')
+        .select('id')
+        .eq('usuario_id', datos.usuarioId)
+        .eq('media_url', datos.mediaUrl)
+        .order('created_at', { ascending: true })
+        .limit(1);
+
+    if (errBusca) {
+        throw new Error('Error buscando publicación: ' + errBusca.message);
+    }
+
+    if (Array.isArray(existentes) && existentes.length > 0) {
+        const idExistente = existentes[0].id;
+
+        const { error: errUpd } = await supabaseAdmin
+            .from('publicaciones')
+            .update(campos)
+            .eq('id', idExistente);
+
+        if (errUpd) {
+            throw new Error('Error actualizando publicación: ' + errUpd.message);
+        }
+
+        console.log('🔁 Publicación existente actualizada:', idExistente);
+        return { id: idExistente, creada: false };
+    }
+
+    const { data: nueva, error: errIns } = await supabaseAdmin
+        .from('publicaciones')
+        .insert({
+            usuario_id: datos.usuarioId,
+            ...campos
+        })
+        .select('id')
+        .single();
+
+    if (errIns) {
+        throw new Error('Error creando publicación: ' + errIns.message);
+    }
+
+    console.log('🆕 Publicación creada:', nueva.id);
+    return { id: nueva.id, creada: true };
+}
+
+// ================================================================
+// ACTUALIZAR BASE DE DATOS
+// ================================================================
+// 1. videos → publicado, con url_video procesada.
+// 2. publicaciones → sincronización idempotente (feed Explorando).
+// Si el paso 2 falla, la excepción llega a procesarVideo y BullMQ
+// reintenta el job completo.
+// ================================================================
+
+async function actualizarVideoDB(
+    videoId,
+    processedUrl,
+    userId,
+    meta
+) {
+    const { data: fila, error: errLeer } = await supabaseAdmin
+        .from('videos')
+        .select('titulo, descripcion, usuario_id')
+        .eq('id', videoId)
+        .maybeSingle();
+
+    if (errLeer) {
+        throw new Error('Error leyendo videos: ' + errLeer.message);
+    }
+
+    if (!fila) {
+        throw new Error('Video no encontrado: ' + videoId);
+    }
+
+    if (fila.usuario_id && fila.usuario_id !== userId) {
+        throw new Error('El usuario del job no es dueño del video.');
+    }
+
     const { error } = await supabaseAdmin
         .from('videos')
         .update({
@@ -1077,6 +1189,23 @@ async function actualizarVideoDB(videoId, processedUrl) {
             error.message
         );
     }
+
+    const publicacion = await sincronizarPublicacion({
+        usuarioId: userId,
+        mediaUrl: processedUrl,
+        contenido: textoContenidoPublicacion(fila.titulo, fila.descripcion),
+        temaId: meta.temaId,
+        idiomaId: meta.idiomaId,
+        permitirDescarga: meta.permitirDescarga,
+        esSensible: meta.esSensible,
+        permiteMeme: meta.permiteMeme
+    });
+
+    console.log(
+        '📰 Publicación sincronizada:',
+        publicacion.id,
+        publicacion.creada ? '(nueva)' : '(existente)'
+    );
 
     return true;
 }
@@ -1178,6 +1307,15 @@ async function procesarVideo(job) {
 
     const keyOriginal = r2Key || filePath;
 
+    // Metadatos de publicación (v5.6). Valores por defecto seguros.
+    const meta = {
+        temaId: datos.temaId || null,
+        idiomaId: datos.idiomaId || null,
+        permitirDescarga: datos.permitirDescarga !== false,
+        esSensible: datos.esSensible === true,
+        permiteMeme: datos.permiteMeme === true
+    };
+
     const rutas = obtenerRutasTemporales(job.id);
 
     let tieneAudio = false;
@@ -1187,7 +1325,7 @@ async function procesarVideo(job) {
 
     console.log('');
     console.log('========================================');
-    console.log("🎬 CSARIEL'S VIDEO WORKER v5.5");
+    console.log("🎬 CSARIEL'S VIDEO WORKER v5.6");
     console.log('JOB:', job.id);
     console.log('VIDEO:', videoId);
     console.log('STORAGE:', usaR2 ? 'R2' : 'SUPABASE');
@@ -1410,14 +1548,16 @@ async function procesarVideo(job) {
         await job.updateProgress(90);
 
         // --------------------------------------------------------
-        // PASO 8: ACTUALIZAR BASE DE DATOS
+        // PASO 8: ACTUALIZAR BASE DE DATOS (videos + publicaciones)
         // --------------------------------------------------------
 
         console.log('💾 Actualizando base de datos...');
 
         await actualizarVideoDB(
             videoId,
-            resultado.url
+            resultado.url,
+            userId,
+            meta
         );
 
         procesado = true;
@@ -1581,11 +1721,12 @@ const healthServer = http.createServer(
                 JSON.stringify({
                     status: 'ok',
                     service: 'worker-video',
-                    version: '5.5',
+                    version: '5.6',
                     redis: redisConnection.status,
                     r2: r2Configurado,
                     dynamicFilterGraph: true,
                     explicitInputIndexes: true,
+                    publicacionSync: true,
                     watermark: true,
                     watermarkPosition: 'top-left',
                     drawtext: false,
@@ -1688,7 +1829,7 @@ process.on('unhandledRejection', function (reason) {
 
 console.log('');
 console.log('========================================');
-console.log("🎬 WORKER CSARIEL'S v5.5");
+console.log("🎬 WORKER CSARIEL'S v5.6");
 console.log('========================================');
 
 console.log('📡 Cola:', COLA_NOMBRE);
@@ -1702,6 +1843,7 @@ console.log('🎵 Música externa: 100%');
 console.log('🖼️ Marca de agua: PNG 50%');
 console.log('🔗 Filtros: GRAFO DINÁMICO');
 console.log('🔢 Entradas: ÍNDICES EXPLÍCITOS');
+console.log('📰 Publicaciones: SINCRONIZACIÓN IDEMPOTENTE');
 console.log('🚫 drawtext: DESACTIVADO');
 console.log('🎯 Limiter: 3 trabajos/minuto');
 console.log('========================================');
