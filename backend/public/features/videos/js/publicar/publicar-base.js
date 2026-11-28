@@ -1,21 +1,31 @@
 /* ================================================================
-   CSARIEL'S · VIDEOS · PUBLICAR · BASE (v1.1)
+   CSARIEL'S · VIDEOS · PUBLICAR · BASE (v1.2)
    ================================================================
    Primer módulo de la división de videos-publicar.js.
-   Contiene solo lo compartido por todos los demás módulos:
+   Contiene lo compartido por todos los demás módulos:
    - Constantes (capas z-index, configuración, claves de almacenamiento).
    - Catálogos de sonidos y ubicaciones.
-   - Estado compartido de la publicación.
+   - Estado compartido de la publicación (incluye ajustes de publicación).
+   - Catálogos de tema e idioma, con respaldo si no cargan.
    - Utilidades (DOM, texto, URLs temporales, Supabase, sesión).
    No crea interfaz ni hace peticiones de subida.
-   v1.1: MARCA_AGUA.ACTIVA = false. La marca de Sariel's ya la pone el
-         Worker al procesar el video (video-processor.js); la C del
-         frontend se quitó para no duplicarla.
+
+   v1.2:
+   - NS.state: temaId, idiomaId, permitirDescarga (true), esSensible
+     (false), permiteMeme (false).
+   - NS.ajustes: cargarCatalogos, idiomaPredeterminado, setAjuste,
+     ajustesActuales, resetAjustes. Valida que tema e idioma sean UUID
+     existentes en su catálogo antes de guardarlos.
+   - Los catálogos tienen tiempo límite. Si fallan, la publicación sigue
+     sin tema ni idioma y state.catalogos.error queda en true.
+   v1.1: MARCA_AGUA.ACTIVA = false (la marca la pone el Worker).
+
    Expuesto en window.VideosPublicarNS:
-     NS.C      → constantes
-     NS.DATA   → catálogos
-     NS.state  → estado compartido
-     NS.u      → utilidades
+     NS.C       → constantes
+     NS.DATA    → catálogos de sonidos y ubicaciones
+     NS.state   → estado compartido
+     NS.u       → utilidades
+     NS.ajustes → catálogos y ajustes de publicación
    Lo carga videos-publicar.js (entrada); no va en videos.html.
    ================================================================ */
 
@@ -67,6 +77,9 @@
 
     var SUPABASE_URL = 'https://zultnlogdoajehbswlih.supabase.co';
     var SUPABASE_STORAGE_URL = SUPABASE_URL + '/storage/v1/object/public/audios';
+
+    var TIMEOUT_CATALOGO_MS = 8000;
+    var UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
     var CONFIG = {
         PROVIDER: 'supabase',
@@ -151,7 +164,18 @@
         archivoPathRemoto: null,
         portadaPathRemoto: null,
         borradorPaths: null,
-        subiendo: false
+        subiendo: false,
+
+        /* Ajustes de publicación (v1.2). Los lee cola/subida al encolar. */
+        temaId: null,
+        idiomaId: null,
+        permitirDescarga: true,
+        esSensible: false,
+        permiteMeme: false,
+        idiomaManual: false,
+
+        /* Catálogos de tema e idioma. cargado = ya se intentó cargar. */
+        catalogos: { temas: [], idiomas: [], cargado: false, error: false }
     };
 
     /* URLs de objeto creadas (para liberarlas al salir). */
@@ -307,6 +331,170 @@
         return null;
     }
 
+    /* Ejecuta una promesa con tiempo límite. */
+    function conTimeout(promesa, ms) {
+        var id = null;
+        var limite = new Promise(function (_, reject) {
+            id = setTimeout(function () { reject(new Error('timeout')); }, ms);
+        });
+        return Promise.race([Promise.resolve(promesa), limite]).finally(function () {
+            clearTimeout(id);
+        });
+    }
+
+    /* ----------------------------------------------------------------
+       AJUSTES DE PUBLICACIÓN (tema, idioma, descarga, sensible, meme)
+       ---------------------------------------------------------------- */
+
+    function esUuid(valor) {
+        return typeof valor === 'string' && UUID_RE.test(valor);
+    }
+
+    /* Carga temas e idiomas activos. Si falla, deja listas vacías y error = true.
+       La publicación sigue funcionando sin tema ni idioma. */
+    async function cargarCatalogos() {
+        var sb = getSupabaseClient();
+        var temas = [];
+        var idiomas = [];
+        var error = false;
+
+        if (!sb) {
+            error = true;
+        } else {
+            try {
+                var rt = await conTimeout(
+                    sb.from('temas')
+                        .select('id, nombre, emoji, orden')
+                        .eq('activo', true)
+                        .order('orden', { ascending: true }),
+                    TIMEOUT_CATALOGO_MS
+                );
+                if (rt.error) throw rt.error;
+                temas = (rt.data || []).filter(function (t) {
+                    return t && esUuid(t.id) && typeof t.nombre === 'string' && t.nombre;
+                });
+            } catch (e) {
+                error = true;
+                warn('Temas no disponibles:', e && e.message ? e.message : e);
+            }
+
+            try {
+                var ri = await conTimeout(
+                    sb.from('idiomas_sistema')
+                        .select('id, codigo, nombre, nombre_nativo, bandera')
+                        .eq('activo', true)
+                        .order('nombre', { ascending: true }),
+                    TIMEOUT_CATALOGO_MS
+                );
+                if (ri.error) throw ri.error;
+                idiomas = (ri.data || []).filter(function (i) {
+                    return i && esUuid(i.id) && typeof i.codigo === 'string' && i.codigo;
+                });
+            } catch (e2) {
+                error = true;
+                warn('Idiomas no disponibles:', e2 && e2.message ? e2.message : e2);
+            }
+        }
+
+        state.catalogos = { temas: temas, idiomas: idiomas, cargado: true, error: error };
+        return state.catalogos;
+    }
+
+    /* Idioma por defecto: el primero de usuarios_idiomas_contenido que esté en el
+       catálogo; si no hay, español (es); si tampoco, null. */
+    async function idiomaPredeterminado() {
+        var idiomas = state.catalogos.idiomas || [];
+        if (!idiomas.length) return null;
+
+        var ids = idiomas.map(function (i) { return i.id; });
+
+        try {
+            var sesion = await obtenerSesion();
+            var sb = getSupabaseClient();
+            if (sesion && sb) {
+                var r = await conTimeout(
+                    sb.from('usuarios_idiomas_contenido')
+                        .select('idioma_id')
+                        .eq('usuario_id', sesion.user.id)
+                        .limit(10),
+                    TIMEOUT_CATALOGO_MS
+                );
+                var filas = (r && r.data) || [];
+                for (var i = 0; i < filas.length; i++) {
+                    var candidato = filas[i] && filas[i].idioma_id;
+                    if (ids.indexOf(candidato) !== -1) return candidato;
+                }
+            }
+        } catch (e) {
+            warn('Idioma del usuario no disponible:', e && e.message ? e.message : e);
+        }
+
+        var es = idiomas.find(function (x) { return x.codigo === 'es'; });
+        return es ? es.id : null;
+    }
+
+    /* Guarda un ajuste validado. Devuelve true si se aplicó. */
+    function setAjuste(clave, valor, manual) {
+        switch (clave) {
+            case 'temaId': {
+                if (valor === null || valor === undefined || valor === '') {
+                    state.temaId = null;
+                    return true;
+                }
+                if (!esUuid(valor)) return false;
+                var tema = state.catalogos.temas.find(function (t) { return t.id === valor; });
+                if (!tema) return false;
+                state.temaId = valor;
+                return true;
+            }
+            case 'idiomaId': {
+                if (valor === null || valor === undefined || valor === '') {
+                    state.idiomaId = null;
+                    if (manual) state.idiomaManual = true;
+                    return true;
+                }
+                if (!esUuid(valor)) return false;
+                var idioma = state.catalogos.idiomas.find(function (i) { return i.id === valor; });
+                if (!idioma) return false;
+                state.idiomaId = valor;
+                if (manual) state.idiomaManual = true;
+                return true;
+            }
+            case 'permitirDescarga':
+                state.permitirDescarga = valor !== false;
+                return true;
+            case 'esSensible':
+                state.esSensible = valor === true;
+                return true;
+            case 'permiteMeme':
+                state.permiteMeme = valor === true;
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /* Copia de solo lectura de los ajustes actuales. */
+    function ajustesActuales() {
+        return {
+            temaId: state.temaId,
+            idiomaId: state.idiomaId,
+            permitirDescarga: state.permitirDescarga,
+            esSensible: state.esSensible,
+            permiteMeme: state.permiteMeme
+        };
+    }
+
+    /* Vuelve a los valores por defecto. El idioma se vuelve a calcular en la interfaz. */
+    function resetAjustes() {
+        state.temaId = null;
+        state.idiomaId = null;
+        state.permitirDescarga = true;
+        state.esSensible = false;
+        state.permiteMeme = false;
+        state.idiomaManual = false;
+    }
+
     /* ----------------------------------------------------------------
        EXPOSICIÓN
        ---------------------------------------------------------------- */
@@ -358,6 +546,15 @@
         urlPublicaBorrador: urlPublicaBorrador,
         getSupabaseClient: getSupabaseClient,
         obtenerSesion: obtenerSesion,
-        buscarSonidoPorId: buscarSonidoPorId
+        buscarSonidoPorId: buscarSonidoPorId,
+        esUuid: esUuid
+    };
+
+    NS.ajustes = {
+        cargarCatalogos: cargarCatalogos,
+        idiomaPredeterminado: idiomaPredeterminado,
+        setAjuste: setAjuste,
+        ajustesActuales: ajustesActuales,
+        resetAjustes: resetAjustes
     };
 })();
