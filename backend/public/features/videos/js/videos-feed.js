@@ -1,17 +1,23 @@
 // ================================================================
-// CSARIEL'S · VIDEOS · FEED (v3)
+// CSARIEL'S · VIDEOS · FEED (v4)
 // ================================================================
 // Carga y render del carrusel de videos.
-// v3 · arranque rápido y precarga ligera:
-// - El feed pinta en cuanto llegan los videos; las reacciones se
-//   completan después sin repintar el carrusel.
-// - Primera tarjeta sincrónica; el resto en lotes por frame.
-// - Precarga por ventana: activo "auto", siguiente "metadata",
-//   lejanos sin red (src removido) para no saturar memoria.
-// - Estado inicial "Cargando…" y estado de error con reintento.
-// - Pestaña Comunidad espera a que los contactos estén listos.
-// - Mantiene pausa por cámara/visibilidad, scrub, señales y
-//   recuperación básica de video.
+//
+// v4 · Explorando conectado a recomendación:
+// - La pestaña Explorando (para_ti) consume GET /api/recomendacion/feed
+//   con el token de sesión. Si falla, no hay sesión o no hay items
+//   publicados, vuelve al comportamiento anterior (tabla videos).
+// - Cada item de recomendación se vincula con su fila de videos por
+//   url_video = media_url. Así reacciones, comentarios, reportes y
+//   borrado usan el id de videos; votos y eventos usan el id de
+//   publicaciones (item_id).
+// - Eventos en lote a POST /api/recomendacion/eventos: impression
+//   (60 % visible durante 1 s), view_start, progress (50 %) y complete.
+//   Cada evento tiene event_id único; el servidor ignora repetidos.
+// - Votos «Me interesa» / «No me interesa» (votarInteres, votoDe).
+// - Comunidad y Puebla siguen usando la tabla videos.
+// - Respeta permitir_descarga (lo usa videos-menu.js).
+//
 // Lo que NO hace este módulo (vive en otros):
 //   navegación y observador  → videos-navegacion.js (VA.navegacion)
 //   audio y autoplay         → videos-audio.js      (VA.audio)
@@ -37,6 +43,30 @@
     var ICONO = U.ICONO;
     var RG = window.ReaccionesGlobal;
 
+    /* ---------------- Endpoints y tablas ---------------- */
+
+    var ENDPOINT_FEED_REC = '/api/recomendacion/feed';
+    var ENDPOINT_EVENTOS = '/api/recomendacion/eventos';
+    var ENDPOINT_INTERES = '/api/recomendacion/interes';
+    var TABLA_INTERES = 'recomendacion_interes';
+    var LIMITE_FEED_REC = 20;
+    var TIMEOUT_REC_MS = 8000;
+
+    /* ---------------- Eventos de recomendación ---------------- */
+
+    var EVENTOS_FLUSH_MS = 4000;
+    var EVENTOS_MAX_COLA = 10;
+    var EVENTOS_LOTE_MAX = 50;
+    var EVENTOS_COLA_TOPE = 200;
+    var IMPRESION_MS = 1000;
+    var UMBRAL_VISIBLE = 0.6;
+    var UMBRAL_PROGRESO = 0.5;
+
+    /* ---------------- Columnas de consulta ---------------- */
+
+    var COLUMNAS_VIDEO_COMPLETAS = 'id, titulo, descripcion, url_video, url_miniatura, usuario_id, reproducciones, likes, comentarios, created_at, sonido_id, sonido_nombre, ubicacion_nombre, latitud, longitud';
+    var COLUMNAS_VIDEO_BASICAS = 'id, titulo, descripcion, url_video, url_miniatura, usuario_id, reproducciones, likes, comentarios, created_at';
+
     /* ---------------- Estado interno (no público) ---------------- */
 
     // Pausa automática por cámara/visibilidad, independiente de la pausa manual.
@@ -57,6 +87,27 @@
     var ultimoIndiceVentana = -1;
     var TAM_LOTE_RENDER = 5;
 
+    // Recomendación (Explorando).
+    var feedExplorandoRec = [];
+    var fuenteExplorando = 'bandeja';   // 'rec' | 'bandeja'
+    var explorandoListo = false;
+    var requestIdRec = null;
+    var rankingRec = null;
+    var votosInteres = new Map();       // publicacion_id → 'interesa' | 'no_interesa'
+
+    // Eventos.
+    var sesionEventosId = generarUuid();
+    var tokenCache = null;
+    var colaEventos = [];
+    var flushTimer = null;
+    var enviandoEventos = false;
+    var observadorImpresion = null;
+    var impresionTimers = new Map();
+    var impresionEnviada = new Set();
+    var viewStartEnviado = new Set();
+    var progresoEnviado = new Set();
+    var completadoEnviado = new Set();
+
     /* ---------------- Utilidades de programación ---------------- */
 
     function programar(fn) {
@@ -71,6 +122,44 @@
         renderPromise = new Promise(function (r) { resolver = r; });
         renderResolve = resolver;
         return resolver;
+    }
+
+    /* Identificador único para eventos y sesión. */
+    function generarUuid() {
+        if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+            return window.crypto.randomUUID();
+        }
+        return 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+    }
+
+    function fetchConTimeout(url, opts, ms) {
+        var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+        var temporizador = ctrl ? setTimeout(function () { ctrl.abort(); }, ms) : null;
+        var o = Object.assign({}, opts || {});
+        if (ctrl) o.signal = ctrl.signal;
+        return fetch(url, o).finally(function () {
+            if (temporizador) clearTimeout(temporizador);
+        });
+    }
+
+    /* ---------------- Sesión y token ---------------- */
+
+    async function sesionActual() {
+        var sb = VA.cliente();
+        if (!sb) return null;
+        try {
+            var r = await sb.auth.getSession();
+            return (r && r.data && r.data.session) || null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    /* Token en memoria. Se actualiza en cada petición que lo necesita. */
+    async function tokenSesion() {
+        var s = await sesionActual();
+        tokenCache = s ? s.access_token : null;
+        return tokenCache;
     }
 
     /* ---------------- Reacciones: cache de lectura ---------------- */
@@ -163,28 +252,42 @@
             cargaPendiente = true;
             return cargaEnCurso;
         }
-        cargaEnCurso = ejecutarCarga().then(function () {
+
+        cargaEnCurso = (async function () {
+            await Promise.all([
+                cargarBandeja().then(function () {
+                    if (!esExplorando()) renderFeed();
+                }),
+                cargarExplorando()
+            ]);
+
+            renderFeed();
+
+            var ids = idsParaReacciones();
+            cargarReaccionesDeVideos(ids).then(function () {
+                refrescarReacciones();
+            });
+        })().then(function () {
             cargaEnCurso = null;
             if (cargaPendiente) {
                 cargaPendiente = false;
                 cargarVideos();
             }
         });
+
         return cargaEnCurso;
     }
 
-    /* Consulta con join al autor. Pinta en cuanto hay datos y completa
-       las reacciones después. Si el join falla, reintenta sin él. */
-    async function ejecutarCarga() {
+    /* Tabla videos: base para Comunidad, Puebla y respaldo de Explorando.
+       Pinta nada por sí sola: renderFeed decide cuándo. */
+    async function cargarBandeja() {
         var sb = VA.cliente();
         if (!sb) {
             S.errorCarga = !S.videosPublicados.length;
-            renderFeed();
             return;
         }
 
-        var columnasConAutor = 'id, titulo, descripcion, url_video, url_miniatura, usuario_id, reproducciones, likes, comentarios, created_at, sonido_id, sonido_nombre, ubicacion_nombre, latitud, longitud, usuarios:usuario_id (id, nombre, handle, avatar_url)';
-        var columnasBasicas = 'id, titulo, descripcion, url_video, url_miniatura, usuario_id, reproducciones, likes, comentarios, created_at';
+        var columnasConAutor = COLUMNAS_VIDEO_COMPLETAS + ', usuarios:usuario_id (id, nombre, handle, avatar_url)';
 
         try {
             var result = await sb.from(CONFIG.TABLA_VIDEOS)
@@ -197,7 +300,7 @@
             var data;
             if (result.error) {
                 var respaldo = await sb.from(CONFIG.TABLA_VIDEOS)
-                    .select(columnasBasicas)
+                    .select(COLUMNAS_VIDEO_BASICAS)
                     .eq('estado', 'publicado')
                     .eq('es_borrador', false)
                     .order('created_at', { ascending: false })
@@ -213,17 +316,147 @@
         } catch (e) {
             console.error('[Videos] Error al cargar:', e);
             S.errorCarga = !S.videosPublicados.length;
-            renderFeed();
-            return;
+        }
+    }
+
+    /* Busca en videos las filas cuya url_video coincide con las dadas. */
+    async function buscarVideosPorUrl(urls) {
+        var sb = VA.cliente();
+        if (!sb || !urls.length) return [];
+
+        var r = await sb.from(CONFIG.TABLA_VIDEOS)
+            .select(COLUMNAS_VIDEO_COMPLETAS)
+            .in('url_video', urls)
+            .eq('estado', 'publicado')
+            .eq('es_borrador', false);
+
+        if (r.error) {
+            r = await sb.from(CONFIG.TABLA_VIDEOS)
+                .select(COLUMNAS_VIDEO_BASICAS)
+                .in('url_video', urls)
+                .eq('estado', 'publicado')
+                .eq('es_borrador', false);
+        }
+        if (r.error) throw r.error;
+        return r.data || [];
+    }
+
+    /* Convierte una fila de videos + un item de recomendación en tarjeta. */
+    function tarjetaDesdeRecomendacion(row, item) {
+        return Object.assign({}, row, {
+            usuarios: {
+                id: row.usuario_id,
+                nombre: item.usuario_nombre || null,
+                handle: item.usuario_handle || null,
+                avatar_url: item.usuario_avatar_url || null
+            },
+            permitir_descarga: item.permitir_descarga !== false,
+            _recId: item.id,
+            _fuente: item.fuente || null
+        });
+    }
+
+    /* Pide el feed de recomendación y lo vincula con videos. Lanza si no se puede. */
+    async function pedirFeedRecomendacion() {
+        var token = await tokenSesion();
+        if (!token) throw new Error('sin sesión');
+
+        var r = await fetchConTimeout(ENDPOINT_FEED_REC + '?limite=' + LIMITE_FEED_REC, {
+            headers: { 'Authorization': 'Bearer ' + token }
+        }, TIMEOUT_REC_MS);
+
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+
+        var d = await r.json();
+        if (!d || d.ok !== true || !Array.isArray(d.items)) {
+            throw new Error('respuesta inválida');
         }
 
-        // Pinta primero; las reacciones llegan después sin repintar el carrusel.
-        renderFeed();
-
-        var ids = S.videosPublicados.map(function (v) { return v.id; });
-        cargarReaccionesDeVideos(ids).then(function () {
-            refrescarReacciones();
+        var items = d.items.filter(function (i) {
+            return i && i.id && i.media_url;
         });
+
+        if (!items.length) {
+            return { lista: [], requestId: d.request_id || null, ranking: d.ranking_version || null };
+        }
+
+        var filas = await buscarVideosPorUrl(items.map(function (i) { return i.media_url; }));
+        var porUrl = new Map();
+        filas.forEach(function (f) { porUrl.set(f.url_video, f); });
+
+        var lista = [];
+        items.forEach(function (it) {
+            var row = porUrl.get(it.media_url);
+            if (row) lista.push(tarjetaDesdeRecomendacion(row, it));
+        });
+
+        return {
+            lista: lista,
+            requestId: d.request_id || null,
+            ranking: d.ranking_version || null
+        };
+    }
+
+    /* Carga los votos del usuario para los items de recomendación visibles. */
+    async function cargarVotosInteres(recIds) {
+        if (!recIds.length) return;
+        var s = await sesionActual();
+        var sb = VA.cliente();
+        if (!s || !sb) return;
+
+        try {
+            var r = await sb.from(TABLA_INTERES)
+                .select('item_id, voto')
+                .eq('usuario_id', s.user.id)
+                .in('item_id', recIds);
+            if (r.error) return;
+            (r.data || []).forEach(function (v) {
+                votosInteres.set(String(v.item_id), v.voto);
+            });
+        } catch (e) {
+            console.warn('[Videos] Votos no disponibles:', e && e.message ? e.message : e);
+        }
+    }
+
+    /* Explorando: recomendación; si no funciona, la tabla videos. */
+    async function cargarExplorando() {
+        try {
+            var res = await pedirFeedRecomendacion();
+
+            if (res.lista.length) {
+                feedExplorandoRec = res.lista;
+                fuenteExplorando = 'rec';
+                requestIdRec = res.requestId;
+                rankingRec = res.ranking;
+                cargarVotosInteres(res.lista.map(function (v) { return v._recId; }));
+            } else {
+                usarRespaldoExplorando();
+            }
+        } catch (e) {
+            console.warn('[Videos] Recomendación no disponible, uso respaldo:', e && e.message ? e.message : e);
+            usarRespaldoExplorando();
+        }
+        explorandoListo = true;
+    }
+
+    function usarRespaldoExplorando() {
+        feedExplorandoRec = [];
+        fuenteExplorando = 'bandeja';
+        requestIdRec = null;
+        rankingRec = null;
+    }
+
+    /* IDs de videos para cargar reacciones, sin repetir. */
+    function idsParaReacciones() {
+        var vistos = new Set();
+        var ids = [];
+        feedExplorandoRec.concat(S.videosPublicados).forEach(function (v) {
+            if (v && v.id && !vistos.has(v.id)) {
+                vistos.add(v.id);
+                ids.push(v.id);
+            }
+        });
+        return ids;
     }
 
     /* ---------------- Filtros / pestañas ---------------- */
@@ -244,9 +477,19 @@
         }
     }
 
+    function esExplorando() {
+        return normalizarPestana(S.pestanaActiva) === 'explorando';
+    }
+
     function filtrarVideos() {
-        var lista = S.videosPublicados.slice();
         var pestana = normalizarPestana(S.pestanaActiva);
+        var lista;
+
+        if (pestana === 'explorando') {
+            lista = (fuenteExplorando === 'rec' ? feedExplorandoRec : S.videosPublicados).slice();
+        } else {
+            lista = S.videosPublicados.slice();
+        }
 
         if (pestana === 'comunidad') {
             lista = lista.filter(function (v) { return VA.sesion.sigoAlAutor(v.usuario_id); });
@@ -513,6 +756,7 @@
         card.dataset.videoId = v.id;
         card.dataset.indice = String(indice);
         card.dataset.csDecorada = '1';
+        if (v._recId) card.dataset.recId = v._recId;
         card.innerHTML = html;
 
         enlazarMedios(card, v);
@@ -662,6 +906,8 @@
             emitirSenal('stalled', v.id);
             intentarRecuperarVideo(videoEl, card, v);
         });
+
+        if (v._recId) enlazarEventosRecomendacion(card, v, videoEl);
     }
 
     /* Señal ligera de reproducción: evento DOM que otros módulos pueden escuchar. */
@@ -705,6 +951,195 @@
         }, 500 + intentos * 700);
     }
 
+    /* ---------------- Eventos de recomendación ---------------- */
+
+    /* Eventos de reproducción (view_start, progress, complete) de una tarjeta
+       de Explorando. Cada uno se envía una sola vez por item y sesión. */
+    function enlazarEventosRecomendacion(card, v, videoEl) {
+        var rid = v._recId;
+
+        videoEl.addEventListener('play', function () {
+            if (viewStartEnviado.has(rid)) return;
+            viewStartEnviado.add(rid);
+            encolarEventoRec(v, 'view_start', 1, posicionDe(card));
+        });
+
+        videoEl.addEventListener('timeupdate', function () {
+            if (progresoEnviado.has(rid) || !videoEl.duration) return;
+            if (videoEl.currentTime / videoEl.duration >= UMBRAL_PROGRESO) {
+                progresoEnviado.add(rid);
+                encolarEventoRec(v, 'progress', UMBRAL_PROGRESO, posicionDe(card));
+            }
+        });
+
+        videoEl.addEventListener('ended', function () {
+            if (completadoEnviado.has(rid)) return;
+            completadoEnviado.add(rid);
+            encolarEventoRec(v, 'complete', 1, posicionDe(card));
+        });
+    }
+
+    function posicionDe(card) {
+        return Number(card.dataset.indice) || 0;
+    }
+
+    /* Añade un evento a la cola. Solo si el video viene de recomendación. */
+    function encolarEventoRec(v, tipo, valor, posicion) {
+        if (!v || !v._recId || fuenteExplorando !== 'rec') return;
+
+        colaEventos.push({
+            event_id: generarUuid(),
+            item_id: v._recId,
+            item_tipo: 'publicacion',
+            tipo_evento: tipo,
+            valor: typeof valor === 'number' ? valor : null,
+            posicion: Number.isInteger(posicion) ? posicion : null,
+            session_id: sesionEventosId,
+            request_id: requestIdRec,
+            ranking_version: rankingRec,
+            fuente: v._fuente || null,
+            contexto: { entrada: 'explorando' }
+        });
+
+        if (colaEventos.length > EVENTOS_COLA_TOPE) {
+            colaEventos.splice(0, colaEventos.length - EVENTOS_COLA_TOPE);
+        }
+
+        if (colaEventos.length >= EVENTOS_MAX_COLA) {
+            flushEventos(false);
+        } else {
+            programarFlush();
+        }
+    }
+
+    function programarFlush() {
+        if (flushTimer) return;
+        flushTimer = setTimeout(function () {
+            flushTimer = null;
+            flushEventos(false);
+        }, EVENTOS_FLUSH_MS);
+    }
+
+    /* Envía un lote. Con keepalive (al ocultar la página) usa el token en memoria. */
+    async function flushEventos(keepalive) {
+        clearTimeout(flushTimer);
+        flushTimer = null;
+
+        if (!colaEventos.length) return;
+        if (enviandoEventos && !keepalive) {
+            programarFlush();
+            return;
+        }
+
+        var lote = colaEventos.splice(0, EVENTOS_LOTE_MAX);
+        var token = keepalive ? tokenCache : await tokenSesion();
+
+        if (!token) {
+            // Sin sesión no se pueden guardar: se descartan para no crecer sin límite.
+            colaEventos = [];
+            return;
+        }
+
+        enviandoEventos = true;
+        try {
+            var r = await fetch(ENDPOINT_EVENTOS, {
+                method: 'POST',
+                keepalive: !!keepalive,
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': 'Bearer ' + token
+                },
+                body: JSON.stringify({ eventos: lote })
+            });
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+        } catch (e) {
+            if (!keepalive) {
+                colaEventos = lote.concat(colaEventos).slice(-EVENTOS_COLA_TOPE);
+                programarFlush();
+            }
+        } finally {
+            enviandoEventos = false;
+        }
+    }
+
+    /* Impresión: un video cuenta cuando está al menos 60 % visible durante 1 s. */
+    function observarImpresiones(contenedor) {
+        if (!('IntersectionObserver' in window)) return;
+
+        if (observadorImpresion) observadorImpresion.disconnect();
+        else observadorImpresion = new IntersectionObserver(manejarVisibilidad, {
+            root: contenedor,
+            threshold: [0, UMBRAL_VISIBLE]
+        });
+
+        if (!esExplorando() || fuenteExplorando !== 'rec') return;
+
+        contenedor.querySelectorAll('.video-card[data-rec-id]').forEach(function (card) {
+            observadorImpresion.observe(card);
+        });
+    }
+
+    function manejarVisibilidad(entradas) {
+        entradas.forEach(function (en) {
+            var card = en.target;
+            var rid = card.dataset.recId;
+            if (!rid || impresionEnviada.has(rid)) return;
+
+            if (en.isIntersecting && en.intersectionRatio >= UMBRAL_VISIBLE) {
+                if (impresionTimers.has(rid)) return;
+                impresionTimers.set(rid, setTimeout(function () {
+                    impresionTimers.delete(rid);
+                    if (impresionEnviada.has(rid) || document.hidden) return;
+                    var v = feedExplorandoRec.find(function (x) { return x._recId === rid; });
+                    if (!v) return;
+                    impresionEnviada.add(rid);
+                    encolarEventoRec(v, 'impression', 1, posicionDe(card));
+                }, IMPRESION_MS));
+            } else {
+                clearTimeout(impresionTimers.get(rid));
+                impresionTimers.delete(rid);
+            }
+        });
+    }
+
+    function limpiarImpresiones() {
+        impresionTimers.forEach(function (t) { clearTimeout(t); });
+        impresionTimers.clear();
+    }
+
+    /* ---------------- Votos «¿Te interesa?» ---------------- */
+
+    /* Voto guardado del usuario para un item de recomendación, o null. */
+    function votoDe(recId) {
+        return votosInteres.get(String(recId)) || null;
+    }
+
+    /* voto: 'interesa' | 'no_interesa' | null (quitar voto). Devuelve true si se guardó. */
+    async function votarInteres(recId, voto) {
+        if (!recId) return false;
+        var token = await tokenSesion();
+        if (!token) return false;
+
+        try {
+            var r = await fetchConTimeout(ENDPOINT_INTERES, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': 'Bearer ' + token
+                },
+                body: JSON.stringify({ item_id: recId, item_tipo: 'publicacion', voto: voto })
+            }, TIMEOUT_REC_MS);
+
+            if (!r.ok) return false;
+
+            if (voto) votosInteres.set(String(recId), voto);
+            else votosInteres.delete(String(recId));
+            return true;
+        } catch (e) {
+            return false;
+        }
+    }
+
     /* ---------------- Render del carrusel ---------------- */
 
     function finalizarRender(lista, contenedor, version, resolver) {
@@ -718,6 +1153,7 @@
         engancharVentanaPrecarga();
         U.aplicarI18N(contenedor);
         if (VA.navegacion) VA.navegacion.observarCarrusel();
+        observarImpresiones(contenedor);
         pintarIndicador(lista.length);
         resolver();
     }
@@ -732,9 +1168,17 @@
             S.observerCarrusel.disconnect();
             S.observerCarrusel = null;
         }
+        limpiarImpresiones();
         S.cardActiva = null;
         S.indiceActivo = 0;
         ultimoIndiceVentana = -1;
+
+        // Explorando: no mostrar "vacío" mientras la recomendación carga.
+        if (esExplorando() && !explorandoListo && !S.textoBusqueda) {
+            mostrarCargando();
+            resolver();
+            return;
+        }
 
         // Comunidad: no mostrar "vacío" mientras los contactos siguen cargando.
         if (normalizarPestana(S.pestanaActiva) === 'comunidad' && !S.contactosListos && !S.textoBusqueda) {
@@ -743,14 +1187,15 @@
             return;
         }
 
+        var lista = filtrarVideos();
+
         // Sin datos y con error: mensaje con reintento, no "No hay videos".
-        if (S.errorCarga && !S.videosPublicados.length) {
+        if (S.errorCarga && !lista.length && !S.textoBusqueda) {
             pintarError();
             resolver();
             return;
         }
 
-        var lista = filtrarVideos();
         contenedor.innerHTML = '';
 
         if (!lista.length) {
@@ -793,9 +1238,12 @@
         return renderPromise;
     }
 
-    /* Busca un video por id en la lista cargada (para el deep link ?v=). */
+    /* Busca un video por id (deep link ?v= y menú). Prefiere la fuente activa. */
     function buscarVideoPorId(id) {
-        return S.videosPublicados.find(function (x) { return x.id === id; }) || null;
+        var fuentes = fuenteExplorando === 'rec'
+            ? feedExplorandoRec.concat(S.videosPublicados)
+            : S.videosPublicados;
+        return fuentes.find(function (x) { return x.id === id; }) || null;
     }
 
     /* Inserta un video recién publicado al inicio y repinta el carrusel. */
@@ -850,12 +1298,20 @@
 
     if (typeof document !== 'undefined') {
         document.addEventListener('visibilitychange', function () {
-            if (document.hidden) pausarPorCamara();
-            else reanudarPorCamara();
+            if (document.hidden) {
+                pausarPorCamara();
+                limpiarImpresiones();
+                flushEventos(true);
+            } else {
+                reanudarPorCamara();
+            }
         });
     }
 
-    window.addEventListener('pagehide', function () { pausarPorCamara(); });
+    window.addEventListener('pagehide', function () {
+        pausarPorCamara();
+        flushEventos(true);
+    });
     window.addEventListener('pageshow', function () { reanudarPorCamara(); });
 
     window.addEventListener('cs:camara-abrir', function () { pausarPorCamara(); });
@@ -872,6 +1328,8 @@
         setPestana: setPestana,
         setBusqueda: setBusqueda,
         pestanaActual: function () { return normalizarPestana(S.pestanaActiva); },
+        fuenteExplorando: function () { return fuenteExplorando; },
+        requestRecomendacion: function () { return requestIdRec; },
         contarReacciones: contarReacciones,
         miReaccion: miReaccion,
         cargarReaccionesDeVideos: cargarReaccionesDeVideos,
@@ -884,6 +1342,9 @@
         crearVideoCard: crearVideoCard,
         buscarVideoPorId: buscarVideoPorId,
         insertarVideoArriba: insertarVideoArriba,
+        votoDe: votoDe,
+        votarInteres: votarInteres,
+        flushEventos: flushEventos,
         pausarPorCamara: pausarPorCamara,
         reanudarPorCamara: reanudarPorCamara,
         marcarPausaManual: marcarPausaManual
