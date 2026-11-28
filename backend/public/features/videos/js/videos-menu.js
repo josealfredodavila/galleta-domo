@@ -1,13 +1,21 @@
 // ================================================================
-// CSARIEL'S · VIDEOS · MENÚ DEL VIDEO (v1)
+// CSARIEL'S · VIDEOS · MENÚ DEL VIDEO (v2)
 // ================================================================
 // Menú de opciones de cada video (hoja inferior #hojaMenu).
-// - Descargar el video.
+// - Descargar el video (solo si el autor permite la descarga).
 // - Compartir enlace (Web Share o copiar al portapapeles).
+// - «Me interesa» / «No me interesa» en videos de Explorando.
+//   Se puede quitar el voto. Usa POST /api/recomendacion/interes.
 // - Reportar: guarda en videos_reportes (RLS: usuario_id = auth.uid()).
 //   Un usuario solo puede reportar un video una vez (restricción única).
 // - Eliminar: solo el dueño del video (Supabase valida con
 //   la política "Videos DELETE propietario").
+//
+// v2:
+// - Descarga bloqueada cuando permitir_descarga === false.
+// - Opciones de interés para items de recomendación (_recId).
+// - Iconos propios para las opciones nuevas (sin emojis).
+//
 // Expuesto en window.VideosApp.menu.
 // Requiere: config, utils, feed, hojas.
 // ================================================================
@@ -26,6 +34,22 @@
     var U = VA.utils;
     var S = VA.state;
     var ICONO = U.ICONO;
+
+    var SVG_INTERES =
+        '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+        'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+        '<path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3H14z"/>' +
+        '<path d="M7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg>';
+
+    var SVG_NO_INTERES =
+        '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+        'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+        '<circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>';
+
+    /* Icono del catálogo compartido, o el de respaldo, o nada. */
+    function iconoDe(nombre, respaldo) {
+        return ICONO[nombre] || (respaldo ? ICONO[respaldo] : '') || '';
+    }
 
     /* Agrega una opción a la lista de la hoja del menú. */
     function opcionMenu(lista, icono, texto, accion, peligro) {
@@ -53,28 +77,76 @@
         if (!lista) return;
         lista.innerHTML = '';
 
-        opcionMenu(lista, ICONO.descargar, 'Descargar video', function () {
-            VA.hojas.cerrarHoja('hojaMenu');
-            descargarVideo(videoId);
-        });
+        // Descarga: solo si el autor no la desactivó.
+        if (v.permitir_descarga !== false) {
+            opcionMenu(lista, iconoDe('descargar'), 'Descargar video', function () {
+                VA.hojas.cerrarHoja('hojaMenu');
+                descargarVideo(videoId);
+            });
+        }
 
-        opcionMenu(lista, ICONO.compartirMenu, 'Compartir', function () {
+        opcionMenu(lista, iconoDe('compartirMenu'), 'Compartir', function () {
             VA.hojas.cerrarHoja('hojaMenu');
             compartirVideo(videoId);
         });
 
-        opcionMenu(lista, ICONO.reportar, 'Reportar publicación', function () {
+        // Interés: solo para videos que llegaron por recomendación.
+        if (v._recId) {
+            var voto = VA.feed.votoDe(v._recId);
+
+            if (voto === 'interesa') {
+                opcionMenu(lista, SVG_INTERES, 'Quitar voto «Me interesa»', function () {
+                    votarDesdeMenu(v, null);
+                });
+            } else {
+                opcionMenu(lista, SVG_INTERES, 'Me interesa', function () {
+                    votarDesdeMenu(v, 'interesa');
+                });
+            }
+
+            if (voto === 'no_interesa') {
+                opcionMenu(lista, SVG_NO_INTERES, 'Quitar voto «No me interesa»', function () {
+                    votarDesdeMenu(v, null);
+                });
+            } else {
+                opcionMenu(lista, SVG_NO_INTERES, 'No me interesa', function () {
+                    votarDesdeMenu(v, 'no_interesa');
+                });
+            }
+        }
+
+        opcionMenu(lista, iconoDe('reportar'), 'Reportar publicación', function () {
             mostrarMotivosReporte(videoId);
         });
 
         if (S.sessionUser && v.usuario_id === S.sessionUser.id) {
-            opcionMenu(lista, ICONO.eliminar, 'Eliminar publicación', function () {
+            opcionMenu(lista, iconoDe('eliminar'), 'Eliminar publicación', function () {
                 VA.hojas.cerrarHoja('hojaMenu');
                 eliminarMiVideo(videoId);
             }, true);
         }
 
         VA.hojas.abrirHoja('hojaMenu');
+    }
+
+    /* Guarda el voto (o lo quita) y avisa. */
+    async function votarDesdeMenu(v, voto) {
+        VA.hojas.cerrarHoja('hojaMenu');
+
+        var ok = await VA.feed.votarInteres(v._recId, voto);
+
+        if (!ok) {
+            U.showToast('No se pudo guardar tu respuesta', 'error');
+            return;
+        }
+
+        if (voto === 'interesa') {
+            U.showToast('Gracias. Verás más contenido como este.', 'success');
+        } else if (voto === 'no_interesa') {
+            U.showToast('Entendido. Verás menos contenido como este.', 'success');
+        } else {
+            U.showToast('Voto quitado', 'success');
+        }
     }
 
     /* Segunda pantalla del menú: elegir el motivo del reporte. */
@@ -87,7 +159,7 @@
         lista.innerHTML = '';
 
         CONFIG.MOTIVOS_REPORTE.forEach(function (motivo) {
-            opcionMenu(lista, ICONO.reportar, motivo, function () {
+            opcionMenu(lista, iconoDe('reportar'), motivo, function () {
                 VA.hojas.cerrarHoja('hojaMenu');
                 reportarVideo(videoId, motivo);
             });
@@ -144,6 +216,11 @@
     async function descargarVideo(videoId) {
         var v = VA.feed.buscarVideoPorId(videoId);
         if (!v || !v.url_video) return;
+
+        if (v.permitir_descarga === false) {
+            U.showToast('El autor no permite descargar este video', 'warning');
+            return;
+        }
 
         var nombre = 'csariels-' + videoId + '.mp4';
         try {
@@ -203,7 +280,8 @@
         reportarVideo: reportarVideo,
         descargarVideo: descargarVideo,
         compartirVideo: compartirVideo,
-        eliminarMiVideo: eliminarMiVideo
+        eliminarMiVideo: eliminarMiVideo,
+        votarDesdeMenu: votarDesdeMenu
     };
 
     /* Contrato global: el HTML y otros módulos los pueden llamar. */
