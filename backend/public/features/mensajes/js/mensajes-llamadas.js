@@ -1,21 +1,36 @@
 // ================================================================
-// MENSAJES · LLAMADAS v2.1 · MÓDULO 7 DE 8
+// MENSAJES · LLAMADAS v2.2 · MÓDULO 7 DE 8
 // Ruta: frontend/features/mensajes/js/mensajes-llamadas.js
 //
-// ACTUALIZACIÓN v2.1:
-// - Compartir pantalla.
-// - Enviar mensaje durante una llamada.
-// - Cancelación de ruido configurable.
-// - Añadir participantes a una llamada.
-// - Integración con LiveKit.
+// CAMBIOS v2.2:
+// - llamadaGen: cada ciclo (saliente, entrante aceptada, reconexión,
+//   cierre) tiene generación. Callbacks de Realtime, timers, reintentos,
+//   onended de pantalla y eventos de LiveKit comprueban su generación y
+//   no pueden reactivar ni pisar una llamada cerrada o nueva.
+// - incomingId declarado en el módulo (let incomingId = null).
+// - llamadaIniciando, llamadaAceptando y llamadaConectando evitan
+//   dobles inicios, dobles aceptaciones y conexiones paralelas.
+// - Reconexión cancelable (colgar, cambio de generación o llamada no
+//   activa). Antes de reintentar se despublican tracks y se destruye la
+//   room previa. LK.DisconnectReason se valida con seguridad.
+// - finalizarLlamadaLocal() es el único punto de limpieza, idempotente:
+//   tracks, onended, srcObject de localVideo y remoteVideo,
+//   <audio data-lk="1">, callChannel, ringChannel, ringTimer, timers y
+//   controles (toggleMic, toggleCam, toggleScreen, toggleMessage,
+//   toggleParticipants, toggleNoise).
+// - terminar es idempotente: no se repite si ya hay una petición en vuelo.
+//   El servidor responde igual en estados terminales.
+// - Pre-chequeo de bloqueo con estadoBloqueoCon, solo si existe.
+// - Logs [Llamadas] con el ID de llamada. Nunca se registran tokens.
 // - Conserva Supabase, autenticación y endpoints existentes.
-// - No modifica colores, fuentes ni estilos globales.
 // ================================================================
 
 'use strict';
 
 const LLAMADA_TIMEOUT_MS = 45000;
 const LLAMADA_VIGENCIA_MS = 60000;
+const RECONEXION_MAX_INTENTOS = 2;
+const RECONEXION_ESPERA_MS = 3000;
 
 const call = {
     room: null,
@@ -30,23 +45,42 @@ const call = {
     noiseCancellation: true
 };
 
+/* Generación del ciclo de llamada actual. Cualquier cambio la invalida. */
+let llamadaGen = 0;
+
+/* Llamada entrante pendiente (antes era una variable implícita externa). */
+let incomingId = null;
+
 let llamadaTimeoutTimer = null;
 let ringTimer = null;
 let ringChannel = null;
+
 let llamadaConectando = false;
 let llamadaAceptando = false;
-
-const RECONEXION_MAX_INTENTOS = 2;
-const RECONEXION_ESPERA_MS = 3000;
+let llamadaIniciando = false;
 
 let reconectandoLlamada = false;
+let reconTimer = null;
+let reconResolve = null;
+
 let controlesExtrasLlamadaInstalados = false;
+
+/* Room → generación en que se creó. Una room sin entrada o con otra
+   generación no puede disparar efectos. */
+const roomGens = new WeakMap();
+
+/* IDs de llamada con una petición de terminar en vuelo. */
+const terminandoEnVuelo = new Set();
 
 const MENSAJES_LLAMADA = {
     llamada_no_disponible: 'La llamada ya no está disponible.',
+    llamada_no_permitida: 'No puedes llamar a este usuario.',
+    destinatario_invalido: 'Destinatario no válido.',
+    livekit_no_configurado: 'Las llamadas no están configuradas en el servidor.',
+    motor_no_compatible: 'Esta llamada no se puede conectar desde aquí.',
     servidor: 'Error del servidor. Intenta de nuevo.',
     no_autenticado: 'Tu sesión expiró. Vuelve a iniciar sesión.',
-    llamada_no_permitida: 'No puedes llamar a este usuario.'
+    conexion_en_curso: 'Ya hay una conexión en curso.'
 };
 
 const ICO_LLAM = {
@@ -69,6 +103,8 @@ const ICO_LLAM = {
     colgar: '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92v3a2 2 0 0 1-2.18 2A19.79 19.79 0 0 1 2.11 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91"/><line x1="23" y1="1" x2="1" y2="23"/></svg>'
 };
 
+/* ================= UTILIDADES ================= */
+
 function ctrlHTML(icono, etiqueta) {
     return `<span class="ctrl-icon">${icono}</span><span class="ctrl-label">${etiqueta}</span>`;
 }
@@ -87,10 +123,55 @@ function lkSource(nombre) {
 }
 
 function textoErrorLlamada(err) {
+    if (err && err.motivo === 'permiso_revocado') {
+        return 'El permiso para esta llamada fue revocado.';
+    }
     const code = err && (err.code || err.message);
-
     return MENSAJES_LLAMADA[code] ||
         `No se pudo completar la acción (${code || 'desconocido'}).`;
+}
+
+function errorLlamada(code) {
+    const e = new Error(code);
+    e.code = code;
+    return e;
+}
+
+/* Logs técnicos: ID de llamada y código de error. Nunca tokens ni datos personales. */
+function logLlamada(mensaje, id) {
+    console.info('[Llamadas] ' + mensaje + (id ? ' · ' + id : ''));
+}
+
+function avisoLlamada(mensaje, id, e) {
+    const codigo = (e && (e.code || e.name)) || 'error';
+    console.warn('[Llamadas] ' + mensaje + (id ? ' · ' + id : '') + ' · ' + codigo);
+}
+
+function detenerTracks(lista) {
+    (lista || []).forEach(function (t) {
+        if (!t) return;
+        try { t.onended = null; } catch (e) { avisoLlamada('limpiar onended', call.id, e); }
+        try { t.stop(); } catch (e) { avisoLlamada('detener track', call.id, e); }
+    });
+}
+
+/* ================= GENERACIÓN ================= */
+
+function nuevaGeneracion() {
+    llamadaGen += 1;
+    return llamadaGen;
+}
+
+/* Vigente si la generación sigue siendo la actual y, si se indica id,
+   la llamada cargada sigue siendo esa. */
+function esVigente(gen, id) {
+    if (gen !== llamadaGen) return false;
+    if (id !== undefined && call.id !== id) return false;
+    return true;
+}
+
+function esRoomVigente(room) {
+    return !!room && roomGens.get(room) === llamadaGen;
 }
 
 // ================================================================
@@ -100,11 +181,7 @@ function textoErrorLlamada(err) {
 async function llamadaFetch(path, body = {}) {
     const s = await session();
 
-    if (!s) {
-        const e = new Error('no_autenticado');
-        e.code = 'no_autenticado';
-        throw e;
-    }
+    if (!s) throw errorLlamada('no_autenticado');
 
     const r = await fetch(path, {
         method: 'POST',
@@ -119,24 +196,31 @@ async function llamadaFetch(path, body = {}) {
 
     if (!r.ok || d.success !== true) {
         const code = d.error || ('http_' + r.status);
-        const err = new Error(code);
-        err.code = code;
+        const err = errorLlamada(code);
+        if (d.motivo) err.motivo = d.motivo;
         throw err;
     }
 
     return d.data || {};
 }
 
+/* Idempotente: no repite una petición en vuelo; el servidor responde igual
+   en estados terminales. Los errores se registran, no se ocultan. */
 async function terminarLlamadaServidor(id, body = {}) {
-    if (!id) return;
+    if (!id || terminandoEnVuelo.has(id)) return;
+
+    terminandoEnVuelo.add(id);
 
     try {
-        await llamadaFetch(
+        const d = await llamadaFetch(
             `/api/llamadas/${encodeURIComponent(id)}/terminar`,
             body
         );
+        logLlamada('terminada (' + (d.estado || 'ok') + ')', id);
     } catch (e) {
-        console.warn('[Llamadas] terminar:', e.code || e.message);
+        avisoLlamada('terminar sin confirmar', id, e);
+    } finally {
+        terminandoEnVuelo.delete(id);
     }
 }
 
@@ -155,10 +239,10 @@ function mostrarEnCurso() {
 }
 
 // ================================================================
-// LIVEKIT
+// LIVEKIT · ROOM
 // ================================================================
 
-function crearRoom() {
+function crearRoom(gen) {
     const LK = window.LivekitClient;
 
     if (!LK || !LK.Room || !LK.RoomEvent) {
@@ -166,8 +250,11 @@ function crearRoom() {
     }
 
     const room = new LK.Room();
+    roomGens.set(room, gen);
 
     room.on(LK.RoomEvent.TrackSubscribed, track => {
+        if (!esRoomVigente(room)) return;
+
         if (track.kind === 'video') {
             track.attach($('remoteVideo'));
         } else if (track.kind === 'audio') {
@@ -178,7 +265,20 @@ function crearRoom() {
 
             document.body.appendChild(el);
 
-            el.play?.().catch(() => {});
+            if (el.play) el.play().catch(() => {});
+        }
+    });
+
+    room.on(LK.RoomEvent.TrackUnsubscribed, track => {
+        if (!esRoomVigente(room)) return;
+
+        try {
+            const elementos = track.detach();
+            (Array.isArray(elementos) ? elementos : [elementos]).forEach(el => {
+                if (el && el.dataset && el.dataset.lk === '1') el.remove();
+            });
+        } catch (e) {
+            avisoLlamada('quitar track remoto', call.id, e);
         }
     });
 
@@ -190,42 +290,101 @@ function crearRoom() {
     return room;
 }
 
+/* Despublica las tracks locales, desconecta y olvida la generación de la room. */
+async function desconectarRoomSeguro(room) {
+    if (!room) return;
+
+    roomGens.delete(room);
+
+    try {
+        const lp = room.localParticipant;
+
+        if (lp && lp.trackPublications) {
+            const pubs = Array.from(lp.trackPublications.values());
+
+            for (const pub of pubs) {
+                if (!pub || !pub.track) continue;
+
+                try {
+                    await lp.unpublishTrack(pub.track);
+                } catch (e) {
+                    avisoLlamada('despublicar track', call.id, e);
+                }
+            }
+        }
+    } catch (e) {
+        avisoLlamada('leer tracks publicadas', call.id, e);
+    }
+
+    try {
+        await room.disconnect();
+    } catch (e) {
+        avisoLlamada('desconectar room', call.id, e);
+    }
+}
+
+/* Suelta la room del estado global solo si todavía es la misma. */
+function soltarRoomSiEs(room) {
+    if (call.room === room) call.room = null;
+}
+
+// ================================================================
+// RECONEXIÓN CANCELABLE
+// ================================================================
+
+function esperarReconexion(ms) {
+    return new Promise(resolve => {
+        reconResolve = (ok) => {
+            clearTimeout(reconTimer);
+            reconTimer = null;
+            reconResolve = null;
+            resolve(!!ok);
+        };
+
+        reconTimer = setTimeout(() => {
+            if (reconResolve) reconResolve(true);
+        }, ms);
+    });
+}
+
+function cancelarReconexion() {
+    if (reconResolve) reconResolve(false);
+    clearTimeout(reconTimer);
+    reconTimer = null;
+    reconectandoLlamada = false;
+}
+
 async function manejarDesconexionLlamada(room, reason) {
-    if (!call.active || room !== call.room) return;
+    if (!esRoomVigente(room)) return;
 
-    const LK = window.LivekitClient;
+    const gen = llamadaGen;
     const id = call.id;
-    const motivo = String(reason ?? 'desconocida');
+    const LK = window.LivekitClient;
+    const razon = LK && LK.DisconnectReason;
 
-    console.warn(
-        '[Llamadas] Desconectado de LiveKit. Motivo:',
-        reason
-    );
+    avisoLlamada('desconectado de LiveKit (' + String(reason ?? 'desconocida') + ')', id, null);
 
-    if (
-        LK.DisconnectReason &&
-        reason === LK.DisconnectReason.CLIENT_INITIATED
-    ) {
-        finalizarLlamadaLocal();
-        terminarLlamadaServidor(id, { motivo: 'colgada' });
+    if (razon && reason === razon.CLIENT_INITIATED) {
+        await finalizarLlamadaLocal();
+        await terminarLlamadaServidor(id, { motivo: 'colgada' });
+        return;
+    }
+
+    if (!id) {
+        await finalizarLlamadaLocal();
         return;
     }
 
     if (reconectandoLlamada) return;
 
     reconectandoLlamada = true;
+    call.active = false;
 
     try {
-        for (
-            let intento = 1;
-            intento <= RECONEXION_MAX_INTENTOS;
-            intento++
-        ) {
-            await new Promise(resolve =>
-                setTimeout(resolve, RECONEXION_ESPERA_MS)
-            );
+        for (let intento = 1; intento <= RECONEXION_MAX_INTENTOS; intento++) {
+            const continuar = await esperarReconexion(RECONEXION_ESPERA_MS);
 
-            if (!call.active || call.id !== id) return;
+            if (!continuar || !esVigente(gen, id)) return;
 
             try {
                 const t = await llamadaFetch(
@@ -233,44 +392,33 @@ async function manejarDesconexionLlamada(room, reason) {
                     {}
                 );
 
-                try {
-                    call.audio?.stop();
-                    call.video?.stop();
-                } catch (e) {}
+                if (!esVigente(gen, id)) return;
 
-                call.active = false;
+                const anterior = call.room;
+                soltarRoomSiEs(anterior);
+                await desconectarRoomSeguro(anterior);
 
-                await conectarYPublicar(
-                    t.url,
-                    t.token,
-                    call.tipo
-                );
+                const ok = await conectarYPublicar(gen, t.url, t.token, call.tipo);
 
-                console.info(
-                    '[Llamadas] Reconectado a la sala en el intento',
-                    intento
-                );
-
+                if (ok) {
+                    logLlamada('reconectada en el intento ' + intento, id);
+                }
                 return;
 
-            } catch (err) {
-                console.warn(
-                    `[Llamadas] Reconexión ${intento} fallida:`,
-                    err.code || err.message
-                );
-
-                call.active = true;
+            } catch (e) {
+                avisoLlamada('reconexión ' + intento + ' fallida', id, e);
             }
         }
 
-        finalizarLlamadaLocal();
+        if (!esVigente(gen, id)) return;
 
-        terminarLlamadaServidor(id, {
-            motivo: 'desconexion_' + motivo
+        await finalizarLlamadaLocal();
+        await terminarLlamadaServidor(id, {
+            motivo: 'desconexion_' + String(reason ?? 'desconocida')
         });
 
     } finally {
-        reconectandoLlamada = false;
+        if (gen === llamadaGen) reconectandoLlamada = false;
     }
 }
 
@@ -301,13 +449,8 @@ async function aplicarCancelacionRuido(activar) {
         return true;
 
     } catch (e) {
-        console.warn(
-            '[Llamadas] No se pudo modificar la cancelación de ruido:',
-            e
-        );
-
+        avisoLlamada('cambiar cancelación de ruido', call.id, e);
         call.noiseCancellation = !activar;
-
         return false;
     }
 }
@@ -322,7 +465,6 @@ async function toggleNoiseCancellation() {
             'Este dispositivo no permite modificar la cancelación de ruido durante la llamada.',
             'warning'
         );
-
         actualizarControlRuido();
         return;
     }
@@ -344,40 +486,40 @@ function actualizarControlRuido() {
 
     btn.innerHTML = ctrlHTML(
         ICO_LLAM.ruido,
-        call.noiseCancellation
-            ? 'Cancelación de ruido'
-            : 'Ruido desactivado'
+        call.noiseCancellation ? 'Cancelación de ruido' : 'Ruido desactivado'
     );
 
-    btn.setAttribute(
-        'aria-pressed',
-        String(call.noiseCancellation)
-    );
-
-    btn.classList.toggle(
-        'active',
-        call.noiseCancellation
-    );
+    btn.setAttribute('aria-pressed', String(call.noiseCancellation));
+    btn.classList.toggle('active', call.noiseCancellation);
 }
 
 // ================================================================
 // CONECTAR Y PUBLICAR AUDIO / VIDEO
+// Devuelve true si quedó activa en la generación actual; false si la
+// generación cambió durante la conexión (en ese caso se limpia todo).
 // ================================================================
 
-async function conectarYPublicar(url, token, tipo) {
-    if (llamadaConectando) return;
+async function conectarYPublicar(gen, url, token, tipo) {
+    if (llamadaConectando) throw errorLlamada('conexion_en_curso');
+    if (!esVigente(gen)) return false;
 
     llamadaConectando = true;
 
-    const room = crearRoom();
+    const room = crearRoom(gen);
     let stream = null;
 
     try {
         await room.connect(url, token);
 
+        if (!esVigente(gen)) {
+            await desconectarRoomSeguro(room);
+            return false;
+        }
+
+        call.room = room;
+
         stream = await navigator.mediaDevices.getUserMedia({
             audio: restriccionesAudioLlamada(),
-
             video: tipo === 'video'
                 ? {
                     facingMode: 'user',
@@ -387,16 +529,21 @@ async function conectarYPublicar(url, token, tipo) {
                 : false
         });
 
-        const at = stream.getAudioTracks()[0];
-        const vt = stream.getVideoTracks()[0];
+        if (!esVigente(gen)) {
+            detenerTracks(stream.getTracks());
+            await desconectarRoomSeguro(room);
+            soltarRoomSiEs(room);
+            return false;
+        }
+
+        const at = stream.getAudioTracks()[0] || null;
+        const vt = stream.getVideoTracks()[0] || null;
 
         if (at) {
             await room.localParticipant.publishTrack(at, {
                 name: 'microphone',
                 source: lkSource('Microphone')
             });
-
-            call.audio = at;
         }
 
         if (vt) {
@@ -404,29 +551,35 @@ async function conectarYPublicar(url, token, tipo) {
                 name: 'camera',
                 source: lkSource('Camera')
             });
-
-            call.video = vt;
-
-            $('localVideo').srcObject = new MediaStream([vt]);
         }
 
-        call.room = room;
+        if (!esVigente(gen)) {
+            await desconectarRoomSeguro(room);
+            detenerTracks(stream.getTracks());
+            soltarRoomSiEs(room);
+            return false;
+        }
+
+        call.audio = at;
+        call.video = vt;
         call.tipo = tipo;
         call.active = true;
 
-        actualizarControlRuido();
-
-        instalarControlesExtrasLlamada();
-
-    } catch (e) {
-        if (stream) {
-            stream.getTracks().forEach(t => t.stop());
+        if (vt) {
+            $('localVideo').srcObject = new MediaStream([vt]);
         }
 
-        try {
-            room.disconnect();
-        } catch (_) {}
+        actualizarControlRuido();
+        instalarControlesExtrasLlamada();
 
+        logLlamada('conectada a la sala (' + tipo + ')', call.id);
+        return true;
+
+    } catch (e) {
+        detenerTracks(stream ? stream.getTracks() : []);
+        await desconectarRoomSeguro(room);
+        soltarRoomSiEs(room);
+        avisoLlamada('conexión fallida', call.id, e);
         throw e;
 
     } finally {
@@ -438,94 +591,102 @@ async function conectarYPublicar(url, token, tipo) {
 // COMPARTIR PANTALLA
 // ================================================================
 
+function actualizarBotonPantalla(activa) {
+    const b = $('toggleScreen');
+    if (!b) return;
+    b.innerHTML = ctrlHTML(
+        ICO_LLAM.pantalla,
+        activa ? 'Dejar de compartir' : 'Compartir pantalla'
+    );
+}
+
+/* Fin de pantalla por el sistema (el usuario detuvo el uso compartido). */
+function manejarFinPantalla(track, gen) {
+    if (!esVigente(gen) || call.screen !== track) return;
+
+    call.screen = null;
+    actualizarBotonPantalla(false);
+
+    const room = call.room;
+
+    if (room) {
+        room.localParticipant.unpublishTrack(track).catch(e => {
+            avisoLlamada('despublicar pantalla', call.id, e);
+        });
+    }
+}
+
 async function toggleScreen() {
     if (!call.room || !call.active) {
         toast('Primero debes estar en una llamada.', 'warning');
         return;
     }
 
+    const gen = llamadaGen;
+    const room = call.room;
+
     try {
         if (call.screen) {
             const pantalla = call.screen;
 
-            await call.room.localParticipant.unpublishTrack(pantalla);
-
-            pantalla.onended = null;
-            pantalla.stop();
-
             call.screen = null;
+            pantalla.onended = null;
 
-            $('toggleScreen').innerHTML = ctrlHTML(
-                ICO_LLAM.pantalla,
-                'Compartir pantalla'
-            );
+            await room.localParticipant.unpublishTrack(pantalla);
 
+            detenerTracks([pantalla]);
+
+            actualizarBotonPantalla(false);
             toast('Compartir pantalla finalizado.', 'success');
-
             return;
         }
 
         if (!navigator.mediaDevices.getDisplayMedia) {
-            toast(
-                'Tu navegador no permite compartir pantalla.',
-                'error'
-            );
+            toast('Tu navegador no permite compartir pantalla.', 'error');
             return;
         }
 
         const s = await navigator.mediaDevices.getDisplayMedia({
-            video: {
-                frameRate: { ideal: 15, max: 30 }
-            },
+            video: { frameRate: { ideal: 15, max: 30 } },
             audio: false
         });
+
+        if (!esVigente(gen) || call.room !== room) {
+            detenerTracks(s.getTracks());
+            return;
+        }
 
         const t = s.getVideoTracks()[0];
 
         if (!t) {
-            s.getTracks().forEach(track => track.stop());
+            detenerTracks(s.getTracks());
             return;
         }
 
-        await call.room.localParticipant.publishTrack(t, {
+        await room.localParticipant.publishTrack(t, {
             name: 'screen',
             source: lkSource('ScreenShare')
         });
 
+        if (!esVigente(gen) || call.room !== room) {
+            await room.localParticipant.unpublishTrack(t).catch(e => {
+                avisoLlamada('despublicar pantalla tardía', call.id, e);
+            });
+            return;
+        }
+
         call.screen = t;
+        actualizarBotonPantalla(true);
 
-        $('toggleScreen').innerHTML = ctrlHTML(
-            ICO_LLAM.pantalla,
-            'Dejar de compartir'
-        );
-
-        t.onended = async () => {
-            if (call.screen !== t) return;
-
-            try {
-                if (call.room) {
-                    await call.room.localParticipant.unpublishTrack(t);
-                }
-            } catch (e) {}
-
-            call.screen = null;
-
-            $('toggleScreen').innerHTML = ctrlHTML(
-                ICO_LLAM.pantalla,
-                'Compartir pantalla'
-            );
-        };
+        t.onended = () => manejarFinPantalla(t, gen);
 
         toast('Estás compartiendo tu pantalla.', 'success');
 
     } catch (e) {
-        console.error('[Llamadas] Compartir pantalla:', e);
+        avisoLlamada('compartir pantalla', call.id, e);
 
         if (e.name !== 'NotAllowedError') {
-            toast(
-                'No se pudo compartir la pantalla.',
-                'error'
-            );
+            toast('No se pudo compartir la pantalla.', 'error');
         }
     }
 }
@@ -547,16 +708,11 @@ function enviarMensajeDuranteLlamada() {
         tipo: call.tipo
     };
 
-    // Permite que el módulo de mensajes abra el chat
-    // sin finalizar la llamada.
-
     window.dispatchEvent(
         new CustomEvent('csariels:llamada:enviar-mensaje', {
             detail: detalle
         })
     );
-
-    // Compatibilidad con el compositor de mensajes existente.
 
     const selectores = [
         '#messageInput',
@@ -572,11 +728,7 @@ function enviarMensajeDuranteLlamada() {
     for (let i = 0; i < selectores.length; i++) {
         const encontrado = document.querySelector(selectores[i]);
 
-        if (
-            encontrado &&
-            encontrado.offsetParent !== null &&
-            !encontrado.disabled
-        ) {
+        if (encontrado && encontrado.offsetParent !== null && !encontrado.disabled) {
             campo = encontrado;
             break;
         }
@@ -589,24 +741,20 @@ function enviarMensajeDuranteLlamada() {
             try {
                 const longitud = campo.value.length;
                 campo.setSelectionRange(longitud, longitud);
-            } catch (e) {}
+            } catch (e) {
+                avisoLlamada('posicionar cursor', call.id, e);
+            }
         }
 
         return;
     }
-
-    // El módulo de mensajes puede escuchar este evento
-    // y abrir su compositor cuando el usuario lo solicite.
 
     if (typeof window.abrirMensajesDuranteLlamada === 'function') {
         window.abrirMensajesDuranteLlamada(detalle);
         return;
     }
 
-    toast(
-        'La llamada continúa. Abre la conversación para enviar un mensaje.',
-        'info'
-    );
+    toast('La llamada continúa. Abre la conversación para enviar un mensaje.', 'info');
 }
 
 // ================================================================
@@ -625,18 +773,12 @@ function anadirParticipantesLlamada() {
         tipo: call.tipo,
         conversacionId: current ? current.id : null,
         participantes: call.room.remoteParticipants
-            ? Array.from(
-                call.room.remoteParticipants.values()
-            ).map(participante => ({
+            ? Array.from(call.room.remoteParticipants.values()).map(participante => ({
                 identity: participante.identity,
                 name: participante.name || ''
             }))
             : []
     };
-
-    // Integración con el selector de contactos del ecosistema.
-    // El módulo de contactos puede escuchar este evento para
-    // seleccionar usuarios y solicitar su incorporación.
 
     window.dispatchEvent(
         new CustomEvent('csariels:llamada:anadir-participantes', {
@@ -644,19 +786,12 @@ function anadirParticipantesLlamada() {
         })
     );
 
-    // Punto de integración opcional con el selector existente.
-
-    if (
-        typeof window.abrirSelectorParticipantesLlamada === 'function'
-    ) {
+    if (typeof window.abrirSelectorParticipantesLlamada === 'function') {
         window.abrirSelectorParticipantesLlamada(detalle);
         return;
     }
 
-    toast(
-        'El selector de participantes debe conectarse con el módulo de contactos.',
-        'info'
-    );
+    toast('El selector de participantes debe conectarse con el módulo de contactos.', 'info');
 }
 
 // ================================================================
@@ -673,9 +808,7 @@ function crearControlExtra(id, icono, etiqueta, accion) {
     boton.id = id;
     boton.removeAttribute('aria-pressed');
     boton.innerHTML = ctrlHTML(icono, etiqueta);
-
     boton.onclick = accion;
-
     boton.classList.remove('active');
 
     return boton;
@@ -690,49 +823,37 @@ function instalarControlesExtrasLlamada() {
 
     const padre = pantalla.parentNode;
 
-    // Compartir pantalla ya existe en la interfaz original.
-    // Se agregan únicamente los controles nuevos.
-
     if (!$('toggleMessage')) {
-        const mensaje = crearControlExtra(
-            'toggleMessage',
-            ICO_LLAM.mensaje,
-            'Enviar mensaje',
-            enviarMensajeDuranteLlamada
-        );
-
-        if (mensaje) {
-            pantalla.insertAdjacentElement('afterend', mensaje);
-        }
+        const mensaje = crearControlExtra('toggleMessage', ICO_LLAM.mensaje, 'Enviar mensaje', enviarMensajeDuranteLlamada);
+        if (mensaje) pantalla.insertAdjacentElement('afterend', mensaje);
     }
 
     if (!$('toggleParticipants')) {
-        const participantes = crearControlExtra(
-            'toggleParticipants',
-            ICO_LLAM.participantes,
-            'Añadir participantes',
-            anadirParticipantesLlamada
-        );
-
-        if (participantes) {
-            padre.appendChild(participantes);
-        }
+        const participantes = crearControlExtra('toggleParticipants', ICO_LLAM.participantes, 'Añadir participantes', anadirParticipantesLlamada);
+        if (participantes) padre.appendChild(participantes);
     }
 
     if (!$('toggleNoise')) {
-        const ruido = crearControlExtra(
-            'toggleNoise',
-            ICO_LLAM.ruido,
-            'Cancelación de ruido',
-            toggleNoiseCancellation
-        );
-
-        if (ruido) {
-            padre.appendChild(ruido);
-        }
+        const ruido = crearControlExtra('toggleNoise', ICO_LLAM.ruido, 'Cancelación de ruido', toggleNoiseCancellation);
+        if (ruido) padre.appendChild(ruido);
     }
 
     controlesExtrasLlamadaInstalados = true;
+
+    actualizarControlRuido();
+}
+
+function restaurarControlesLlamada() {
+    const poner = (id, icono, texto) => {
+        const b = $(id);
+        if (b) b.innerHTML = ctrlHTML(icono, texto);
+    };
+
+    poner('toggleMic', ICO_LLAM.mic, 'Micrófono');
+    poner('toggleCam', ICO_LLAM.cam, 'Cámara');
+    poner('toggleScreen', ICO_LLAM.pantalla, 'Compartir pantalla');
+    poner('toggleMessage', ICO_LLAM.mensaje, 'Enviar mensaje');
+    poner('toggleParticipants', ICO_LLAM.participantes, 'Añadir participantes');
 
     actualizarControlRuido();
 }
@@ -741,11 +862,14 @@ function instalarControlesExtrasLlamada() {
 // SUSCRIPCIÓN A CAMBIOS DE LLAMADA EN SUPABASE
 // ================================================================
 
-function subscribeCall(llamadaId) {
+function subscribeCall(gen, llamadaId) {
     if (callChannel) {
-        db.removeChannel(callChannel);
+        try { db.removeChannel(callChannel); }
+        catch (e) { avisoLlamada('quitar canal de llamada', llamadaId, e); }
         callChannel = null;
     }
+
+    if (!db) return;
 
     callChannel = db.channel('call-' + llamadaId)
         .on(
@@ -757,20 +881,22 @@ function subscribeCall(llamadaId) {
                 filter: 'id=eq.' + llamadaId
             },
             async p => {
-                if (call.id !== llamadaId) return;
+                if (!esVigente(gen, llamadaId)) return;
 
-                const estado = p.new?.estado;
+                const estado = p.new && p.new.estado;
 
                 if (estado === 'active') {
                     if (
                         !call.initiator ||
                         call.active ||
-                        llamadaConectando
+                        llamadaConectando ||
+                        reconectandoLlamada
                     ) {
                         return;
                     }
 
                     clearTimeout(llamadaTimeoutTimer);
+                    llamadaTimeoutTimer = null;
 
                     $('callInfo').textContent = 'Conectando…';
 
@@ -780,30 +906,25 @@ function subscribeCall(llamadaId) {
                             {}
                         );
 
-                        await conectarYPublicar(
-                            t.url,
-                            t.token,
-                            call.tipo
-                        );
+                        if (!esVigente(gen, llamadaId)) return;
 
-                        mostrarEnCurso();
+                        const ok = await conectarYPublicar(gen, t.url, t.token, call.tipo);
+
+                        if (ok && esVigente(gen, llamadaId)) mostrarEnCurso();
 
                     } catch (e) {
-                        console.error(
-                            '[Llamadas] Error conectando al que llama:',
-                            e
-                        );
+                        if (!esVigente(gen, llamadaId)) return;
 
+                        avisoLlamada('error conectando con el que llama', llamadaId, e);
                         toast(textoErrorLlamada(e), 'error');
 
                         await terminarLlamadaServidor(llamadaId);
-
                         await finalizarLlamadaLocal();
                     }
 
-                } else if (
-                    ['ended', 'rejected', 'missed'].includes(estado)
-                ) {
+                } else if (['ended', 'rejected', 'missed', 'failed'].includes(estado)) {
+                    if (!esVigente(gen, llamadaId)) return;
+
                     toast(
                         estado === 'rejected'
                             ? 'La llamada fue rechazada.'
@@ -819,23 +940,21 @@ function subscribeCall(llamadaId) {
 }
 
 // ================================================================
-// TIEMPO DE ESPERA
+// TIEMPO DE ESPERA (llamada saliente)
 // ================================================================
 
-function iniciarTimeoutLlamada() {
+function iniciarTimeoutLlamada(gen, id) {
     clearTimeout(llamadaTimeoutTimer);
 
     llamadaTimeoutTimer = setTimeout(async () => {
-        if (!call.initiator || call.active || !call.id) return;
+        llamadaTimeoutTimer = null;
 
-        const id = call.id;
+        if (!esVigente(gen, id) || !call.initiator || call.active) return;
 
         toast('Sin respuesta.', 'warning');
 
         await terminarLlamadaServidor(id);
-
         await finalizarLlamadaLocal();
-
     }, LLAMADA_TIMEOUT_MS);
 }
 
@@ -844,7 +963,7 @@ function iniciarTimeoutLlamada() {
 // ================================================================
 
 async function startCall(tipo = 'video') {
-    if (current?.bot) {
+    if (current && current.bot) {
         toast('Marquinhos no acepta llamadas.', 'warning');
         return;
     }
@@ -854,51 +973,67 @@ async function startCall(tipo = 'video') {
         return;
     }
 
-    if (call.active || call.id) {
+    if (call.active || call.id || llamadaIniciando || llamadaAceptando) {
         $('callOverlay').classList.add('show');
         return;
     }
 
     if (!window.__livekitReady) {
-        toast(
-            'Las llamadas no están disponibles en este dispositivo. Recarga la página.',
-            'error'
-        );
+        toast('Las llamadas no están disponibles en este dispositivo. Recarga la página.', 'error');
         return;
     }
 
-    const nombre = current.profile?.nombre || 'usuario';
+    const destinoId = current.id;
+    const nombre = (current.profile && current.profile.nombre) || 'usuario';
+
+    llamadaIniciando = true;
 
     try {
+        if (typeof estadoBloqueoCon === 'function') {
+            const est = await estadoBloqueoCon(destinoId);
+
+            if (est && (est.yo || est.el)) {
+                toast('No puedes llamar a este contacto.', 'warning');
+                return;
+            }
+        }
+
+        const gen = nuevaGeneracion();
+
         const d = await llamadaFetch('/api/llamadas/iniciar', {
-            destinatarioId: current.id,
+            destinatarioId: destinoId,
             tipo
         });
+
+        if (!esVigente(gen)) {
+            await terminarLlamadaServidor(d.llamadaId);
+            return;
+        }
 
         call.id = d.llamadaId;
         call.roomName = d.roomName;
         call.tipo = tipo;
         call.initiator = true;
 
-        subscribeCall(call.id);
+        subscribeCall(gen, call.id);
 
         $('callOverlay').classList.add('show');
-
         mostrarLlamando(nombre);
-
         toast(`Llamando a ${nombre}…`, 'success');
 
-        iniciarTimeoutLlamada();
+        iniciarTimeoutLlamada(gen, call.id);
+
+        logLlamada('iniciada (' + tipo + ')', call.id);
 
     } catch (e) {
-        console.error('[Llamadas] Error al iniciar:', e);
+        avisoLlamada('no se pudo iniciar', null, e);
 
-        toast(
-            'No se pudo iniciar la llamada: ' + textoErrorLlamada(e),
-            'error'
-        );
+        toast('No se pudo iniciar la llamada: ' + textoErrorLlamada(e), 'error');
 
         await finalizarLlamadaLocal();
+
+    } finally {
+        llamadaIniciando = false;
     }
 }
 
@@ -926,73 +1061,66 @@ function parsearFechaSupabase(iso) {
 
 function cerrarOverlayEntrante() {
     clearTimeout(ringTimer);
-
     ringTimer = null;
 
     if (ringChannel) {
-        db.removeChannel(ringChannel);
+        try { db.removeChannel(ringChannel); }
+        catch (e) { avisoLlamada('quitar canal de timbre', null, e); }
         ringChannel = null;
     }
 
     incomingId = null;
 
-    $('incomingOverlay').classList.remove('show');
+    const ov = $('incomingOverlay');
+    if (ov) ov.classList.remove('show');
 }
 
 async function incoming(data) {
-    if (!user || !data || data.creador_id === user.id) return;
+    if (!user || !data || !data.id || data.creador_id === user.id) return;
 
     if (data.estado && data.estado !== 'ringing') return;
 
     const fecha = parsearFechaSupabase(data.created_at);
 
-    if (fecha) {
-        const edad = Date.now() - fecha.getTime();
+    if (fecha && Date.now() - fecha.getTime() > LLAMADA_VIGENCIA_MS) return;
 
-        if (edad > LLAMADA_VIGENCIA_MS) return;
-    }
-
-    if (call.active || call.id || incomingId) {
-        if (incomingId !== data.id && !call.id) {
-            await terminarLlamadaServidor(
-                data.id,
-                { motivo: 'ocupado' }
-            );
+    if (call.active || call.id || incomingId || llamadaAceptando || llamadaIniciando) {
+        if (incomingId !== data.id) {
+            await terminarLlamadaServidor(data.id, { motivo: 'ocupado' });
         }
-
         return;
     }
 
-    incomingId = data.id;
-
     const id = data.id;
 
-    const p = await profile(data.creador_id);
+    incomingId = id;
 
-    $('incomingName').textContent = p.nombre || 'Usuario';
+    let p = { nombre: 'Usuario', avatar_url: null };
 
-    const inicial = esc(
-        (p.nombre || 'U').charAt(0).toUpperCase()
-    );
+    try {
+        p = await profile(data.creador_id);
+    } catch (e) {
+        avisoLlamada('perfil del llamante', id, e);
+    }
 
-    const contenidoAvatar = p.avatar_url
+    if (incomingId !== id) return;
+
+    $('incomingName').textContent = (p && p.nombre) || 'Usuario';
+
+    const inicial = esc(((p && p.nombre) || 'U').charAt(0).toUpperCase());
+
+    const contenidoAvatar = p && p.avatar_url
         ? `<img src="${esc(p.avatar_url)}" alt="">`
         : inicial;
 
     $('incomingAvatar').innerHTML = contenidoAvatar;
 
     const halo = $('incomingHalo');
-
-    if (halo) {
-        halo.innerHTML = contenidoAvatar;
-    }
+    if (halo) halo.innerHTML = contenidoAvatar;
 
     $('incomingOverlay').classList.add('show');
 
-    toast(
-        (p.nombre || 'Alguien') + ' te está llamando…',
-        'success'
-    );
+    toast(((p && p.nombre) || 'Alguien') + ' te está llamando…', 'success');
 
     ringChannel = db.channel('ring-' + id)
         .on(
@@ -1004,22 +1132,17 @@ async function incoming(data) {
                 filter: 'id=eq.' + id
             },
             p2 => {
-                if (
-                    incomingId === id &&
-                    p2.new?.estado !== 'ringing'
-                ) {
+                if (incomingId === id && p2.new && p2.new.estado !== 'ringing') {
                     cerrarOverlayEntrante();
-
-                    toast(
-                        'La llamada ya no está disponible.',
-                        'warning'
-                    );
+                    toast('La llamada ya no está disponible.', 'warning');
                 }
             }
         )
         .subscribe();
 
     ringTimer = setTimeout(async () => {
+        ringTimer = null;
+
         if (incomingId !== id) return;
 
         cerrarOverlayEntrante();
@@ -1036,35 +1159,34 @@ async function incoming(data) {
 async function acceptCall() {
     if (!incomingId || llamadaAceptando) return;
 
+    if (call.active || call.id || llamadaIniciando) {
+        toast('Ya estás en una llamada.', 'warning');
+        return;
+    }
+
+    const id = incomingId;
+
     if (!window.__livekitReady) {
-        toast(
-            'Las llamadas no están disponibles en este dispositivo. No se puede aceptar.',
-            'error'
-        );
-
-        const id = incomingId;
-
+        toast('Las llamadas no están disponibles en este dispositivo. No se puede aceptar.', 'error');
         cerrarOverlayEntrante();
-
-        if (id) {
-            await terminarLlamadaServidor(
-                id,
-                { motivo: 'fallida' }
-            );
-        }
-
+        await terminarLlamadaServidor(id, { motivo: 'fallida' });
         return;
     }
 
     llamadaAceptando = true;
 
-    const id = incomingId;
+    const gen = nuevaGeneracion();
 
     try {
         const d = await llamadaFetch(
             `/api/llamadas/${encodeURIComponent(id)}/aceptar`,
             {}
         );
+
+        if (!esVigente(gen)) {
+            await terminarLlamadaServidor(id);
+            return;
+        }
 
         cerrarOverlayEntrante();
 
@@ -1073,29 +1195,25 @@ async function acceptCall() {
         call.tipo = d.tipo || 'video';
         call.initiator = false;
 
-        subscribeCall(call.id);
+        subscribeCall(gen, call.id);
 
         $('callOverlay').classList.add('show');
-
         $('callInfo').textContent = 'Conectando…';
 
-        await conectarYPublicar(
-            d.url,
-            d.token,
-            call.tipo
-        );
+        const ok = await conectarYPublicar(gen, d.url, d.token, call.tipo);
 
-        mostrarEnCurso();
+        if (ok && esVigente(gen, call.id)) mostrarEnCurso();
+
+        logLlamada('aceptada (' + call.tipo + ')', call.id);
 
     } catch (e) {
-        console.error('[Llamadas] Error al aceptar:', e);
+        avisoLlamada('error al aceptar', id, e);
 
         toast(textoErrorLlamada(e), 'error');
 
         cerrarOverlayEntrante();
 
         await terminarLlamadaServidor(id);
-
         await finalizarLlamadaLocal();
 
     } finally {
@@ -1110,14 +1228,11 @@ async function acceptCall() {
 async function rejectCall() {
     const id = incomingId;
 
+    if (!id) return;
+
     cerrarOverlayEntrante();
 
-    if (id) {
-        await terminarLlamadaServidor(
-            id,
-            { motivo: 'rechazada' }
-        );
-    }
+    await terminarLlamadaServidor(id, { motivo: 'rechazada' });
 
     toast('Llamada rechazada.', 'warning');
 }
@@ -1129,7 +1244,7 @@ async function rejectCall() {
 async function hangup() {
     const id = call.id;
 
-    await terminarLlamadaServidor(id);
+    if (id) await terminarLlamadaServidor(id);
 
     toast('Llamada finalizada.', 'warning');
 
@@ -1137,77 +1252,84 @@ async function hangup() {
 }
 
 // ================================================================
-// LIMPIEZA COMPLETA
+// LIMPIEZA CENTRAL (idempotente)
+// Invalida la generación actual: todo callback pendiente queda sin efecto.
+// No llama al servidor; quien cierra decide si termina la llamada.
 // ================================================================
 
 async function finalizarLlamadaLocal() {
-    clearTimeout(llamadaTimeoutTimer);
+    nuevaGeneracion();
 
+    const idPrevio = call.id;
+    const room = call.room;
+    const audioT = call.audio;
+    const videoT = call.video;
+    const screenT = call.screen;
+
+    clearTimeout(llamadaTimeoutTimer);
     llamadaTimeoutTimer = null;
 
-    const room = call.room;
+    cancelarReconexion();
 
-    call.room = null;
-    call.active = false;
+    clearTimeout(ringTimer);
+    ringTimer = null;
 
-    try {
-        room?.disconnect();
-    } catch (e) {}
+    if (ringChannel) {
+        try { db.removeChannel(ringChannel); }
+        catch (e) { avisoLlamada('quitar canal de timbre', idPrevio, e); }
+        ringChannel = null;
+    }
 
-    try {
-        call.audio?.stop();
-        call.video?.stop();
-
-        if (call.screen) {
-            call.screen.onended = null;
-            call.screen.stop();
-        }
-
-    } catch (e) {}
-
-    $('localVideo').srcObject = null;
-    $('remoteVideo').srcObject = null;
-
-    document.querySelectorAll('audio[data-lk="1"]')
-        .forEach(el => el.remove());
+    incomingId = null;
 
     if (callChannel) {
-        db.removeChannel(callChannel);
+        try { db.removeChannel(callChannel); }
+        catch (e) { avisoLlamada('quitar canal de llamada', idPrevio, e); }
         callChannel = null;
     }
 
-    Object.assign(call, {
-        room: null,
-        id: null,
-        active: false,
-        audio: null,
-        video: null,
-        screen: null,
-        roomName: null,
-        initiator: false,
-        noiseCancellation: true
+    llamadaConectando = false;
+    llamadaAceptando = false;
+    llamadaIniciando = false;
+
+    call.room = null;
+    call.id = null;
+    call.active = false;
+    call.audio = null;
+    call.video = null;
+    call.screen = null;
+    call.roomName = null;
+    call.initiator = false;
+    call.noiseCancellation = true;
+
+    /* Primero despublica y desconecta; después detiene lo que quede. */
+    await desconectarRoomSeguro(room);
+
+    detenerTracks([audioT, videoT, screenT]);
+
+    ['localVideo', 'remoteVideo'].forEach(idVideo => {
+        const v = $(idVideo);
+        if (v) v.srcObject = null;
     });
 
-    llamadaConectando = false;
+    document.querySelectorAll('audio[data-lk="1"]').forEach(el => {
+        try {
+            el.pause();
+            el.srcObject = null;
+            el.remove();
+        } catch (e) {
+            avisoLlamada('quitar audio remoto', idPrevio, e);
+        }
+    });
 
-    $('callOverlay').classList.remove('show');
+    const overlay = $('callOverlay');
+    if (overlay) overlay.classList.remove('show');
 
-    $('toggleMic').innerHTML = ctrlHTML(
-        ICO_LLAM.mic,
-        'Micrófono'
-    );
+    restaurarControlesLlamada();
 
-    $('toggleCam').innerHTML = ctrlHTML(
-        ICO_LLAM.cam,
-        'Cámara'
-    );
-
-    $('toggleScreen').innerHTML = ctrlHTML(
-        ICO_LLAM.pantalla,
-        'Compartir pantalla'
-    );
-
-    actualizarControlRuido();
+    if (room || audioT || videoT || screenT || idPrevio) {
+        logLlamada('recursos liberados', idPrevio);
+    }
 }
 
 async function cleanupCall() {
@@ -1249,10 +1371,7 @@ async function toggleCam() {
 function enlazarBotonesLlamada() {
     const bind = (id, fn) => {
         const el = $(id);
-
-        if (el) {
-            el.onclick = fn;
-        }
+        if (el) el.onclick = fn;
     };
 
     bind('videoCall', () => startCall('video'));
@@ -1291,40 +1410,22 @@ window.enlazarBotonesLlamada = enlazarBotonesLlamada;
 window.toggleScreen = toggleScreen;
 window.toggleNoiseCancellation = toggleNoiseCancellation;
 
-window.enviarMensajeDuranteLlamada =
-    enviarMensajeDuranteLlamada;
-
-window.anadirParticipantesLlamada =
-    anadirParticipantesLlamada;
+window.enviarMensajeDuranteLlamada = enviarMensajeDuranteLlamada;
+window.anadirParticipantesLlamada = anadirParticipantesLlamada;
 
 window.abrirSelectorParticipantesLlamada =
     window.abrirSelectorParticipantesLlamada || null;
 
 window.llamadaCsariels = {
-    get activa() {
-        return call.active;
-    },
-
-    get id() {
-        return call.id;
-    },
-
-    get tipo() {
-        return call.tipo;
-    },
-
-    get cancelacionRuido() {
-        return call.noiseCancellation;
-    },
+    get activa() { return call.active; },
+    get id() { return call.id; },
+    get tipo() { return call.tipo; },
+    get cancelacionRuido() { return call.noiseCancellation; },
 
     get participantes() {
-        if (!call.room || !call.room.remoteParticipants) {
-            return [];
-        }
+        if (!call.room || !call.room.remoteParticipants) return [];
 
-        return Array.from(
-            call.room.remoteParticipants.values()
-        ).map(p => ({
+        return Array.from(call.room.remoteParticipants.values()).map(p => ({
             identity: p.identity,
             name: p.name || ''
         }));
