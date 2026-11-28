@@ -1,5 +1,5 @@
 // ================================================================
-// CSARIEL'S · VIDEOS · MENÚ DEL VIDEO (v2)
+// CSARIEL'S · VIDEOS · MENÚ DEL VIDEO (v2.1)
 // ================================================================
 // Menú de opciones de cada video (hoja inferior #hojaMenu).
 // - Descargar el video (solo si el autor permite la descarga).
@@ -8,13 +8,19 @@
 //   Se puede quitar el voto. Usa POST /api/recomendacion/interes.
 // - Reportar: guarda en videos_reportes (RLS: usuario_id = auth.uid()).
 //   Un usuario solo puede reportar un video una vez (restricción única).
-// - Eliminar: solo el dueño del video (Supabase valida con
-//   la política "Videos DELETE propietario").
+// - Eliminar: solo el dueño del video. Borra la fila de videos y la
+//   publicación vinculada en publicaciones (misma media_url y autor).
+//   La política "Usuarios pueden eliminar sus propias publicaciones"
+//   permite ese borrado con el token del propio usuario.
+//
+// v2.1:
+// - Al eliminar, también se borra la publicación vinculada. Si ese
+//   borrado falla, el video ya quedó eliminado y se avisa en consola;
+//   el feed deja de mostrarla porque ya no tiene fila en videos.
 //
 // v2:
 // - Descarga bloqueada cuando permitir_descarga === false.
 // - Opciones de interés para items de recomendación (_recId).
-// - Iconos propios para las opciones nuevas (sin emojis).
 //
 // Expuesto en window.VideosApp.menu.
 // Requiere: config, utils, feed, hojas.
@@ -250,7 +256,29 @@
         }
     }
 
-    /* Elimina mi video. Supabase valida que sea el dueño. */
+    /* Borra la publicación vinculada al video (mismo autor y misma media_url).
+       Es un paso aparte: si falla, no revierte el borrado del video. */
+    async function borrarPublicacionVinculada(sb, usuarioId, urlVideo) {
+        if (!sb || !usuarioId || !urlVideo) return false;
+
+        try {
+            var r = await sb.from('publicaciones')
+                .delete()
+                .eq('usuario_id', usuarioId)
+                .eq('media_url', urlVideo);
+
+            if (r.error) throw r.error;
+            return true;
+        } catch (e) {
+            console.warn(
+                '[Videos] No se borró la publicación vinculada:',
+                e && e.message ? e.message : e
+            );
+            return false;
+        }
+    }
+
+    /* Elimina mi video y la publicación vinculada. Supabase valida que sea el dueño. */
     async function eliminarMiVideo(videoId) {
         if (!videoId || !confirm('¿Eliminar este video?')) return;
 
@@ -260,12 +288,23 @@
             return;
         }
 
+        var usuarioId = (session.user && session.user.id) ||
+            (S.sessionUser && S.sessionUser.id) || null;
+
+        // Se guarda la URL antes de borrar la fila de videos.
+        var v = VA.feed.buscarVideoPorId(videoId);
+        var urlVideo = v && v.url_video ? v.url_video : null;
+
         try {
             var sb = VA.cliente();
             var del = await sb.from(CONFIG.TABLA_VIDEOS)
                 .delete()
                 .eq('id', videoId);
             if (del.error) throw del.error;
+
+            if (urlVideo) {
+                await borrarPublicacionVinculada(sb, usuarioId, urlVideo);
+            }
 
             U.showToast('Video eliminado', 'success');
             await VA.feed.cargarVideos();
