@@ -9,28 +9,21 @@
    1. Usuario sube video vía POST /api/media/upload (Cloudflare R2)
    2. Frontend inserta la fila en videos y llama a POST /api/video/queue
    3. Este endpoint valida y agrega un job a la cola de Redis
-   4. Worker procesa en background, leyendo el original desde R2
+   4. Worker procesa en background y sincroniza publicaciones
    5. Frontend hace polling a GET /api/video/status/:jobId
 
-   v4 (migración a R2):
-   - filePath acepta el formato que devuelve /api/media/upload:
-     "videos/<uid>/<archivo>".
-   - filePath debe coincidir con el final de videos.url_video
-     (evita encolar archivos ajenos).
-   - El job incluye storage: 'r2' y r2Key para que el Worker
-     descargue desde R2 en vez de Supabase Storage.
-   - Se mantienen las validaciones de v3: audioUrl (SSRF),
-     dueño del video, deduplicación de jobs activos y jobId estable.
+   v4.3 (metadatos de publicación):
+   - Acepta temaId, idiomaId, permitirDescarga, esSensible y permiteMeme.
+   - temaId e idiomaId deben ser UUID de un registro activo en temas o
+     idiomas_sistema. Si no existen, responde 400 y no encola.
+   - Valores por defecto: permitirDescarga true; esSensible false;
+     permiteMeme false.
+   - Los metadatos viajan en el job y el Worker los usa al crear la
+     publicación en el feed (routes/recomendacion.js).
 
-   v4.1 (branding dinámico):
-   - Antes de encolar, se busca el perfil del usuario para enviar
-     nombreUsuario y username al Worker. Si no hay perfil o los datos
-     son nulos, se envían cadenas vacías y el Worker usa su valor
-     por defecto. Un fallo en esta consulta no detiene la cola.
-
-   v4.2 (respaldo handle):
-   - La tabla de perfiles es public.usuarios.
-   - Si username viene vacío, se usa handle como respaldo.
+   v4.2: respaldo handle para el branding (public.usuarios).
+   v4.1: branding dinámico (nombreUsuario, username).
+   v4: migración a R2 (storage 'r2', r2Key).
    ================================================================ */
 
 const express = require('express');
@@ -69,6 +62,8 @@ const PERFIL_TABLA = 'usuarios';
 const PERFIL_COL_NOMBRE = 'nombre';
 const PERFIL_COL_USERNAME = 'username';
 const PERFIL_COL_HANDLE = 'handle'; // respaldo si username está vacío
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const redisConnection = new IORedis(REDIS_URL, {
     maxRetriesPerRequest: null,
@@ -117,6 +112,82 @@ function filePathValido(filePath, userId) {
 
     const prefijo = `${BUCKET_VIDEOS}/${userId}/`;
     return filePath.startsWith(prefijo) && filePath.length > prefijo.length;
+}
+
+// ================================================================
+// VALIDACIÓN DE METADATOS DE PUBLICACIÓN (v4.3)
+// ================================================================
+
+/* UUID opcional: null/undefined/'' → null. Otro valor debe ser UUID. */
+function uuidOpcional(valor, nombre) {
+    if (valor === undefined || valor === null || valor === '') {
+        return { ok: true, valor: null };
+    }
+    if (typeof valor !== 'string' || !UUID_RE.test(valor)) {
+        return { ok: false, error: `${nombre} inválido` };
+    }
+    return { ok: true, valor };
+}
+
+/* Booleano opcional con valor por defecto cuando no viene. */
+function booleanoOpcional(valor, nombre, porDefecto) {
+    if (valor === undefined || valor === null) {
+        return { ok: true, valor: porDefecto };
+    }
+    if (typeof valor !== 'boolean') {
+        return { ok: false, error: `${nombre} debe ser booleano` };
+    }
+    return { ok: true, valor };
+}
+
+/* Comprueba que un registro de catálogo exista y esté activo. */
+async function catalogoActivoExiste(tabla, id) {
+    const { data, error } = await supabaseAdmin
+        .from(tabla)
+        .select('id')
+        .eq('id', id)
+        .eq('activo', true)
+        .maybeSingle();
+
+    if (error) throw error;
+    return Boolean(data);
+}
+
+/* Devuelve { ok, meta } o { ok:false, error }. Nunca lanza por datos del cliente. */
+async function validarMetaPublicacion(body) {
+    const tema = uuidOpcional(body.temaId, 'temaId');
+    if (!tema.ok) return tema;
+
+    const idioma = uuidOpcional(body.idiomaId, 'idiomaId');
+    if (!idioma.ok) return idioma;
+
+    const permitirDescarga = booleanoOpcional(body.permitirDescarga, 'permitirDescarga', true);
+    if (!permitirDescarga.ok) return permitirDescarga;
+
+    const esSensible = booleanoOpcional(body.esSensible, 'esSensible', false);
+    if (!esSensible.ok) return esSensible;
+
+    const permiteMeme = booleanoOpcional(body.permiteMeme, 'permiteMeme', false);
+    if (!permiteMeme.ok) return permiteMeme;
+
+    if (tema.valor && !(await catalogoActivoExiste('temas', tema.valor))) {
+        return { ok: false, error: 'temaId no existe o está inactivo' };
+    }
+
+    if (idioma.valor && !(await catalogoActivoExiste('idiomas_sistema', idioma.valor))) {
+        return { ok: false, error: 'idiomaId no existe o está inactivo' };
+    }
+
+    return {
+        ok: true,
+        meta: {
+            temaId: tema.valor,
+            idiomaId: idioma.valor,
+            permitirDescarga: permitirDescarga.valor,
+            esSensible: esSensible.valor,
+            permiteMeme: permiteMeme.valor
+        }
+    };
 }
 
 // ================================================================
@@ -231,6 +302,16 @@ router.post('/queue', autenticar, async (req, res) => {
             }
         }
 
+        // Metadatos de publicación (v4.3)
+        const validacionMeta = await validarMetaPublicacion(req.body || {});
+        if (!validacionMeta.ok) {
+            return res.status(400).json({
+                success: false,
+                error: validacionMeta.error
+            });
+        }
+        const meta = validacionMeta.meta;
+
         const { data: video, error: videoError } = await supabaseAdmin
             .from('videos')
             .select('id, usuario_id, url_video, estado')
@@ -284,13 +365,19 @@ router.post('/queue', autenticar, async (req, res) => {
             r2Key: filePath,
             audioUrl: audioUrl || null,
             nombreUsuario,
-            username
+            username,
+            temaId: meta.temaId,
+            idiomaId: meta.idiomaId,
+            permitirDescarga: meta.permitirDescarga,
+            esSensible: meta.esSensible,
+            permiteMeme: meta.permiteMeme
         }, {
             jobId: stableJobId
         });
 
         console.log(`📥 [QUEUE] Job creado: ${job.id} para video: ${videoId} (R2: ${filePath})`);
         console.log(`🏷️ [QUEUE] Branding: "${nombreUsuario || '(vacío)'}" / "@${username || '(vacío)'}"`);
+        console.log(`🧭 [QUEUE] Publicación: tema=${meta.temaId || '-'} idioma=${meta.idiomaId || '-'} descarga=${meta.permitirDescarga} sensible=${meta.esSensible} meme=${meta.permiteMeme}`);
         if (audioUrl) {
             console.log(`🎵 [QUEUE] Audio de fondo: ${audioUrl}`);
         }
