@@ -8,6 +8,7 @@
 //    la misma que usa la página Contactos). Se listan después de los
 //    chats con historial y sin duplicados.
 //  - Si la RPC de contactos falla, la lista de chats se muestra igual.
+//  - Reproductor de audio en tono negro con contador de duración.
 //
 // ACTUALIZACIÓN v2.8 · FICHA DE CONTACTO Y PRESENCIA REAL
 //  - Separación visual clara entre relación ("Amigos") y presencia
@@ -935,7 +936,12 @@ function messageHTML(m, sent, signedUrl) {
     if (urlToUse) {
         if (m.tipo === 'imagen') body = `<img src="${esc(urlToUse)}" alt="${esc(m.nombre_archivo || 'Imagen')}" loading="lazy" data-visor="1" data-src="${esc(urlToUse)}" data-nombre="${esc(m.nombre_archivo || 'imagen.jpg')}" style="cursor:zoom-in;">`;
         else if (m.tipo === 'video') body = `<video controls playsinline src="${esc(urlToUse)}"></video>`;
-        else if (m.tipo === 'audio') body = `<div class="chat-audio-player"><audio controls preload="metadata" playsinline src="${esc(urlToUse)}"></audio></div>`;
+        else if (m.tipo === 'audio') {
+            body = `<div class="chat-audio-player">
+                <audio controls preload="metadata" playsinline src="${esc(urlToUse)}" onloadedmetadata="const d=this.duration;if(isFinite(d)){const s=Math.max(0,Math.round(d));this.nextElementSibling.textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0');}"></audio>
+                <span class="chat-audio-dur">0:00</span>
+            </div>`;
+        }
         else {
             const displayName = esc(m.nombre_archivo || limpiarMarkdown(m.contenido) || 'Archivo');
             body = `<a class="file-link" href="${esc(urlToUse)}" target="_blank" rel="noopener">${displayName}</a>`;
@@ -1288,8 +1294,9 @@ function vozActualizarTiempo() {
 }
 
 function vozFormatoTiempo(segundos) {
-    const min = Math.floor(segundos / 60);
-    const sec = segundos % 60;
+    const seg = Math.max(0, Math.floor(Number(segundos) || 0));
+    const min = Math.floor(seg / 60);
+    const sec = seg % 60;
     return String(min).padStart(2, '0') + ':' + String(sec).padStart(2, '0');
 }
 
@@ -2449,26 +2456,42 @@ window.liberarInterfazChat = liberarInterfazChat;
         }
 
         .chat-audio-player {
-            display: block;
+            display: flex;
+            align-items: center;
+            gap: 8px;
             width: min(100%, 340px);
             min-width: min(260px, 100%);
             max-width: 100%;
             box-sizing: border-box;
-            padding: 3px 0;
+            padding: 4px 6px;
+            background: #070b10;
+            border: 1px solid rgba(255, 255, 255, .12);
+            border-radius: 8px;
         }
 
         .chat-audio-player audio {
             display: block;
+            flex: 1 1 auto;
             width: 100% !important;
             min-width: 0 !important;
             max-width: 100% !important;
-            height: 42px;
-            min-height: 42px;
-            border-radius: 4px;
+            height: 40px;
+            min-height: 40px;
+            border-radius: 6px;
             object-fit: contain;
         }
 
+        .chat-audio-dur {
+            flex: 0 0 auto;
+            font-size: 11px;
+            font-variant-numeric: tabular-nums;
+            color: #d4af37;
+            padding-right: 2px;
+        }
+
         .bubble:has(.chat-audio-player) {
+            background: #080d12 !important;
+            border: 1px solid rgba(255, 255, 255, .10);
             width: min(360px, 78vw);
             min-width: min(280px, 72vw);
             max-width: min(420px, 82vw);
@@ -2476,7 +2499,8 @@ window.liberarInterfazChat = liberarInterfazChat;
         }
 
         .bubblewrap .chat-audio-player audio::-webkit-media-controls-panel {
-            background-color: #e5e7eb;
+            background-color: #111720;
+            color: #f3f5f6;
         }
 
         @media (max-width: 480px) {
