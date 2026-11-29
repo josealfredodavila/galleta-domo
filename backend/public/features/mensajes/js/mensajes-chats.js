@@ -2,26 +2,37 @@
 // MENSAJES · CHATS v2.9 · MÓDULO 3 DE 8
 // Ruta: frontend/features/mensajes/js/mensajes-chats.js
 //
-// ACTUALIZACIÓN v2.9 · CONTACTOS EN LA BANDEJA
-//  - loadConversations muestra también los contactos activos que aún
-//    no tienen mensajes (obtener_contactos_con_estado, la misma RPC
-//    de la página Contactos). Aparecen con "Sin mensajes todavía".
-//  - Si listar_conversaciones falla, los contactos siguen apareciendo.
-//  - La fila de cada conversación se construye con crearFilaConversacion.
+// ACTUALIZACIÓN v2.9 · CONTACTOS EN LA LISTA DE CHATS
+//  - loadConversations() muestra también los contactos activos que
+//    todavía no tienen mensajes (RPC obtener_contactos_con_estado,
+//    la misma que usa la página Contactos). Se listan después de los
+//    chats con historial y sin duplicados.
+//  - Si la RPC de contactos falla, la lista de chats se muestra igual.
 //
 // ACTUALIZACIÓN v2.8 · FICHA DE CONTACTO Y PRESENCIA REAL
 //  - Separación visual clara entre relación ("Amigos") y presencia
 //    ("En línea" / "Desconectado") en pintarFichaServidor() y CSS.
-//  - Refresco de presencia al cargar la ficha.
+//  - Refresco de presencia al cargar la ficha para evitar datos
+//    desfasados al abrir la conversación.
 //
 // ACTUALIZACIÓN v2.7 · INTEGRACIÓN CON MENSAJES-CORE v2.3 (C-PME)
-//  - Horas visibles con resumenTiempos() del core; respaldo con m.leido.
-//  - Reconciliación con mensajesActivos y fusionarMensaje().
-//  - Lectura por visibilidad real (IntersectionObserver, 50 %, 400 ms)
-//    con UPDATE en lote por .in('id', ...).
-//  - Actualización quirúrgica de .meta y .bubble.
-//  - Presencia refrescada cada 20 s.
-//  - Idempotencia: clientMessageId en envíos, archivos y notas de voz.
+//  - Horas visibles: metaTexto() usa resumenTiempos() del core para
+//    mostrar envío, entrega y visto con el tiempo transcurrido. Si la
+//    base aún no trae entregado_at / leido_at, usa m.leido como respaldo.
+//  - Reconciliación: registro de mensajes de la conversación activa
+//    (mensajesActivos). Render, append y realtime pasan por
+//    registrarMensaje() -> fusionarMensaje(), que nunca retrocede el
+//    estado ni borra marcas conocidas.
+//  - Lectura por visibilidad real: IntersectionObserver (umbral 50 %,
+//    permanencia 400 ms) marca como leídos solo los mensajes recibidos
+//    que el usuario ve, con la pestaña visible. Agrupa en un solo
+//    UPDATE con .in('id', ...). Ya no se marca todo al abrir.
+//  - Actualización quirúrgica: UPDATE y edición tocan solo el .meta
+//    (y el .bubble si cambió el texto) del .bubblewrap afectado.
+//  - Presencia refrescada cada 20 s con presenciaDePerfil(id), sin
+//    re-renderizar el chat.
+//  - Idempotencia: clientMessageId en sendMessage (reutilizado en
+//    reintentos del mismo texto), uploadFile y enviarNotaVozPreparada.
 //
 // Se conservan: conversaciones, bloqueo, ficha de contacto, multimedia,
 // notas de voz (v2.4-v2.6), visor de estados (liberarInterfazChat),
@@ -98,43 +109,6 @@ function textoPresencia(p) {
     return p && p.online ? 'En línea' : 'Desconectado';
 }
 
-/* Fila de la bandeja. Se usa para conversaciones y para contactos sin mensajes. */
-function crearFilaConversacion(o) {
-    const el = document.createElement('div');
-    el.className = 'conv' + (current?.id === o.id ? ' active' : '');
-    el.dataset.id = o.id;
-    el.dataset.name = ((o.nombre || '').toLowerCase() + ' ' + (o.handle || '').toLowerCase()).trim();
-    el.innerHTML = avatar(o.nombre, o.avatarUrl) + `
-        <div class="convinfo">
-            <div class="convname">${esc(o.nombre)}</div>
-            <div class="convmsg">${esc(o.preview)}</div>
-        </div>
-        <div class="convtime">
-            ${esc(o.hora || '')}
-            ${o.noLeidos > 0 ? `<span class="badge-unread">${o.noLeidos > 9 ? '9+' : o.noLeidos}</span>` : ''}
-        </div>`;
-    el.onclick = () => openConversation(o.id);
-    return el;
-}
-
-/* Contactos activos (misma RPC que la página Contactos) que aún no tienen chat. */
-async function obtenerContactosSinMensajes(idsConMensajes) {
-    if (!user || !user.id) return [];
-    try {
-        const { data, error } = await db.rpc('obtener_contactos_con_estado', { p_usuario_id: user.id });
-        if (error) {
-            console.warn('[Mensajes] No se cargaron contactos:', error.message);
-            return [];
-        }
-        return (Array.isArray(data) ? data : []).filter(c =>
-            c && c.contacto_id && c.contacto_id !== BOT_UUID && !idsConMensajes.has(c.contacto_id)
-        );
-    } catch (e) {
-        console.warn('[Mensajes] Error cargando contactos:', e);
-        return [];
-    }
-}
-
 async function loadConversations() {
     const list = $('conversationList');
     if (!list) return;
@@ -174,48 +148,84 @@ async function loadConversations() {
         }
     } catch (e) { console.warn('Error cargando badge bot:', e); }
 
-    /* Conversaciones con mensajes. Si falla, los contactos se siguen mostrando. */
-    let conversaciones = [];
     try {
         const { data: filas, error } = await db.rpc('listar_conversaciones', { p_limite: 50 });
-        if (error) console.error('Error listar_conversaciones:', error);
-        else conversaciones = Array.isArray(filas) ? filas : [];
+        if (error) { console.error('Error listar_conversaciones:', error); }
+        const conversaciones = (!error && Array.isArray(filas)) ? filas : [];
+
+        conversaciones.forEach(conv => {
+            const otherId = conv.otro_id;
+            if (!otherId) return;
+
+            const nombre = conv.nombre || 'Usuario';
+            const handle = conv.handle || 'usuario';
+            const avatarUrl = conv.avatar_url || null;
+            const noLeidos = Number(conv.no_leidos) || 0;
+            const preview = etiquetaPreview(conv.ultimo_tipo, conv.ultimo_contenido);
+            const hora = conv.ultimo_at ? new Date(conv.ultimo_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+
+            const el = document.createElement('div');
+            el.className = 'conv' + (current?.id === otherId ? ' active' : '');
+            el.dataset.id = otherId;
+            el.dataset.name = ((nombre || '').toLowerCase() + ' ' + (handle || '').toLowerCase()).trim();
+            el.innerHTML = avatar(nombre, avatarUrl) + `
+                <div class="convinfo">
+                    <div class="convname">${esc(nombre)}</div>
+                    <div class="convmsg">${esc(preview)}</div>
+                </div>
+                <div class="convtime">
+                    ${esc(hora)}
+                    ${noLeidos > 0 ? `<span class="badge-unread">${noLeidos > 9 ? '9+' : noLeidos}</span>` : ''}
+                </div>`;
+            el.onclick = () => openConversation(otherId);
+            list.appendChild(el);
+        });
+
+        const idsConChat = new Set(conversaciones.map(c => String(c.otro_id)).filter(Boolean));
+        await agregarContactosSinChat(list, idsConChat);
+
+        aplicarFiltroConversaciones();
+    } catch (e) { console.error('Error en loadConversations:', e); }
+}
+
+/* Contactos activos sin mensajes: se muestran para empezar un chat nuevo.
+   Usa la misma RPC que la página Contactos. Si falla, no afecta a los chats. */
+async function agregarContactosSinChat(list, idsConChat) {
+    if (!user || !user.id) return;
+
+    let filas = [];
+    try {
+        const { data, error } = await db.rpc('obtener_contactos_con_estado', { p_usuario_id: user.id });
+        if (error) {
+            console.warn('[Mensajes] No se cargaron contactos:', error.message);
+            return;
+        }
+        filas = Array.isArray(data) ? data : [];
     } catch (e) {
-        console.error('Error en listar_conversaciones:', e);
+        console.warn('[Mensajes] Error cargando contactos:', e);
+        return;
     }
 
-    conversaciones.forEach(conv => {
-        const otherId = conv.otro_id;
-        if (!otherId) return;
+    filas.forEach(c => {
+        const uid = c && c.contacto_id ? String(c.contacto_id) : '';
+        if (!uid || uid === BOT_UUID || uid === String(user.id) || idsConChat.has(uid)) return;
 
-        list.appendChild(crearFilaConversacion({
-            id: otherId,
-            nombre: conv.nombre || 'Usuario',
-            handle: conv.handle || 'usuario',
-            avatarUrl: conv.avatar_url || null,
-            noLeidos: Number(conv.no_leidos) || 0,
-            preview: etiquetaPreview(conv.ultimo_tipo, conv.ultimo_contenido),
-            hora: conv.ultimo_at ? new Date(conv.ultimo_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''
-        }));
+        const nombre = c.nombre || 'Usuario';
+        const handle = c.handle || '';
+
+        const el = document.createElement('div');
+        el.className = 'conv conv-contacto' + (current?.id === uid ? ' active' : '');
+        el.dataset.id = uid;
+        el.dataset.name = ((nombre || '').toLowerCase() + ' ' + (handle || '').toLowerCase()).trim();
+        el.innerHTML = avatar(nombre, c.avatar_url || null) + `
+            <div class="convinfo">
+                <div class="convname">${esc(nombre)}</div>
+                <div class="convmsg">${c.online ? 'En línea · Escribe para empezar' : 'Escribe para empezar'}</div>
+            </div>
+            <div class="convtime"></div>`;
+        el.onclick = () => openConversation(uid);
+        list.appendChild(el);
     });
-
-    /* Contactos sin mensajes, para poder empezar un chat desde la bandeja. */
-    const idsConMensajes = new Set(conversaciones.map(c => c.otro_id).filter(Boolean));
-    const contactos = await obtenerContactosSinMensajes(idsConMensajes);
-
-    contactos.forEach(c => {
-        list.appendChild(crearFilaConversacion({
-            id: c.contacto_id,
-            nombre: c.nombre || 'Usuario',
-            handle: c.handle || 'usuario',
-            avatarUrl: c.avatar_url || null,
-            noLeidos: 0,
-            preview: 'Sin mensajes todavía',
-            hora: ''
-        }));
-    });
-
-    aplicarFiltroConversaciones();
 }
 
 const recargarBandeja = debounce(loadConversations, 300);
@@ -1107,7 +1117,7 @@ function subscribeMessages(id) {
             const m = p.new;
             if (m.destinatario_id === user.id) append(m, false);
         })
-        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'mensajes_chat', filter: 'remitente_id=eq.' + user.id }, p => { manejarUpdate(p.new); })
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'mensajes_chat', filter: 'remitente_id=eq.' + id }, p => { manejarUpdate(p.new); })
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'mensajes_chat', filter: 'destinatario_id=eq.' + user.id }, p => { manejarUpdate(p.new); })
         .subscribe();
 }
