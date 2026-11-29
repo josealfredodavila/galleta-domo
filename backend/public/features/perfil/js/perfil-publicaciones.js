@@ -1242,23 +1242,6 @@ async function cargarMisPublicaciones(forzarRefresco) {
 
             card.appendChild(contenido);
 
-            var stats = document.createElement('div');
-            stats.className = 'stats';
-
-            var btnEliminar = document.createElement('button');
-
-            btnEliminar.className = 'btn-accion-pub danger';
-            btnEliminar.textContent = 'Eliminar';
-
-            btnEliminar.addEventListener('click', function (ev) {
-                ev.stopPropagation();
-                eliminarMiPublicacion(p.id, ev);
-            });
-
-            stats.appendChild(btnEliminar);
-
-            card.appendChild(stats);
-
             container.appendChild(card);
         });
 
