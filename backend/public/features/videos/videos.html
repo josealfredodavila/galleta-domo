@@ -17,6 +17,24 @@
     <link rel="stylesheet" href="/features/shared/css/reacciones-global.css?v=5.2">
     <link rel="stylesheet" href="/features/shared/css/video-control-global.css?v=1.0">
 
+    <!-- Ajustes visuales: composer en negro y menú ⋯ de comentarios -->
+    <style>
+        #hojaPublicar, #hojaPublicar .hoja-cuerpo, #uploadSection,
+        #uploadSection .pf-composer { background: #000 !important; box-shadow: none !important; }
+        #uploadSection { border-color: #111 !important; }
+        #uploadSection .pf-composer-titulo { color: #e7ecf3 !important; }
+        #uploadSection textarea#inputDescripcionVideo { background: #0a0a0a !important; border-color: #1a1a1a !important; }
+
+        .comentario { position: relative; display: flex; align-items: flex-start; gap: 10px; }
+        .comentario .cuerpo { flex: 1; min-width: 0; }
+        .cs-cm-mas {
+            flex: 0 0 auto; width: 32px; height: 32px; border-radius: 50%;
+            display: inline-flex; align-items: center; justify-content: center;
+            background: transparent; border: 0; color: #8b98a8; cursor: pointer; padding: 0;
+        }
+        .cs-cm-mas:active { background: rgba(255,255,255,.08); }
+    </style>
+
     <script src="/features/shared/js/api-config.js"></script>
     <script src="/features/shared/js/apariencia-global.js"></script>
 </head>
@@ -144,15 +162,12 @@
         </div>
     </div>
 
-    <!-- COMENTARIOS -->
+    <!-- COMENTARIOS: se cierra tocando la barrita superior o deslizando hacia abajo -->
     <div class="hoja" id="hojaComentarios" role="dialog" aria-modal="true" aria-label="Comentarios">
-        <div class="hoja-tirador"></div>
+        <div class="hoja-tirador" data-cerrar="hojaComentarios" aria-label="Cerrar comentarios" role="button"></div>
         <div class="hoja-cab">
             <span class="hoja-titulo">Comentarios</span>
             <span class="hoja-cont" id="sheetContador">0</span>
-            <button type="button" class="hoja-cerrar" data-cerrar="hojaComentarios" aria-label="Cerrar">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-            </button>
         </div>
         <div class="comentarios-lista" id="comentariosLista"></div>
         <div class="sheet-input">
@@ -295,7 +310,7 @@
     <script src="/features/videos/js/videos-camara.js" defer></script>
     <script src="/features/videos/js/videos-publicar.js" defer></script>
 
-    <!-- DIAGNÓSTICO: muestra en pantalla los errores de JavaScript de esta página -->
+    <!-- DIAGNÓSTICO: muestra en pantalla los errores de JavaScript de esta página (quitar cuando todo funcione) -->
     <div id="csErrorBanner" style="display:none;position:fixed;top:0;left:0;right:0;z-index:99999;background:#ff3366;color:#fff;padding:10px 14px;font:12px monospace;word-break:break-word;">
         <strong>Error:</strong> <span id="csErrorTexto"></span>
         <button type="button" onclick="this.parentElement.style.display='none'" style="float:right;background:none;border:1px solid #fff;color:#fff;border-radius:6px;padding:2px 8px;">Cerrar</button>
