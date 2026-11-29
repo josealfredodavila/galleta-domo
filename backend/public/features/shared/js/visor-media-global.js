@@ -1,21 +1,20 @@
 /* ================================================================
-   VISOR-MEDIA-GLOBAL.JS · Csariel's · v2.3
+   VISOR-MEDIA-GLOBAL.JS · Csariel's · v2.4
    Visor de pantalla completa compartido para fotos y videos.
 
-   CAMBIOS v2.3:
-   · Botón central transparente de reproducir/pausar: aparece cuando
-     el video está en pausa y se oculta mientras reproduce.
-   · Toque en el centro de la pantalla: alterna reproducir/pausar.
-     Solo cuenta como toque si no hubo arrastre (ni horizontal ni
-     vertical), así deslizar no pausa por accidente.
-   · Toque en los extremos sigue cambiando de video (sin pausar).
-   · Barra de progreso y tiempo sin cambios.
+   CAMBIOS v2.4:
+   · Solo el botón central transparente pausa o reproduce. Tocar
+     cualquier otra parte del video únicamente muestra controles.
+   · El botón central siempre está disponible mientras hay video:
+     muestra play en pausa y pausa en reproducción. Se desvanece tras
+     unos segundos sin interacción y vuelve al tocar la pantalla.
+   · Los toques en los bordes ya no cambian de video (evita cambios
+     accidentales). Deslizar sigue cambiando de video.
 
-   CAMBIOS v2.2 (conservados):
-   · Conteo de comentarios con una sola consulta por cambio de video.
-   · Cancelación de consultas obsoletas con AbortController.
-   · Comentarios con avatar (o inicial) y nombre del autor.
-   · Barra de reacciones transparente flotante.
+   CAMBIOS v2.3 (conservados): botón central y toque sin arrastre.
+   CAMBIOS v2.2 (conservados): conteo de comentarios con una consulta,
+   cancelación con AbortController, comentarios con avatar y nombre,
+   barra de reacciones transparente.
 
    API pública (sin cambios):
      VisorMediaGlobal.abrir, cerrar, estaAbierto, contieneVideo, version.
@@ -23,7 +22,7 @@
 (function () {
     'use strict';
 
-    var VERSION = '2.3';
+    var VERSION = '2.4';
 
     if (window.VisorMediaGlobal && window.VisorMediaGlobal.version === VERSION) return;
 
@@ -46,7 +45,7 @@
     var NOTIF_MAX_POR_SESION = 2;
 
     var UMBRAL_GESTO_PX = 8;
-    var TOQUE_MAX_MS = 350;
+    var OCULTAR_MS = 2500;
     var COMENTARIOS_LIMITE = 100;
 
     var MOTIVOS = [
@@ -222,10 +221,11 @@
                 '.vmg-pg-slide video,.vmg-pg-slide img{width:100%;height:100%;object-fit:contain;background:#000;display:block;user-select:none;-webkit-user-drag:none;}' +
                 '.vmg-pg-err{color:rgba(255,255,255,.6);font-size:14px;}' +
 
-                '.vmg2-centro{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:5;width:76px;height:76px;border-radius:50%;border:1.5px solid rgba(255,255,255,.45);background:rgba(0,0,0,.28);color:rgba(255,255,255,.92);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;box-shadow:none;opacity:.9;transition:opacity .2s ease,transform .15s ease;}' +
+                '.vmg2-centro{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:5;width:76px;height:76px;border-radius:50%;border:1.5px solid rgba(255,255,255,.45);background:rgba(0,0,0,.28);color:rgba(255,255,255,.92);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;box-shadow:none;opacity:.9;transition:opacity .25s ease,transform .15s ease;}' +
                 '.vmg2-centro:active{transform:translate(-50%,-50%) scale(.94);}' +
                 '.vmg2-centro[hidden]{display:none!important;}' +
                 '.vmg2-centro svg{filter:drop-shadow(0 2px 6px rgba(0,0,0,.6));}' +
+                '.vmg.vmg-oculto .vmg2-centro{opacity:0;pointer-events:none;}' +
 
                 '.vmg2-lateral{position:absolute;right:10px;bottom:calc(150px + env(safe-area-inset-bottom,0px));z-index:6;display:flex;flex-direction:column;align-items:center;gap:14px;background:transparent!important;border:0!important;box-shadow:none!important;transition:opacity 0.25s ease;}' +
                 '.vmg2-lateral[hidden]{display:none!important;}' +
@@ -739,36 +739,11 @@
             return;
         }
 
-        /* Toque sin arrastre: alterna play/pausa solo en la zona central.
-           Los extremos cambian de video (en horizontal) sin pausar. */
-        if (!d.moved && dt < TOQUE_MAX_MS) {
-            manejarToque(esc, e);
-        } else if (!d.moved) {
+        /* Toque sin arrastre sobre el video: solo muestra controles.
+           No pausa ni cambia de video. Pausar lo hace únicamente el botón central. */
+        if (!d.moved) {
             mostrarControles();
         }
-    }
-
-    /* Toque corto sin movimiento. Zona central: play/pausa. Extremos: navegar. */
-    function manejarToque(esc, e) {
-        var v = videoActual();
-        var rect = esc.getBoundingClientRect();
-        var rel = (e.clientX - rect.left) / (rect.width || 1);
-
-        if (!v) {
-            programarOcultado();
-            return;
-        }
-
-        if (st.modo === 'h' && rel < 0.22) {
-            navegar(-1);
-            return;
-        }
-        if (st.modo === 'h' && rel > 0.78) {
-            navegar(1);
-            return;
-        }
-
-        togglePlay();
     }
 
     function cambiarIndice(nuevo, animar) {
@@ -963,7 +938,8 @@
         ref('tiempo').textContent = fmt(cur) + ' / ' + fmt(dur);
     }
 
-    /* Muestra el botón central solo en pausa. Controles y barra según el video. */
+    /* El botón central siempre está disponible mientras hay video:
+       play en pausa, pausa en reproducción. Se desvanece con programarOcultado. */
     function estadoVideo() {
         var v = videoActual();
         var centro = ref('centro');
@@ -976,13 +952,12 @@
         }
 
         controles.hidden = false;
+        centro.hidden = false;
 
-        if (v.paused && !v.ended) {
-            centro.hidden = false;
+        if (v.paused) {
             centro.innerHTML = ICONO.play;
             centro.setAttribute('aria-label', 'Reproducir');
         } else {
-            centro.hidden = true;
             centro.innerHTML = ICONO.pausa;
             centro.setAttribute('aria-label', 'Pausar');
         }
@@ -997,7 +972,7 @@
         programarOcultado();
     }
 
-    /* Oculta controles y botón central tras un momento, solo mientras reproduce. */
+    /* Muestra controles y botón central. Se ocultan tras OCULTAR_MS solo si el video reproduce. */
     function programarOcultado() {
         clearTimeout(st.timerOcultar);
         st.root.classList.remove('vmg-oculto');
@@ -1006,7 +981,7 @@
         if (v && !v.paused) {
             st.timerOcultar = setTimeout(function () {
                 st.root.classList.add('vmg-oculto');
-            }, 2500);
+            }, OCULTAR_MS);
         }
     }
 
