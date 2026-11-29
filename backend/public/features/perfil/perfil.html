@@ -400,7 +400,7 @@
     .pf-acciones-rapidas .pf-acc-ico { font-size: .9rem; line-height: 1; }
 
     /* ================================================================
-       COMPOSER PRO (tarjeta para publicar) · v3
+       COMPOSER PRO (tarjeta para publicar) · v4
        ================================================================ */
     .pf-composer {
         position: relative;
@@ -535,7 +535,8 @@
         margin-left: auto;
         display: flex;
         align-items: center;
-        gap: 12px;
+        gap: 10px;
+        flex-wrap: wrap;
     }
     .pf-composer-anillo {
         position: relative;
@@ -567,11 +568,45 @@
     .pf-composer-contador.cerca { color: #D4AF37; }
     .pf-composer-contador.lleno { color: #ff3366; }
 
+    .pf-btn-publicar {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 9px 18px;
+        border-radius: 999px;
+        border: 0;
+        background: linear-gradient(90deg, #00e5ff, #8b5cf6);
+        color: #05080f;
+        font-family: 'Orbitron', 'Inter', sans-serif;
+        font-size: .7rem;
+        font-weight: 800;
+        letter-spacing: 1px;
+        text-transform: uppercase;
+        cursor: pointer;
+        box-shadow: 0 0 18px rgba(0, 229, 255, .32);
+        transition: transform .14s ease, box-shadow .2s ease, filter .18s ease;
+    }
+    .pf-btn-publicar svg {
+        width: 14px; height: 14px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2.2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        pointer-events: none;
+    }
+    .pf-btn-publicar:hover {
+        filter: brightness(1.08);
+        box-shadow: 0 0 24px rgba(0, 229, 255, .5);
+    }
+    .pf-btn-publicar:active { transform: scale(.96); }
+    .pf-btn-publicar:focus-visible { outline: 2px solid #00e5ff; outline-offset: 2px; }
+
     .pf-composer .preview-archivos { margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap; }
-    .pf-composer .accion-btn { display: none; }
 
     @media (prefers-reduced-motion: reduce) {
         .pf-composer-pulso { animation: none !important; }
+        .pf-btn-publicar { transition: none !important; }
     }
 </style>
 </head>
@@ -923,6 +958,10 @@
                             </svg>
                         </div>
                         <span class="pf-composer-contador" id="pfContador">0 / 2000</span>
+                        <button type="button" class="pf-btn-publicar" id="btnPublicarPerfil" onclick="window.pfPublicarAhora && window.pfPublicarAhora()" data-clave="perfil_btn_publicar">
+                            <svg viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+                            <span>Publicar</span>
+                        </button>
                     </div>
                 </div>
 
@@ -1318,7 +1357,7 @@
 
 <script>
 /* ================================================================
-   COMPOSER PRO · CONTADOR CON ANILLO Y NAVEGACIÓN (v3)
+   COMPOSER PRO · CONTADOR CON ANILLO, PUBLICAR Y NAVEGACIÓN (v4)
    ================================================================ */
 (function () {
     'use strict';
@@ -1351,6 +1390,29 @@
         var panel = document.getElementById('pfComposerPanel');
         if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
         setTimeout(function () { if (input) input.focus(); }, 350);
+    };
+
+    window.pfPublicarAhora = function () {
+        var fns = [
+            window.crearPublicacionPerfil,
+            window.publicarDesdePerfil,
+            window.publicarPerfil,
+            window.enviarPublicacionPerfil,
+            window.crearPublicacion
+        ];
+        for (var i = 0; i < fns.length; i++) {
+            if (typeof fns[i] === 'function') {
+                return fns[i]();
+            }
+        }
+        var legacy = document.querySelector('#pfComposer .accion-btn, #pfComposer .btn-publicar');
+        if (legacy && legacy.id !== 'btnPublicarPerfil') {
+            legacy.click();
+            return;
+        }
+        if (typeof window.showToast === 'function') {
+            window.showToast('Función de publicar no disponible en este módulo.', 'warning');
+        }
     };
 })();
 </script>
