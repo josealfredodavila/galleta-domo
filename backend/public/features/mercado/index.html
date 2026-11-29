@@ -8,31 +8,22 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Orbitron:wght@500;700&display=swap" rel="stylesheet">
     
+    <!-- SCRIPT DE APARIENCIA GLOBAL (Controla el modo blanco/negro) -->
     <script src="/features/shared/js/apariencia-global.js"></script>
 
     <style>
+        /* 
+         NOTA: No definimos colores aquí (--bg, --text, etc). 
+         Dejamos que el script global inyecte las variables.
+         Solo definimos la estructura y los bordes neutros.
+        */
         :root {
-            --bg: #ffffff;
-            --surface: #f8f9fa;
-            --surface-soft: #f0fdf4;
-            --white: #ffffff;
-            --text-main: #1a2332;
-            --text-secondary: #4a5568;
-            --text-muted: #718096;
-            
-            /* Colores de Marca Csariel's */
-            --brand: #D4AF37;
-            --brand-hover: #b8923a;
-            --brand-light: #fdf8e8;
-            --green-deep: #0F2D1A;
-            
-            --border: #eceef2;
             --radius-sm: 8px;
             --radius-md: 12px;
             --radius-lg: 16px;
             --radius-pill: 999px;
-            --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.05);
-            --shadow-btn: 0 4px 12px rgba(212, 175, 55, 0.28);
+            --border: var(--line, #e5e5e5); /* Usa la línea global */
+            --surface: var(--card, #f5f5f5); /* Usa el fondo de tarjeta global */
         }
 
         * {
@@ -45,9 +36,10 @@
 
         body {
             background: var(--bg);
-            color: var(--text-main);
+            color: var(--text);
             padding-bottom: 56px;
             line-height: 1.4;
+            transition: background 0.3s, color 0.3s;
         }
 
         a { text-decoration: none; color: inherit; }
@@ -55,7 +47,7 @@
 
         /* Header App Style */
         .app-header {
-            background: var(--white);
+            background: var(--bg-secondary, var(--bg));
             padding: 12px 16px;
             display: flex;
             justify-content: space-between;
@@ -74,24 +66,22 @@
             display: flex;
             align-items: center;
             gap: 6px;
-            color: var(--green-deep);
+            color: var(--text);
         }
 
-        .logo span { color: var(--brand); }
-
         .token-badge {
-            background: var(--brand-light);
-            color: var(--brand);
+            background: var(--surface);
+            color: var(--text);
             padding: 6px 12px;
             border-radius: var(--radius-pill);
             font-weight: 700;
             font-size: 0.78rem;
-            border: 1px solid rgba(212, 175, 55, 0.2);
+            border: 1px solid var(--border);
         }
 
         /* Nav Horizontal */
         .nav-scroll {
-            background: var(--white);
+            background: var(--bg-secondary, var(--bg));
             display: flex;
             gap: 20px;
             padding: 11px 16px;
@@ -112,8 +102,8 @@
         }
 
         .nav-scroll a.active {
-            color: var(--brand);
-            border-bottom-color: var(--brand);
+            color: var(--text);
+            border-bottom-color: var(--text);
         }
 
         .main-container {
@@ -133,7 +123,7 @@
         .quick-actions::-webkit-scrollbar { display: none; }
 
         .quick-btn {
-            background: var(--white);
+            background: var(--bg-secondary, var(--bg));
             border: 1px solid var(--border);
             padding: 9px 14px;
             border-radius: var(--radius-pill);
@@ -143,16 +133,16 @@
             font-size: 0.82rem;
             font-weight: 600;
             white-space: nowrap;
-            color: var(--text-main);
+            color: var(--text);
             transition: border-color 0.15s ease, background 0.15s ease;
         }
 
-        .quick-btn:hover { border-color: var(--brand); background: var(--surface); }
+        .quick-btn:hover { border-color: var(--text-muted); background: var(--surface); }
 
         .quick-btn.purple {
-            border-color: #e9d5ff;
-            color: #7e22ce;
-            background: #faf5ff;
+            border-color: var(--border);
+            color: var(--text);
+            background: var(--surface);
         }
 
         /* Buscador */
@@ -169,12 +159,13 @@
             border: 1px solid var(--border);
             background: var(--surface);
             font-size: 0.92rem;
-            color: var(--text-main);
+            color: var(--text);
             outline: none;
             transition: border-color 0.15s ease, background 0.15s ease;
         }
 
-        .search-box input:focus { border-color: var(--brand); background: var(--white); }
+        .search-box input::placeholder { color: var(--text-muted); }
+        .search-box input:focus { border-color: var(--text); background: var(--bg); }
 
         .btn-search {
             width: 46px;
@@ -187,7 +178,7 @@
             justify-content: center;
             cursor: pointer;
             font-size: 1rem;
-            color: var(--brand);
+            color: var(--text);
             flex-shrink: 0;
         }
 
@@ -206,7 +197,7 @@
             padding: 8px 14px;
             border-radius: var(--radius-pill);
             border: 1px solid var(--border);
-            background: var(--white);
+            background: var(--bg-secondary, var(--bg));
             color: var(--text-secondary);
             font-size: 0.82rem;
             font-weight: 600;
@@ -216,12 +207,12 @@
         }
 
         .cat-pill.active {
-            background: var(--green-deep);
-            color: var(--white);
-            border-color: var(--green-deep);
+            background: var(--text);
+            color: var(--bg);
+            border-color: var(--text);
         }
 
-        /* Grid de Tiendas (Reemplaza la tienda única de Géminis) */
+        /* Grid de Tiendas */
         .stores-grid {
             display: grid;
             grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
@@ -230,11 +221,10 @@
         }
 
         .store-card {
-            background: var(--white);
+            background: var(--bg-secondary, var(--bg));
             border: 1px solid var(--border);
             border-radius: var(--radius-lg);
             overflow: hidden;
-            box-shadow: var(--shadow-sm);
             transition: transform 0.2s, box-shadow 0.2s;
             display: flex;
             flex-direction: column;
@@ -245,7 +235,7 @@
         .store-cover-wrap {
             position: relative;
             height: 120px;
-            background: var(--green-deep);
+            background: var(--surface);
             overflow: hidden;
         }
 
@@ -258,8 +248,8 @@
             width: 56px;
             height: 56px;
             border-radius: 14px;
-            border: 3px solid var(--white);
-            background: var(--white);
+            border: 3px solid var(--bg);
+            background: var(--bg);
             object-fit: cover;
             box-shadow: 0 4px 10px rgba(0,0,0,0.1);
             z-index: 2;
@@ -269,14 +259,14 @@
             position: absolute;
             top: 12px;
             right: 12px;
-            background: #10b981;
-            color: var(--white);
+            background: var(--text);
+            color: var(--bg);
             font-size: 0.65rem;
             font-weight: 700;
             padding: 3px 8px;
             border-radius: 6px;
         }
-        .store-badge-horario.cerrado { background: #ef4444; }
+        .store-badge-horario.cerrado { opacity: 0.6; }
 
         .store-body {
             padding: 28px 16px 16px;
@@ -288,7 +278,7 @@
         .store-title {
             font-size: 1.05rem;
             font-weight: 800;
-            color: var(--text-main);
+            color: var(--text);
             margin-bottom: 2px;
             white-space: nowrap;
             overflow: hidden;
@@ -304,7 +294,7 @@
             margin-bottom: 10px;
         }
 
-        .store-rating { color: var(--text-main); font-weight: 700; }
+        .store-rating { color: var(--text); font-weight: 700; }
 
         .delivery-meta-row {
             display: flex;
@@ -323,7 +313,7 @@
             font-size: 1.15rem;
             font-weight: 800;
             letter-spacing: -0.02em;
-            color: var(--text-main);
+            color: var(--text);
             margin-bottom: 14px;
         }
 
@@ -348,7 +338,7 @@
         .product-name {
             font-size: 0.96rem;
             font-weight: 700;
-            color: var(--text-main);
+            color: var(--text);
             margin-bottom: 4px;
         }
 
@@ -372,7 +362,7 @@
         .price-current {
             font-size: 0.94rem;
             font-weight: 800;
-            color: var(--brand);
+            color: var(--text);
         }
 
         .price-old {
@@ -384,12 +374,13 @@
         .discount-pill {
             margin-top: 3px;
             display: inline-block;
-            background: var(--brand-light);
-            color: var(--brand);
+            background: var(--surface);
+            color: var(--text);
             font-size: 0.7rem;
             font-weight: 800;
             padding: 2px 7px;
             border-radius: 6px;
+            border: 1px solid var(--border);
         }
 
         .product-thumb-wrap {
@@ -411,9 +402,9 @@
             width: 30px;
             height: 30px;
             border-radius: var(--radius-pill);
-            background: var(--brand);
-            color: var(--white);
-            border: 2px solid var(--white);
+            background: var(--text);
+            color: var(--bg);
+            border: 2px solid var(--bg);
             font-size: 1.1rem;
             font-weight: 700;
             line-height: 1;
@@ -421,10 +412,9 @@
             align-items: center;
             justify-content: center;
             cursor: pointer;
-            box-shadow: var(--shadow-btn);
-            transition: transform 0.12s ease, background 0.15s ease;
+            transition: transform 0.12s ease, opacity 0.15s ease;
         }
-        .add-btn-floating:hover { background: var(--brand-hover); }
+        .add-btn-floating:hover { opacity: 0.8; }
         .add-btn-floating:active { transform: scale(0.92); }
 
         .empty-state {
@@ -446,8 +436,8 @@
         .spinner {
             width: 36px;
             height: 36px;
-            border: 3px solid #e5e7eb;
-            border-top-color: var(--brand);
+            border: 3px solid var(--border);
+            border-top-color: var(--text);
             border-radius: 50%;
             animation: spin 0.8s linear infinite;
             margin: 0 auto 16px;
@@ -489,24 +479,20 @@
 
         <div class="cat-scroll" id="categoriasScroll">
             <button type="button" class="cat-pill active" onclick="filtrarCategoria(null, this)">Todo</button>
-            <!-- Las categorías se inyectan aquí con JS -->
         </div>
 
-        <!-- Sección de Productos (Búsqueda) -->
         <section class="menu-section" id="productosSeccion" style="display: none; margin-bottom: 24px;">
             <h2 class="section-heading">Productos</h2>
             <div class="product-list" id="productosGrid"></div>
         </section>
 
-        <!-- Grid de Tiendas -->
         <div class="stores-grid" id="tiendasGrid">
             <div class="loading-state"><div class="spinner"></div><p>Cargando tiendas...</p></div>
         </div>
     </main>
 
-    <!-- CARRITO FLOTANTE -->
-    <a href="/features/mercado/carrito.html" id="carritoFlotante" style="position: fixed; bottom: 24px; right: 24px; background: var(--brand); color: #fff; padding: 14px 24px; border-radius: 30px; font-weight: 700; display: none; align-items: center; gap: 10px; box-shadow: 0 8px 24px rgba(212, 175, 55, 0.4); z-index: 999; text-decoration: none;">
-        ◈ Ver carrito <span id="carritoContador" style="background: #0F2D1A; padding: 2px 8px; border-radius: 12px; font-size: 0.8rem;">0</span>
+    <a href="/features/mercado/carrito.html" id="carritoFlotante" style="position: fixed; bottom: 24px; right: 24px; background: var(--text); color: var(--bg); padding: 14px 24px; border-radius: 30px; font-weight: 700; display: none; align-items: center; gap: 10px; box-shadow: 0 8px 24px rgba(0,0,0,0.2); z-index: 999; text-decoration: none;">
+        ◈ Ver carrito <span id="carritoContador" style="background: var(--bg); color: var(--text); padding: 2px 8px; border-radius: 12px; font-size: 0.8rem;">0</span>
     </a>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
@@ -527,7 +513,6 @@
     var busquedaToken = 0;
     var CARRITO_KEY = 'mercado_carrito_v1';
 
-    // Manejo de errores global
     window.addEventListener('error', function (event) { console.warn('Error capturado:', event.message); });
     window.addEventListener('unhandledrejection', function (event) { console.warn('Promesa rechazada:', event.reason); });
 
@@ -632,7 +617,6 @@
         if (!seccion || !grid) return;
         var q = filtroBusqueda.replace(/[%,()*]/g, ' ').trim();
         
-        // Si no hay búsqueda, ocultamos la sección de productos para mostrar solo tiendas
         if (!q) { seccion.style.display = 'none'; grid.innerHTML = ''; return; }
 
         try {
@@ -662,7 +646,7 @@
                 var promo = p.precio_promocion !== null && p.precio_promocion !== undefined ? parseFloat(p.precio_promocion) : null;
                 var sinStock = !p.stock_ilimitado && Number(p.stock || 0) <= 0;
                 
-                var fotoHTML = foto ? '<img src="' + escapeHTML(foto) + '" alt="" onerror="this.remove()" />' : '<span style="font-size:2rem;color:#ccc;">◈</span>';
+                var fotoHTML = foto ? '<img src="' + escapeHTML(foto) + '" alt="" onerror="this.remove()" />' : '<span style="font-size:2rem;opacity:0.3;">◈</span>';
                 var precioHTML = (promo !== null && promo > 0 && promo < precio) ? '<span class="price-old">' + formatearPrecio(precio) + '</span><span class="price-current">' + formatearPrecio(promo) + '</span><span class="discount-pill">OFERTA</span>' : '<span class="price-current">' + formatearPrecio(precio) + '</span>';
 
                 html += '<article class="product-row">' +
@@ -670,7 +654,7 @@
                         '<div class="product-name">' + escapeHTML(p.nombre) + '</div>' +
                         '<p class="product-desc">' + escapeHTML(tienda.nombre_negocio) + '</p>' +
                         '<div class="price-block">' + precioHTML + '</div>' +
-                        '<div style="font-size:0.7rem; color:' + (sinStock ? '#ef4444' : 'var(--text-muted)') + '; margin-top:4px;">' + (sinStock ? 'Agotado' : (p.stock_ilimitado ? 'Disponible' : 'Stock: ' + Number(p.stock || 0))) + '</div>' +
+                        '<div style="font-size:0.7rem; opacity:0.7; margin-top:4px;">' + (sinStock ? 'Agotado' : (p.stock_ilimitado ? 'Disponible' : 'Stock: ' + Number(p.stock || 0))) + '</div>' +
                     '</div>' +
                     '<div class="product-thumb-wrap">' +
                         fotoHTML +
@@ -775,7 +759,6 @@
         cargarCatalogo();
     }
 
-    // Lógica simple del carrito
     function actualizarContadorCarrito() {
         try {
             var items = JSON.parse(localStorage.getItem(CARRITO_KEY) || '[]');
