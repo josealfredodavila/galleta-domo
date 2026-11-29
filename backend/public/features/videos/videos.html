@@ -17,7 +17,7 @@
     <link rel="stylesheet" href="/features/shared/css/reacciones-global.css?v=5.2">
     <link rel="stylesheet" href="/features/shared/css/video-control-global.css?v=1.0">
 
-    <!-- Ajustes visuales: composer en negro y menú ⋯ de comentarios -->
+    <!-- Ajustes visuales: composer en negro, menú ⋯ de comentarios y pestañas siempre tocables -->
     <style>
         #hojaPublicar, #hojaPublicar .hoja-cuerpo, #uploadSection,
         #uploadSection .pf-composer { background: #000 !important; box-shadow: none !important; }
@@ -33,6 +33,9 @@
             background: transparent; border: 0; color: #8b98a8; cursor: pointer; padding: 0;
         }
         .cs-cm-mas:active { background: rgba(255,255,255,.08); }
+
+        .vf-tabs { position: relative; z-index: 60; pointer-events: auto; }
+        .vf-tab { pointer-events: auto; cursor: pointer; -webkit-tap-highlight-color: transparent; }
     </style>
 
     <script src="/features/shared/js/api-config.js"></script>
@@ -299,6 +302,7 @@
     <script src="/features/videos/js/videos-audio.js"></script>
     <script src="/features/videos/js/videos-controles.js"></script>
     <script src="/features/videos/js/videos-feed.js?v=6"></script>
+    <script src="/features/videos/js/videos-navegacion.js"></script>
     <script src="/features/videos/js/videos-reacciones.js"></script>
     <script src="/features/videos/js/videos-comentarios.js"></script>
     <script src="/features/videos/js/videos-menu.js"></script>
@@ -328,6 +332,42 @@
         });
         window.addEventListener('unhandledrejection', function (e) {
             mostrar('Promesa rechazada: ' + ((e.reason && e.reason.message) || e.reason));
+        });
+    })();
+    </script>
+
+    <!-- RESPALDO DE PESTAÑAS: si el clic no llega a videos-navegacion.js, cambia de pestaña aquí -->
+    <script>
+    (function () {
+        var nav = document.querySelector('.vf-tabs');
+        if (!nav) return;
+
+        function mostrarErrorPestana(msg) {
+            var b = document.getElementById('csErrorBanner');
+            var t = document.getElementById('csErrorTexto');
+            if (t) t.textContent = msg;
+            if (b) b.style.display = 'block';
+        }
+
+        nav.addEventListener('click', function (ev) {
+            var tab = ev.target && ev.target.closest ? ev.target.closest('.vf-tab') : null;
+            if (!tab || !nav.contains(tab)) return;
+            ev.preventDefault();
+
+            nav.querySelectorAll('.vf-tab').forEach(function (t) {
+                t.classList.toggle('active', t === tab);
+            });
+
+            var VA = window.VideosApp;
+            if (!VA || !VA.feed || typeof VA.feed.setPestana !== 'function') {
+                mostrarErrorPestana('El feed no está cargado (VideosApp.feed). Revisa los módulos de videos.');
+                return;
+            }
+            try {
+                VA.feed.setPestana(tab.dataset.tab);
+            } catch (err) {
+                mostrarErrorPestana('Error al cambiar de pestaña: ' + ((err && err.message) || err));
+            }
         });
     })();
     </script>
