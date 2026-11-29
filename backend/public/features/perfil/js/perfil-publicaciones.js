@@ -49,18 +49,6 @@ function pubToastSeguro(mensaje, tipo, duracion) {
 }
 
 // ================================================================
-// MOTOR DE REACCIONES (centralizado en reacciones-global.js)
-// ================================================================
-
-function pubEmojisReaccion() {
-    return window.ReaccionesGlobal ? window.ReaccionesGlobal.emojis() : ['❤️', '😂', '🥺', '💎'];
-}
-
-function pubAplicarMotorEmoji(el, emoji) {
-    if (window.ReaccionesGlobal) window.ReaccionesGlobal.aplicarMotor(el, emoji);
-}
-
-// ================================================================
 // UTILIDADES
 // ================================================================
 
@@ -224,17 +212,6 @@ function pubManejarPopstate() {
             );
         } catch (e) {}
     }
-}
-
-function pubCapaComentarios(publicacionId) {
-    var container = document.getElementById('comentarios-container-' + publicacionId);
-
-    if (!container || !container.classList.contains('show')) return null;
-
-    return pubRegistrarCapaHistorial('comentarios', function () {
-        var c = document.getElementById('comentarios-container-' + publicacionId);
-        if (c) c.classList.remove('show');
-    });
 }
 
 function pubCapaVisor() {
@@ -1016,10 +993,6 @@ async function cargarMisPublicaciones(forzarRefresco) {
             return;
         }
 
-        if (window.ReaccionesGlobal) {
-            await window.ReaccionesGlobal.preparar(client);
-        }
-
         var sessionResult = await client.auth.getSession();
 
         if (sessionResult.error) throw sessionResult.error;
@@ -1059,43 +1032,6 @@ async function cargarMisPublicaciones(forzarRefresco) {
 
         container.innerHTML = '';
         window.listaMultimediaPerfil = [];
-
-        var reaccionesUsuario = {};
-        var conteosReacciones = {};
-
-        var idsPublicaciones = publicaciones.map(function (p) {
-            return p.id;
-        }).filter(Boolean);
-
-        if (idsPublicaciones.length > 0) {
-            try {
-                var reaccResult = await client
-                    .from('publicaciones_reacciones')
-                    .select('publicacion_id, tipo, usuario_id')
-                    .in('publicacion_id', idsPublicaciones);
-
-                if (!reaccResult.error && reaccResult.data) {
-                    reaccResult.data.forEach(function (r) {
-                        if (!conteosReacciones[r.publicacion_id]) {
-                            conteosReacciones[r.publicacion_id] = {};
-                        }
-
-                        var tipos = conteosReacciones[r.publicacion_id];
-
-                        tipos[r.tipo] = (tipos[r.tipo] || 0) + 1;
-
-                        if (r.usuario_id === session.user.id) {
-                            reaccionesUsuario[r.publicacion_id] = r.tipo;
-                        }
-                    });
-                }
-
-            } catch (errorReacciones) {
-                console.error(errorReacciones);
-            }
-        }
-
-        if (versionActual !== pubVersionRender) return;
 
         var miId = session.user.id;
 
@@ -1306,42 +1242,8 @@ async function cargarMisPublicaciones(forzarRefresco) {
 
             card.appendChild(contenido);
 
-            var reaccionUsuario = reaccionesUsuario[p.id] || null;
-            var conteos = conteosReacciones[p.id] || {};
-
-            var totalReacciones = 0;
-
-            Object.keys(conteos).forEach(function (k) {
-                totalReacciones += conteos[k] || 0;
-            });
-
             var stats = document.createElement('div');
             stats.className = 'stats';
-
-            if (window.ReaccionesGlobal) {
-                var barraRx = window.ReaccionesGlobal.crearBarra({
-                    client: client,
-                    publicacionId: p.id,
-                    usuarioId: miId,
-                    resumen: {
-                        totales: conteos,
-                        total: totalReacciones,
-                        miTipo: reaccionUsuario
-                    }
-                });
-
-                stats.appendChild(barraRx.el);
-            }
-
-            var btnComentarios = document.createElement('button');
-
-            btnComentarios.className = 'btn-accion-pub';
-            btnComentarios.textContent = 'Comentarios';
-
-            btnComentarios.addEventListener('click', function (ev) {
-                ev.stopPropagation();
-                toggleComentariosPerfil(p.id);
-            });
 
             var btnEliminar = document.createElement('button');
 
@@ -1353,55 +1255,9 @@ async function cargarMisPublicaciones(forzarRefresco) {
                 eliminarMiPublicacion(p.id, ev);
             });
 
-            stats.appendChild(btnComentarios);
             stats.appendChild(btnEliminar);
 
             card.appendChild(stats);
-
-            var comentariosContainer = document.createElement('div');
-
-            comentariosContainer.className = 'comentarios-container';
-            comentariosContainer.id = 'comentarios-container-' + p.id;
-            comentariosContainer.dataset.dueno = p.usuario_id || '';
-
-            var comentariosLista = document.createElement('div');
-
-            comentariosLista.className = 'comentarios-lista';
-            comentariosLista.id = 'comentarios-lista-' + p.id;
-
-            var filaComentario = document.createElement('div');
-
-            filaComentario.className = 'comentario-input-row';
-
-            var inputComentario = document.createElement('input');
-
-            inputComentario.type = 'text';
-            inputComentario.id = 'comentario-input-' + p.id;
-            inputComentario.placeholder = 'Escribe un comentario...';
-            inputComentario.maxLength = 2000;
-
-            var btnEnviarComentario = document.createElement('button');
-
-            btnEnviarComentario.textContent = 'Enviar';
-
-            btnEnviarComentario.addEventListener('click', function () {
-                enviarComentarioPerfil(p.id);
-            });
-
-            inputComentario.addEventListener('keydown', function (ev) {
-                if (ev.key === 'Enter' && !ev.shiftKey) {
-                    ev.preventDefault();
-                    enviarComentarioPerfil(p.id);
-                }
-            });
-
-            filaComentario.appendChild(inputComentario);
-            filaComentario.appendChild(btnEnviarComentario);
-
-            comentariosContainer.appendChild(comentariosLista);
-            comentariosContainer.appendChild(filaComentario);
-
-            card.appendChild(comentariosContainer);
 
             container.appendChild(card);
         });
@@ -1413,238 +1269,6 @@ async function cargarMisPublicaciones(forzarRefresco) {
                 pubEscapeHtml(error.message || 'Intenta nuevamente.') +
                 '</p></div>';
         }
-    }
-}
-
-// ================================================================
-// REACCIONAR (delegado al módulo global)
-// ================================================================
-
-async function reaccionarPublicacionPerfil(postId, emoji) {
-    var client = window.supabaseClient;
-
-    if (!client || !window.ReaccionesGlobal) return;
-
-    var sesion = await client.auth.getSession();
-    var uid = sesion.data && sesion.data.session ? sesion.data.session.user.id : null;
-
-    try {
-        await window.ReaccionesGlobal.alternar(client, postId, emoji, uid);
-    } catch (e) {
-        pubToastSeguro('No se pudo guardar tu reacción', 'error');
-    }
-}
-
-// ================================================================
-// COMENTARIOS
-// ================================================================
-
-async function toggleComentariosPerfil(publicacionId) {
-    var container = document.getElementById('comentarios-container-' + publicacionId);
-
-    if (!container) return;
-
-    if (container.classList.contains('show')) {
-        container.classList.remove('show');
-
-        for (var i = pubCapasHistorial.length - 1; i >= 0; i--) {
-            if (pubCapasHistorial[i].tipo === 'comentarios') {
-                pubCapasHistorial.splice(i, 1);
-                try {
-                    if (pubHistorialDisponible()) window.history.back();
-                } catch (e) {}
-                break;
-            }
-        }
-
-        return;
-    }
-
-    container.classList.add('show');
-
-    pubRegistrarCapaHistorial('comentarios', function () {
-        var c = document.getElementById('comentarios-container-' + publicacionId);
-        if (c) c.classList.remove('show');
-    });
-
-    await cargarComentariosPerfil(publicacionId);
-}
-
-async function cargarComentariosPerfil(publicacionId) {
-    var lista = document.getElementById('comentarios-lista-' + publicacionId);
-
-    if (!lista) return;
-
-    var contenedor = document.getElementById('comentarios-container-' + publicacionId);
-
-    var duenoId = contenedor ? contenedor.dataset.dueno : '';
-
-    lista.textContent = 'Cargando...';
-
-    try {
-        var client = window.supabaseClient;
-
-        if (!client) throw new Error('Supabase no está disponible.');
-
-        var sessionResult = await client.auth.getSession();
-
-        var session = sessionResult.data ? sessionResult.data.session : null;
-        var uid = session ? session.user.id : null;
-
-        var soyDueno = Boolean(uid && duenoId && uid === duenoId);
-
-        var result = await client
-            .from('publicaciones_comentarios_publicos')
-            .select('*')
-            .eq('publicacion_id', publicacionId)
-            .order('created_at', { ascending: true });
-
-        if (result.error) throw result.error;
-
-        var comentarios = result.data || [];
-
-        if (comentarios.length === 0) {
-            lista.textContent = 'Sin comentarios.';
-            return;
-        }
-
-        lista.innerHTML = '';
-
-        comentarios.forEach(function (c) {
-            var item = document.createElement('div');
-
-            item.className = 'comentario-item';
-
-            var avatarMini = document.createElement('div');
-
-            avatarMini.className = 'avatar-mini';
-            avatarMini.appendChild(pubCrearAvatar(c.usuario_nombre, c.usuario_avatar_url));
-
-            item.appendChild(avatarMini);
-
-            var contenidoDiv = document.createElement('div');
-
-            contenidoDiv.className = 'contenido-comentario';
-
-            var nombre = document.createElement('div');
-
-            nombre.className = 'nombre';
-            nombre.textContent = c.usuario_nombre || 'Usuario';
-
-            contenidoDiv.appendChild(nombre);
-
-            var textoDiv = document.createElement('div');
-
-            textoDiv.className = 'texto';
-            textoDiv.textContent = c.contenido || '';
-
-            contenidoDiv.appendChild(textoDiv);
-
-            var fechaDiv = document.createElement('div');
-
-            fechaDiv.className = 'fecha';
-
-            fechaDiv.textContent = c.created_at
-                ? new Date(c.created_at).toLocaleString(pubCodigoIdioma())
-                : '';
-
-            contenidoDiv.appendChild(fechaDiv);
-
-            if (uid && (c.usuario_id === uid || soyDueno)) {
-                var btnDel = document.createElement('button');
-
-                btnDel.className = 'comentario-eliminar';
-                btnDel.textContent = 'Eliminar';
-
-                btnDel.addEventListener('click', function (ev) {
-                    ev.stopPropagation();
-                    eliminarComentarioPerfil(c.id, publicacionId);
-                });
-
-                contenidoDiv.appendChild(btnDel);
-            }
-
-            item.appendChild(contenidoDiv);
-            lista.appendChild(item);
-        });
-
-    } catch (error) {
-        console.error(error);
-        lista.textContent = 'Error al cargar comentarios.';
-    }
-}
-
-// ================================================================
-// ENVIAR COMENTARIOS
-// ================================================================
-
-var pubComentariosEnProceso = {};
-
-async function enviarComentarioPerfil(publicacionId) {
-    var input = document.getElementById('comentario-input-' + publicacionId);
-
-    var texto = input ? input.value.trim() : '';
-
-    if (!texto || pubComentariosEnProceso[publicacionId]) return;
-
-    var client = window.supabaseClient;
-
-    if (!client) return;
-
-    pubComentariosEnProceso[publicacionId] = true;
-
-    try {
-        var sessionResult = await client.auth.getSession();
-
-        var session = sessionResult.data ? sessionResult.data.session : null;
-
-        if (!session) return;
-
-        var resultado = await client
-            .from('publicaciones_comentarios')
-            .insert({
-                publicacion_id: publicacionId,
-                usuario_id: session.user.id,
-                contenido: texto,
-                created_at: new Date().toISOString()
-            });
-
-        if (resultado.error) throw resultado.error;
-
-        if (input) input.value = '';
-
-        await cargarComentariosPerfil(publicacionId);
-
-    } catch (error) {
-        pubToastSeguro('Error al enviar comentario', 'error');
-    } finally {
-        delete pubComentariosEnProceso[publicacionId];
-    }
-}
-
-// ================================================================
-// ELIMINAR COMENTARIOS
-// ================================================================
-
-async function eliminarComentarioPerfil(comentarioId, publicacionId) {
-    if (!confirm('¿Eliminar este comentario?')) return;
-
-    try {
-        var client = window.supabaseClient;
-
-        if (!client) throw new Error('Supabase no está disponible.');
-
-        var resultado = await client
-            .from('publicaciones_comentarios')
-            .delete()
-            .eq('id', comentarioId);
-
-        if (resultado.error) throw resultado.error;
-
-        await cargarComentariosPerfil(publicacionId);
-
-    } catch (e) {
-        pubToastSeguro('Error al eliminar comentario', 'error');
     }
 }
 
@@ -1742,11 +1366,7 @@ window.publicarDesdePerfil = publicarDesdePerfil;
 window.seleccionarArchivoPerfil = seleccionarArchivoPerfil;
 window.quitarArchivoPerfil = quitarArchivoPerfil;
 window.insertarHashtagPerfil = insertarHashtagPerfil;
-window.eliminarComentarioPerfil = eliminarComentarioPerfil;
 window.cargarMisPublicaciones = cargarMisPublicaciones;
-window.reaccionarPublicacionPerfil = reaccionarPublicacionPerfil;
-window.toggleComentariosPerfil = toggleComentariosPerfil;
-window.enviarComentarioPerfil = enviarComentarioPerfil;
 window.pubUrlPerfilAutor = pubUrlPerfilAutor;
 window.pubAbrirVisor = pubAbrirVisor;
 window.pubCerrarVisor = pubCerrarVisor;
