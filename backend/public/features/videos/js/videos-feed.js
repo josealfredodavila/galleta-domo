@@ -1,23 +1,16 @@
 // ================================================================
-// CSARIEL'S · VIDEOS · FEED (v5)
+// CSARIEL'S · VIDEOS · FEED (v6)
 // ================================================================
 // Carga y render del carrusel de videos.
 //
-// v5 · Reacciones con el módulo compartido:
-// - La barra de reacciones del feed se monta con
-//   ReaccionesGlobal.crearBarra (mismo motor que el visor): emojis
-//   animados solo mientras están en pantalla, menú al tocar.
-// - El número de reacciones de la tarjeta sigue abriendo la hoja de
-//   resumen (videos-reacciones.js).
-// - Si el módulo compartido no está cargado, se usa la barra anterior.
+// v6 · Control de reproducción unificado:
+// - Cada tarjeta monta VideoControlGlobal (botón central play/pausa,
+//   barra de progreso y tiempo). Se quitan la barra inferior propia y
+//   el scrub propio de esta versión.
+// - Tocar el video solo muestra el control; no pausa.
 //
-// v4 · Explorando conectado a recomendación (sin cambios funcionales):
-// - Explorando consume GET /api/recomendacion/feed. Si falla, vuelve a
-//   la tabla videos.
-// - Eventos en lote a POST /api/recomendacion/eventos (impression,
-//   view_start, progress, complete) con event_id único.
-// - Votos «Me interesa» / «No me interesa».
-// - Comunidad y Puebla siguen usando la tabla videos.
+// v5 · Reacciones con el módulo compartido (ReaccionesGlobal).
+// v4 · Explorando conectado a recomendación.
 //
 // Lo que NO hace este módulo (vive en otros):
 //   navegación y observador  → videos-navegacion.js (VA.navegacion)
@@ -25,7 +18,7 @@
 //   controles que se ocultan → videos-controles.js  (VA.controles)
 //   acciones de reacción     → videos-reacciones.js (VA.reacciones)
 // Expuesto en window.VideosApp.feed y window.cargarVideos.
-// Requiere: config, utils, sesion.
+// Requiere: config, utils, sesion. Recomendado: video-control-global.js.
 // ================================================================
 
 (function () {
@@ -43,6 +36,7 @@
     var S = VA.state;
     var ICONO = U.ICONO;
     var RG = window.ReaccionesGlobal;
+    var VCG = window.VideoControlGlobal;
 
     /* ---------------- Endpoints y tablas ---------------- */
 
@@ -212,7 +206,6 @@
             var cont = document.getElementById('likeCount-' + id);
             if (cont) cont.textContent = U.formatContador(total);
 
-            /* Barra montada con el módulo compartido: se repinta desde el resumen. */
             var montada = card._rgBarra;
             if (montada && typeof montada.actualizar === 'function') {
                 montada.actualizar(resumenDeCache(id));
@@ -668,7 +661,6 @@
         return chipSonido + chipUbic;
     }
 
-    /* Respaldo: botón simple de corazón (solo si ReaccionesGlobal no está cargado). */
     function botonReaccionRespaldo(videoId, miTipo) {
         var id = U.escapeHTML(videoId);
         return '<button type="button" class="acc-btn reac-btn" data-video-id="' + id + '" aria-label="Reaccionar">' +
@@ -676,8 +668,6 @@
             '</button>';
     }
 
-    /* Monta la barra de reacciones de la tarjeta con el módulo compartido.
-       Devuelve el elemento o null si el módulo no está disponible. */
     function montarBarraReacciones(card, v) {
         if (!RG || typeof RG.crearBarra !== 'function') return null;
 
@@ -687,7 +677,6 @@
             usuarioId: S.sessionUser ? S.sessionUser.id : null,
             resumen: resumenDeCache(v.id),
             onCambio: function (nuevoResumen) {
-                /* Mantiene la caché y el número de la tarjeta al día. */
                 var obj = { totales: nuevoResumen.totales || {} };
                 S.reaccionesCache.set(v.id, obj);
                 if (S.sessionUser) {
@@ -723,9 +712,9 @@
 
         var html = '';
 
+        /* Miniatura: el video y, encima, el control unificado (lo monta VCG). */
         html += '<div class="thumbnail"><video preload="' + preload + '" playsinline webkit-playsinline data-src="' +
-            videoUrl + '" data-cs-autoplay-ignorar="true"' + (poster ? ' poster="' + poster + '"' : '') + '></video>';
-        html += '<div class="play-btn" role="button" aria-label="Reproducir">' + ICONO.play + '</div></div>';
+            videoUrl + '" data-cs-autoplay-ignorar="true"' + (poster ? ' poster="' + poster + '"' : '') + '></video></div>';
 
         html += '<div class="overlay-info">';
         html += '<div class="autor-row"><div class="autor-avatar">' + avatar + '</div>' +
@@ -736,7 +725,6 @@
         if (chips) html += '<div class="chips">' + chips + '</div>';
         html += '</div>';
 
-        /* Barra lateral. La barra de reacciones se monta después (ver abajo). */
         html += '<div class="sidebar-acciones">';
         html += '<div class="acc-grupo" data-zona="reacciones">';
         if (!RG) html += botonReaccionRespaldo(v.id, miTipo);
@@ -759,12 +747,6 @@
             ICONO.mas + '</button></div>';
         html += '</div>';
 
-        html += '<div class="barra-inferior"><div class="fila-tiempo">' +
-            '<span class="tiempo-actual">0:00</span>' +
-            '<span class="vistas">◈ ' + U.formatContador(v.reproducciones || 0) + ' vistas</span>' +
-            '<span class="tiempo-total">0:00</span></div>';
-        html += '<div class="barra-prog"><div class="fill"></div></div></div>';
-
         var card = document.createElement('div');
         card.className = 'video-card';
         card.dataset.videoId = v.id;
@@ -780,84 +762,21 @@
         }
 
         enlazarMedios(card, v);
-        enlazarBarraScrub(card);
+        montarControl(card);
         return card;
     }
 
-    /* ---------------- Scrub táctil/pointer de la barra de tiempo ---------------- */
-
-    function calcularRatioDesdeX(barra, clientX) {
-        var rect = barra.getBoundingClientRect();
-        if (!rect || rect.width <= 0) return 0;
-        var ratio = (clientX - rect.left) / rect.width;
-        if (ratio < 0) ratio = 0;
-        if (ratio > 1) ratio = 1;
-        return ratio;
-    }
-
-    function aplicarScrub(card, videoEl, barra, clientX) {
-        var dur = videoEl.duration;
-        if (!isFinite(dur) || dur <= 0) return;
-        var ratio = calcularRatioDesdeX(barra, clientX);
-        var segundos = ratio * dur;
-
-        var fill = card.querySelector('.barra-prog .fill');
-        if (fill) fill.style.width = (ratio * 100) + '%';
-        var tActual = card.querySelector('.tiempo-actual');
-        if (tActual) tActual.textContent = U.formatearTiempo(segundos);
-
-        try {
-            videoEl.currentTime = segundos;
-        } catch (e) { }
-    }
-
-    function enlazarBarraScrub(card) {
-        var barra = card.querySelector('.barra-prog') || card.querySelector('.barra-inferior');
+    /* Monta el control unificado sobre el video de la tarjeta. */
+    function montarControl(card) {
         var videoEl = card.querySelector('video');
-        if (!barra || !videoEl) return;
+        var thumb = card.querySelector('.thumbnail');
+        if (!videoEl || !thumb || !VCG) return;
 
-        var zonaTactil = card.querySelector('.barra-inferior') || barra;
-        zonaTactil.style.touchAction = 'pan-y';
-
-        var arrastrando = false;
-        var pointerId = null;
-
-        function iniciar(e) {
-            if (e.pointerType === 'mouse' && e.button !== 0) return;
-            arrastrando = true;
-            pointerId = e.pointerId;
-            card.dataset.scrubbing = '1';
-            zonaTactil.style.touchAction = 'none';
-            try { zonaTactil.setPointerCapture(pointerId); } catch (_) {}
-            aplicarScrub(card, videoEl, barra, e.clientX);
-            e.preventDefault();
-        }
-
-        function mover(e) {
-            if (!arrastrando || e.pointerId !== pointerId) return;
-            aplicarScrub(card, videoEl, barra, e.clientX);
-            e.preventDefault();
-        }
-
-        function terminar(e) {
-            if (!arrastrando) return;
-            if (e && e.pointerId !== undefined && e.pointerId !== pointerId) return;
-            arrastrando = false;
-            pointerId = null;
-            delete card.dataset.scrubbing;
-            zonaTactil.style.touchAction = 'pan-y';
-            if (e) {
-                try { zonaTactil.releasePointerCapture(e.pointerId); } catch (_) {}
-            }
-        }
-
-        zonaTactil.addEventListener('pointerdown', iniciar, { passive: false });
-        zonaTactil.addEventListener('pointermove', mover, { passive: false });
-        zonaTactil.addEventListener('pointerup', terminar);
-        zonaTactil.addEventListener('pointercancel', terminar);
-        zonaTactil.addEventListener('pointerleave', function (e) {
-            if (arrastrando && e.pointerType === 'mouse') terminar(e);
+        var ctrl = VCG.montar(videoEl, {
+            contenedor: thumb,
+            onCambio: function () {}
         });
+        card._vcg = ctrl;
     }
 
     /* ---------------- Eventos del <video> ---------------- */
@@ -874,21 +793,6 @@
         videoEl.volume = 1;
         videoEl.removeAttribute('muted');
 
-        videoEl.addEventListener('timeupdate', function () {
-            if (card.dataset.scrubbing === '1') return;
-            if (!videoEl.duration) return;
-            var fill = card.querySelector('.barra-prog .fill');
-            if (fill) fill.style.width = (videoEl.currentTime / videoEl.duration * 100) + '%';
-            var tActual = card.querySelector('.tiempo-actual');
-            if (tActual) tActual.textContent = U.formatearTiempo(videoEl.currentTime);
-        });
-
-        videoEl.addEventListener('loadedmetadata', function () {
-            var tTotal = card.querySelector('.tiempo-total');
-            if (tTotal) tTotal.textContent = U.formatearTiempo(videoEl.duration);
-            reintentosPorVideo.set(videoEl, 0);
-        });
-
         videoEl.addEventListener('playing', function () {
             card.classList.add('playing');
             if (VA.controles) VA.controles.mostrarControles(card);
@@ -902,7 +806,6 @@
 
         videoEl.addEventListener('pause', function () {
             card.classList.remove('playing');
-            if (VA.controles) VA.controles.ocultarControlesYa(card);
             emitirSenal('pause', v.id);
         });
 
@@ -921,6 +824,10 @@
         videoEl.addEventListener('stalled', function () {
             emitirSenal('stalled', v.id);
             intentarRecuperarVideo(videoEl, card, v);
+        });
+
+        videoEl.addEventListener('loadedmetadata', function () {
+            reintentosPorVideo.set(videoEl, 0);
         });
 
         if (v._recId) enlazarEventosRecomendacion(card, v, videoEl);
@@ -1198,6 +1105,11 @@
             resolver();
             return;
         }
+
+        /* Desmonta los controles de la vista anterior antes de vaciar el carrusel. */
+        contenedor.querySelectorAll('.video-card').forEach(function (card) {
+            if (card._vcg && typeof card._vcg.destruir === 'function') card._vcg.destruir();
+        });
 
         contenedor.innerHTML = '';
 
