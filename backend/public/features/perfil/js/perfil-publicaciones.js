@@ -10,53 +10,6 @@ window.listaMultimediaPerfil = [];
 var PUB_RUTA_PERFIL_PUBLICO = '/features/perfil/perfil-publico.html';
 var PUB_RUTA_PERFIL_PROPIO = '/features/perfil/perfil.html';
 
-// Los 4 emojis de reacción se resuelven vía ReaccionesGlobal.
-// PUB_EMOJIS_PICKER_DEFAULT es SOLO el selector de inserción de
-// emojis en el compositor; NO son los emojis de reacción.
-var PUB_EMOJIS_PICKER_DEFAULT = [
-    '😀','😃','😄','😁','😆','😅','😂','🤣','😊','😇','🙂','🙃','😉','😌','😍','🥰','😘','😋','😛','😜',
-    '🤪','😎','🥳','😏','😒','😞','😔','😟','😕','😣','😖','😫','😩','🥺','😢','😭','😤','😠','😡','🤯',
-    '😳','😱','😨','😰','😥','😓','🤗','🤔','🤭','🤫','🙄','😴','🤒','👍','👎','👏','🙌','🙏','🤝','💪','✌️',
-    '🤞','👌','❤️','🧡','💛','💚','💙','💜','🖤','💔','💯','🤩','⭐','✨','🎉','🎊','🎈','🎁','🏆','🥇',
-    '☕','🍕','🍔','🌮','🍩','🎵','🎶','🐶','🐱','🌹','🌈','☀️','🌙','⚡','💰','🚀','📸',
-    '😺','😸','😹','😻','😼','😽','🙀','😿','😾',
-    '🙈','🙉','🙊','👋','🤚','🖐️','✋','🖖','👌🏻','🫶','🤲','🤜','🤛','🫰','🫱','🫲',
-    '🧠','👀','👁️','🫀','🫁','🦾','🦿','🧑‍💻','👨‍💻','👩‍💻','🧑‍🎤','🧑‍🚀','🦸','🦹',
-    '🐯','🦁','🐮','🐷','🐸','🐵','🐔','🐧','🐦','🦅','🦋','🐝','🐞','🐢','🐍','🐙','🦑','🐬','🐳','🦈',
-    '🌵','🌲','🌳','🌴','🌱','🌿','☘️','🍀','🍁','🍂','🍃','🌸','🌼','🌻','🌷','🌺','💐','🌾','🪷',
-    '🍎','🍐','🍊','🍋','🍌','🍉','🍇','🍓','🫐','🍒','🍑','🥭','🍍','🥥','🥝','🍅','🥑','🥦','🥕','🌽',
-    '🍞','🥐','🥖','🥨','🧀','🥚','🍳','🥞','🧇','🥓','🍗','🍖','🌭','🍟','🍿','🧂','🥫','🍱','🍣','🍤',
-    '🍦','🍧','🍨','🍪','🎂','🍰','🧁','🥧','🍫','🍬','🍭','🍮','🍯','🧋','🍵','🍶','🍺','🍻','🥂','🍷',
-    '⚽','🏀','🏈','⚾','🎾','🏐','🏉','🎱','🏓','🏸','🥊','🥋','⛳','🏹','🎣','🤿','🎿','🛹','🛼','🏂',
-    '🎮','🕹️','🎲','🧩','🎯','🎳','🎰','🃏','🀄','🎴',
-    '✈️','🛫','🛬','🚗','🚕','🚙','🚌','🚎','🏎️','🚓','🚑','🚒','🚐','🛻','🚚','🚛','🚜','🛴','🚲','🛵',
-    '🏍️','🚨','🚔','🚍','🚘','🚖','🚡','🚠','🚟','🚃','🚋','🚞','🚝','🚄','🚅','🚈','🚂','🚆','🚇','🚊',
-    '🏠','🏡','🏢','🏣','🏤','🏥','🏦','🏨','🏩','🏪','🏫','🏬','🏭','🏯','🏰','💒','🗼','🗽','⛪','🕌',
-    '💡','🔦','🕯️','🪔','🧯','🛢️','💸','💵','💴','💶','💷','🪙','💳','🧾','✉️','📩','📨','📧','💌','📥',
-    '📦','📫','📪','📬','📭','📮','🗳️','✏️','✒️','🖋️','🖊️','🖌️','🖍️','📝','💼','📁','📂','🗂️','📅','📆',
-    '📇','📈','📉','📊','📋','📌','📍','📎','🖇️','📏','📐','✂️','🗃️','🗄️','🗑️','🔒','🔓','🔏','🔐','🔑',
-    '🗝️','🔨','🪓','⛏️','🛠️','🗡️','⚔️','🔫','🛡️','🔧','🔩','⚙️','🗜️','⚖️','🦯','🔗','⛓️','🧰','🧲','🔬',
-    '🔭','📡','💉','💊','🩸','🩹','🩺','🚪','🛏️','🛋️','🪑','🚽','🚿','🛁','🪒','🧴','🧷','🧹','🧺','🧻',
-    '🧼','🧽','🧯','🛒','🚬','⚰️','🪦','🗿','🪧','🪪','🎗️','🎟️','🎫','🎖️','🏅','🥈','🥉','🏵️','🎀','🎁',
-    '🌍','🌎','🌏','🌐','🗺️','🗾','🧭','🏔️','⛰️','🌋','🗻','🏕️','🏖️','🏜️','🏝️','🏞️','🏟️','🏛️','🏗️','🧱',
-    '🌊','🌬️','🌀','🌁','🌫️','🌡️','⛱️','🌞','🌝','🌚','🌛','🌜','🌗','🌓','🌑','🌒','🌔','🌕','🌖','🌘',
-    '🪐','🌟','💫','⭐','🌠','🌌','☄️','🛸','🛰️','🪂','🪁','🎏','🎐','🧿','🪬','🎎','🎍','🎋','🎄','🎃',
-    '🧨','🎆','🎇','🪅','🪩','🎠','🎡','🎢','🎪','🤹','🎭','🎨','🖼️','🎬','🎤','🎧','🎼','🎹','🥁','🎷','🎺',
-    '🪗','🎸','🎻','🪕','🎙️','📻','📺','📷','📹','📼','📀','💿','💾','💽','🖥️','🖨️','⌨️','🖱️','🖲️','🕹️',
-    '📱','📲','☎️','📞','📟','📠','📡','🔋','🪫','🔌','💻','🖥️','🖲️','🧮','⌚','⏰','⏱️','⏲️','🕰️','🕛',
-    '♈','♉','♊','♋','♌','♍','♎','♏','♐','♑','♒','♓','⛎','🔀','🔁','🔂','▶️','⏸️','⏹️','⏺️','⏭️',
-    '⏮️','⏩','⏪','⏫','⏬','◀️','🔼','🔽','➡️','⬅️','⬆️','⬇️','↗️','↘️','↙️','↖️','↕️','↔️','↩️','↪️',
-    '⤴️','⤵️','🔃','🔄','🔙','🔚','🔛','🔜','🔝','🛐','⚛️','🕉️','✡️','☸️','☯️','✝️','☦️','☪️','☮️','🕎',
-    '🔯','♈','♿','🚭','🚮','🚰','🚹','🚺','🚻','🚼','🚾','🛂','🛃','🛄','🛅','⚠️','🚸','⛔','🚫','🚳',
-    '🚯','🚱','🚷','📵','🔞','☢️','☣️','⬆️','⬇️','⬅️','➡️','🆗','🆕','🆒','🆓','🆙','🆖','🆑','🆘','🆔',
-    '🔠','🔡','🔢','🔣','🔤','🅰️','🅱️','🆎','🅾️','🅿️','🆋','🈁','🈂️','🈷️','🈶','🈯','🉐','🈹','🈚','🈲',
-    '🉑','🈸','🈴','🈳','㊗️','㊙️','🈺','🈵','🔴','🟠','🟡','🟢','🔵','🟣','⚫','⚪','🟤','🔶','🔷','🔸',
-    '🔹','🔺','🔻','💠','🔘','🔳','🔲','▪️','▫️','◾','◽','◼️','◻️','🟥','🟧','🟨','🟩','🟦','🟪','⬛',
-    '⬜','🟫','🔈','🔇','🔉','🔊','🔔','🔕','📣','📢','💬','💭','🗯️','♠️','♣️','♥️','♦️','🃏','🎴','🀄',
-    '🕐','🕑','🕒','🕓','🕔','🕕','🕖','🕗','🕘','🕙','🕚','🕛','🕜','🕝','🕞','🕟','🕠','🕡','🕢','🕣',
-    '🕤','🕥','🕦','🕧'
-];
-
 if (typeof window.archivosSeleccionados === 'undefined') {
     window.archivosSeleccionados = { imagen: null, video: null };
 }
@@ -110,12 +63,6 @@ function pubAplicarMotorEmoji(el, emoji) {
 // ================================================================
 // UTILIDADES
 // ================================================================
-
-function pubEmojisPicker() {
-    return Array.isArray(window.emojisDisponibles) && window.emojisDisponibles.length
-        ? window.emojisDisponibles
-        : PUB_EMOJIS_PICKER_DEFAULT;
-}
 
 function pubEscapeHtml(valor) {
     if (typeof window.escapeHtmlPerfil === 'function') {
@@ -277,17 +224,6 @@ function pubManejarPopstate() {
             );
         } catch (e) {}
     }
-}
-
-function pubCapaEmojiPicker() {
-    var picker = document.getElementById('emojiPickerPerfil');
-
-    if (!picker || !picker.classList.contains('show')) return null;
-
-    return pubRegistrarCapaHistorial('emoji', function () {
-        var p = document.getElementById('emojiPickerPerfil');
-        if (p) p.classList.remove('show');
-    });
 }
 
 function pubCapaComentarios(publicacionId) {
@@ -705,87 +641,8 @@ async function descargarArchivoForzado(url, nombreOriginal) {
 }
 
 // ================================================================
-// EMOJIS E HASHTAGS
+// HASHTAGS
 // ================================================================
-
-function toggleEmojiPickerPerfil() {
-    var picker = document.getElementById('emojiPickerPerfil');
-
-    if (!picker) return;
-
-    if (picker.classList.contains('show')) {
-        picker.classList.remove('show');
-
-        for (var i = pubCapasHistorial.length - 1; i >= 0; i--) {
-            if (pubCapasHistorial[i].tipo === 'emoji') {
-                pubCapasHistorial.splice(i, 1);
-                try {
-                    if (pubHistorialDisponible()) window.history.back();
-                } catch (e) {}
-                break;
-            }
-        }
-
-        return;
-    }
-
-    var grid = document.getElementById('emojiGridPerfil');
-
-    if (grid && grid.children.length === 0) {
-        pubEmojisPicker().forEach(function (emoji) {
-            var btn = document.createElement('button');
-
-            btn.type = 'button';
-            btn.textContent = emoji;
-
-            btn.addEventListener('click', function (e) {
-                e.stopPropagation();
-                insertarEmojiEnPerfil(emoji);
-
-                var p = document.getElementById('emojiPickerPerfil');
-                if (p) p.classList.remove('show');
-
-                for (var j = pubCapasHistorial.length - 1; j >= 0; j--) {
-                    if (pubCapasHistorial[j].tipo === 'emoji') {
-                        pubCapasHistorial.splice(j, 1);
-                        try {
-                            if (pubHistorialDisponible()) window.history.back();
-                        } catch (e2) {}
-                        break;
-                    }
-                }
-            });
-
-            grid.appendChild(btn);
-        });
-    }
-
-    picker.classList.add('show');
-
-    pubRegistrarCapaHistorial('emoji', function () {
-        var p = document.getElementById('emojiPickerPerfil');
-        if (p) p.classList.remove('show');
-    });
-}
-
-function insertarEmojiEnPerfil(emoji) {
-    var input = document.getElementById('inputNuevaPublicacion');
-
-    if (!input) return;
-
-    var start = input.selectionStart || 0;
-    var end = input.selectionEnd || 0;
-    var texto = input.value;
-
-    input.value = texto.substring(0, start) + emoji + texto.substring(end);
-
-    input.focus();
-
-    var posicion = start + emoji.length;
-
-    input.selectionStart = posicion;
-    input.selectionEnd = posicion;
-}
 
 function insertarHashtagPerfil() {
     var input = document.getElementById('inputNuevaPublicacion');
@@ -984,7 +841,7 @@ async function publicarDesdePerfil() {
 
     pubPublicandoEnCurso = true;
 
-    var textoOriginalBtn = btn ? btn.innerHTML : 'Publicar';
+    var textoOriginalBtn = btn ? btn.innerHTML : null;
 
     if (btn) {
         btn.disabled = true;
@@ -1050,7 +907,10 @@ async function publicarDesdePerfil() {
 
         pubToastSeguro('Publicación creada', 'success');
 
-        if (input) input.value = '';
+        if (input) {
+            input.value = '';
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+        }
 
         archivosSeleccionados.imagen = null;
         archivosSeleccionados.video = null;
@@ -1080,7 +940,7 @@ async function publicarDesdePerfil() {
 
         if (btn) {
             btn.disabled = false;
-            btn.innerHTML = textoOriginalBtn;
+            if (textoOriginalBtn !== null) btn.innerHTML = textoOriginalBtn;
         }
     }
 }
@@ -1881,7 +1741,6 @@ window.descargarArchivoForzado = descargarArchivoForzado;
 window.publicarDesdePerfil = publicarDesdePerfil;
 window.seleccionarArchivoPerfil = seleccionarArchivoPerfil;
 window.quitarArchivoPerfil = quitarArchivoPerfil;
-window.toggleEmojiPickerPerfil = toggleEmojiPickerPerfil;
 window.insertarHashtagPerfil = insertarHashtagPerfil;
 window.eliminarComentarioPerfil = eliminarComentarioPerfil;
 window.cargarMisPublicaciones = cargarMisPublicaciones;
