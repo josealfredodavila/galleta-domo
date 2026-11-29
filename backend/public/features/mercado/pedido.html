@@ -2,16 +2,17 @@
      MERCADO - CSARIEL'S ECOSYSTEM
      Detalle y seguimiento de un pedido con MAPA EN VIVO
      Ruta: /features/mercado/pedido.html?id=BIGINT
-     
-     Esquema real: bigint IDs, envio_cobrado_en_app, forma_pago,
-                   lat/lng entrega + tienda + repartidor
-     
-     Tracking en tiempo real:
-     - Leaflet + OpenStreetMap (dark mode)
-     - Supabase Realtime (WebSocket)
-     - Fallback polling cada 15s
-     - Ruta por calles con OSRM
-     - Se muestra solo si hay repartidor asignado
+
+     v3:
+     - Script dentro de <body> (antes estaba después de </html>).
+     - Cliente de Supabase renombrado a sb.
+     - Enlace de Contactos corregido.
+     - El repartidor se arma desde mercado_repartidores (lectura pública
+       por RLS). usuarios ya no es obligatorio: si falla, el seguimiento sigue.
+     - Cancelar: el comprador NO tiene política UPDATE en mercado_pedidos;
+       si la base lo rechaza, se muestra un aviso claro.
+     - Se quita el recálculo de calificación desde el navegador: el
+       comprador no puede actualizar mercado_tiendas (RLS).
      ================================================================ -->
 <!DOCTYPE html>
 <html lang="es">
@@ -159,9 +160,6 @@
         .live-indicator.off .simbolo { color: var(--text-muted); }
         .live-indicator.off .pulse-dot { background: var(--text-muted); animation: none; }
 
-        /* ============================================================
-           SECCIÓN TRACKING (header repartidor + mapa + info)
-           ============================================================ */
         .tracking-section {
             display: none;
             background: var(--glass-bg);
@@ -456,7 +454,6 @@
             font-family: 'Orbitron', monospace;
         }
 
-        /* Leaflet override */
         .leaflet-container {
             background: #1a1a1a;
             font-family: 'Inter', sans-serif;
@@ -479,10 +476,6 @@
             background: rgba(212,175,55,0.15) !important;
             color: var(--gold-light) !important;
         }
-
-        /* ============================================================
-           FIN SECCIÓN MAPA
-           ============================================================ */
 
         .seccion-card {
             background: var(--glass-bg);
@@ -917,7 +910,7 @@
             <a href="/" class="nav-link"><span class="nav-simbolo">◈</span> Inicio</a>
             <a href="/features/muro/muro.html" class="nav-link"><span class="nav-simbolo">◆</span> Muro</a>
             <a href="/features/perfil/perfil.html" class="nav-link"><span class="nav-simbolo">◇</span> Perfil</a>
-            <a href="/features/mensajes/contactos.html" class="nav-link"><span class="nav-simbolo">●</span> Contactos</a>
+            <a href="/features/contactos/contactos.html" class="nav-link"><span class="nav-simbolo">●</span> Contactos</a>
             <a href="/features/live/live.html" class="nav-link live"><span class="nav-simbolo">◉</span> Live</a>
             <a href="/features/internet/internet.html" class="nav-link"><span class="nav-simbolo">◆</span> Internet</a>
             <a href="/features/videos/videos.html" class="nav-link"><span class="nav-simbolo">◇</span> Videos</a>
@@ -981,1400 +974,1375 @@
     </div>
 
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="/features/shared/js/idiomas.js"></script>
-</body>
-</html><script>
-var supabaseUrl = 'https://zultnlogdoajehbswlih.supabase.co';
-var supabaseKey = 'sb_publishable_S3jONAz3mRO4JKBRhUdI1A_-nsyVhKu';
-var supabaseClient = window.supabase.createClient(supabaseUrl, supabaseKey);
-window.supabaseClient = supabaseClient;
-var supabase = supabaseClient;
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+    <script src="/features/shared/js/idiomas.js"></script>
 
-var API_BASE = '';
+    <script>
+    var supabaseUrl = 'https://zultnlogdoajehbswlih.supabase.co';
+    var supabaseKey = 'sb_publishable_S3jONAz3mRO4JKBRhUdI1A_-nsyVhKu';
+    /* Cliente propio de la página. Se llama sb para no pisar window.supabase. */
+    var sb = window.supabaseClient || window.supabase.createClient(supabaseUrl, supabaseKey);
+    window.supabaseClient = sb;
 
-var sessionUser = null;
-var pedidoActual = null;
-var itemsPedido = [];
-var tiendaPedido = null;
-var repartidorPedido = null;
-var resenaExistente = null;
-var calificacionSeleccionada = 0;
-var autoRefreshTimer = null;
-var AUTO_REFRESH_MS = 20000;
-var pedidoId = null;
+    var sessionUser = null;
+    var pedidoActual = null;
+    var itemsPedido = [];
+    var tiendaPedido = null;
+    var repartidorPedido = null;
+    var resenaExistente = null;
+    var calificacionSeleccionada = 0;
+    var autoRefreshTimer = null;
+    var AUTO_REFRESH_MS = 20000;
+    var pedidoId = null;
 
-var mapa = null;
-var marcadorTienda = null;
-var marcadorCliente = null;
-var marcadorRepartidor = null;
-var capaRuta = null;
-var realtimeChannel = null;
-var pollingUbicacionTimer = null;
-var POLLING_UBICACION_MS = 15000;
-var seguirRepartidor = true;
-var ultimaUbicacionRep = null;
-var ultimaRutaCalculada = 0;
-var RUTA_MIN_INTERVALO_MS = 30000;
+    var mapa = null;
+    var marcadorTienda = null;
+    var marcadorCliente = null;
+    var marcadorRepartidor = null;
+    var capaRuta = null;
+    var realtimeChannel = null;
+    var pollingUbicacionTimer = null;
+    var POLLING_UBICACION_MS = 15000;
+    var seguirRepartidor = true;
+    var ultimaUbicacionRep = null;
+    var ultimaRutaCalculada = 0;
+    var RUTA_MIN_INTERVALO_MS = 30000;
 
-var ESTADOS_ORDEN = ['pendiente', 'aceptado', 'preparando', 'listo', 'asignado', 'en_camino', 'entregado'];
-var ESTADOS_TERMINALES = ['entregado', 'cancelado', 'rechazado'];
-var ESTADOS_CON_REPARTIDOR = ['asignado', 'en_camino'];
+    var ESTADOS_ORDEN = ['pendiente', 'aceptado', 'preparando', 'listo', 'asignado', 'en_camino', 'entregado'];
+    var ESTADOS_TERMINALES = ['entregado', 'cancelado', 'rechazado'];
+    var ESTADOS_CON_REPARTIDOR = ['asignado', 'en_camino'];
 
-function mostrarErrorEnPantalla(mensaje) {
-    var banner = document.getElementById('errorBanner');
-    var texto = document.getElementById('errorBannerText');
-    if (banner && texto) { texto.textContent = mensaje; banner.style.display = 'block'; }
-}
-window.addEventListener('error', function (event) {
-    mostrarErrorEnPantalla((event.message || 'Error desconocido') + ' — línea ' + event.lineno);
-});
-window.addEventListener('unhandledrejection', function (event) {
-    mostrarErrorEnPantalla('Promesa rechazada: ' + (event.reason && event.reason.message ? event.reason.message : event.reason));
-});
+    function mostrarErrorEnPantalla(mensaje) {
+        var banner = document.getElementById('errorBanner');
+        var texto = document.getElementById('errorBannerText');
+        if (banner && texto) { texto.textContent = mensaje; banner.style.display = 'block'; }
+    }
+    window.addEventListener('error', function (event) {
+        mostrarErrorEnPantalla((event.message || 'Error desconocido') + ' — línea ' + event.lineno);
+    });
+    window.addEventListener('unhandledrejection', function (event) {
+        mostrarErrorEnPantalla('Promesa rechazada: ' + (event.reason && event.reason.message ? event.reason.message : event.reason));
+    });
 
-function showToast(mensaje, tipo) {
-    try {
-        var toastEl = document.getElementById('toast');
-        if (!toastEl) { console.warn(mensaje); return; }
-        toastEl.textContent = mensaje;
-        toastEl.className = 'toast show';
-        if (tipo === 'error') toastEl.classList.add('error');
-        else if (tipo === 'warning') toastEl.classList.add('warning');
-        else if (tipo === 'success') toastEl.classList.add('success');
-        clearTimeout(toastEl._timeout);
-        toastEl._timeout = setTimeout(function() { toastEl.classList.remove('show'); }, 3500);
-    } catch (e) { console.warn('Toast error:', e); }
-}
-
-function escapeHTML(texto) {
-    if (!texto) return '';
-    var div = document.createElement('div');
-    div.textContent = texto;
-    return div.innerHTML;
-}
-
-function formatearPrecio(n) {
-    return '$' + parseFloat(n || 0).toFixed(2);
-}
-
-function formatearFecha(fecha) {
-    if (!fecha) return '—';
-    try {
-        var d = new Date(fecha);
-        return d.toLocaleDateString('es-MX', { day: '2-digit', month: 'short', year: 'numeric' }) +
-            ' · ' +
-            d.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
-    } catch (e) { return '—'; }
-}
-
-function formatearHora(fecha) {
-    if (!fecha) return '—';
-    try {
-        var d = new Date(fecha);
-        return d.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
-    } catch (e) { return '—'; }
-}
-
-function getParamURL(nombre) {
-    try {
-        var params = new URLSearchParams(window.location.search);
-        return params.get(nombre);
-    } catch (e) { return null; }
-}
-
-function traducirEstado(estado) {
-    var mapa = {
-        'pendiente': '<span class="simbolo">◈</span> Pendiente',
-        'aceptado': '<span class="simbolo">●</span> Aceptado',
-        'preparando': '<span class="simbolo">◆</span> Preparando',
-        'listo': '<span class="simbolo">✦</span> Listo',
-        'asignado': '<span class="simbolo">◆</span> Asignado',
-        'en_camino': '<span class="simbolo">✧</span> En camino',
-        'entregado': '<span class="simbolo">●</span> Entregado',
-        'cancelado': '<span class="simbolo">✶</span> Cancelado',
-        'rechazado': '<span class="simbolo">✶</span> Rechazado'
-    };
-    return mapa[estado] || estado;
-}
-
-function distanciaMetros(lat1, lng1, lat2, lng2) {
-    var R = 6371000;
-    var dLat = (lat2 - lat1) * Math.PI / 180;
-    var dLng = (lng2 - lng1) * Math.PI / 180;
-    var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-        Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
-        Math.sin(dLng / 2) * Math.sin(dLng / 2);
-    var c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    return R * c;
-}
-
-function formatearDistancia(metros) {
-    if (!metros || metros < 0) return '—';
-    if (metros < 1000) return Math.round(metros) + ' m';
-    return (metros / 1000).toFixed(1) + ' km';
-}
-
-function calcularETA(metros) {
-    if (!metros || metros < 0) return null;
-    var minutos = Math.ceil((metros / 1000) / 25 * 60);
-    if (minutos < 1) minutos = 1;
-    return minutos;
-}
-
-function formatearETA(minutos) {
-    if (!minutos) return '—';
-    if (minutos < 60) return minutos + ' min';
-    var h = Math.floor(minutos / 60);
-    var m = minutos % 60;
-    return h + 'h ' + m + 'm';
-}
-
-function horaEstimadaLlegada(minutos) {
-    if (!minutos) return '—';
-    var llegada = new Date(Date.now() + minutos * 60000);
-    return formatearHora(llegada);
-}
-
-async function cargarUsuarioActual() {
-    try {
-        var result = await supabase.auth.getSession();
-        var session = result.data.session;
-        if (!session) { sessionUser = null; return null; }
-        sessionUser = session.user;
-        var u = await supabase
-            .from('usuarios')
-            .select('nombre, handle, tokens')
-            .eq('id', session.user.id)
-            .single();
-        if (!u.error && u.data) {
-            var badge = document.getElementById('tokenBadgeCantidad');
-            if (badge) badge.textContent = u.data.tokens || 0;
-        }
-        return u.data || null;
-    } catch (e) { console.error('Error usuario:', e); return null; }
-}
-
-async function cargarPedido(idPedido, silencioso) {
-    var container = document.getElementById('pedidoContainer');
-    if (!container) return;
-
-    if (!silencioso) {
-        container.innerHTML = '<div class="loading-state"><div class="spinner"></div><p data-clave="mercado_cargando_pedido">Cargando pedido...</p></div>';
+    function showToast(mensaje, tipo) {
+        try {
+            var toastEl = document.getElementById('toast');
+            if (!toastEl) { console.warn(mensaje); return; }
+            toastEl.textContent = mensaje;
+            toastEl.className = 'toast show';
+            if (tipo === 'error') toastEl.classList.add('error');
+            else if (tipo === 'warning') toastEl.classList.add('warning');
+            else if (tipo === 'success') toastEl.classList.add('success');
+            clearTimeout(toastEl._timeout);
+            toastEl._timeout = setTimeout(function() { toastEl.classList.remove('show'); }, 3500);
+        } catch (e) { console.warn('Toast error:', e); }
     }
 
-    try {
-        var result = await supabase
-            .from('mercado_pedidos')
-            .select('*')
-            .eq('id', idPedido)
-            .maybeSingle();
+    function escapeHTML(texto) {
+        if (!texto) return '';
+        var div = document.createElement('div');
+        div.textContent = texto;
+        return div.innerHTML;
+    }
 
-        if (result.error) throw result.error;
+    function formatearPrecio(n) {
+        return '$' + parseFloat(n || 0).toFixed(2);
+    }
 
-        if (!result.data) {
-            container.innerHTML = '<div class="empty-state">' +
-                '<span class="icon">◈</span>' +
-                '<h3 data-clave="mercado_pedido_no_encontrado">Pedido no encontrado</h3>' +
-                '<p data-clave="mercado_pedido_no_encontrado_desc">Puede que el enlace sea incorrecto.</p>' +
-                '<a href="/features/mercado/mis-pedidos.html" class="btn-back" style="margin-top:16px;"><span class="simbolo">◈</span> <span data-clave="mercado_volver_pedidos">Volver a mis pedidos</span></a>' +
-            '</div>';
-            detenerAutoRefresh();
-            return;
-        }
+    function formatearFecha(fecha) {
+        if (!fecha) return '—';
+        try {
+            var d = new Date(fecha);
+            return d.toLocaleDateString('es-MX', { day: '2-digit', month: 'short', year: 'numeric' }) +
+                ' · ' +
+                d.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
+        } catch (e) { return '—'; }
+    }
 
-        var estadoAnterior = pedidoActual ? pedidoActual.estado : null;
-        var esPrimeraCarga = !pedidoActual;
+    function formatearHora(fecha) {
+        if (!fecha) return '—';
+        try {
+            var d = new Date(fecha);
+            return d.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
+        } catch (e) { return '—'; }
+    }
 
-        pedidoActual = result.data;
+    function getParamURL(nombre) {
+        try {
+            var params = new URLSearchParams(window.location.search);
+            return params.get(nombre);
+        } catch (e) { return null; }
+    }
 
-        if (pedidoActual.comprador_id !== sessionUser.id) {
-            container.innerHTML = '<div class="empty-state">' +
-                '<span class="icon">●</span>' +
-                '<h3 data-clave="mercado_pedido_no_tuyo">Este pedido no es tuyo</h3>' +
-                '<a href="/features/mercado/mis-pedidos.html" class="btn-back" style="margin-top:16px;"><span class="simbolo">◈</span> <span data-clave="mercado_volver_pedidos">Volver a mis pedidos</span></a>' +
-            '</div>';
-            detenerAutoRefresh();
-            return;
-        }
+    function traducirEstado(estado) {
+        var etiquetas = {
+            'pendiente': '<span class="simbolo">◈</span> Pendiente',
+            'aceptado': '<span class="simbolo">●</span> Aceptado',
+            'preparando': '<span class="simbolo">◆</span> Preparando',
+            'listo': '<span class="simbolo">✦</span> Listo',
+            'asignado': '<span class="simbolo">◆</span> Asignado',
+            'en_camino': '<span class="simbolo">✧</span> En camino',
+            'entregado': '<span class="simbolo">●</span> Entregado',
+            'cancelado': '<span class="simbolo">✶</span> Cancelado',
+            'rechazado': '<span class="simbolo">✶</span> Rechazado'
+        };
+        return etiquetas[estado] || estado;
+    }
 
-        var cambioEstado = estadoAnterior !== pedidoActual.estado;
-        if (silencioso && !esPrimeraCarga && !cambioEstado) {
-            return;
-        }
+    function distanciaMetros(lat1, lng1, lat2, lng2) {
+        var R = 6371000;
+        var dLat = (lat2 - lat1) * Math.PI / 180;
+        var dLng = (lng2 - lng1) * Math.PI / 180;
+        var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+            Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+            Math.sin(dLng / 2) * Math.sin(dLng / 2);
+        var c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        return R * c;
+    }
 
-        await Promise.all([
-            cargarItemsPedido(pedidoActual.id),
-            cargarTiendaPedido(pedidoActual.tienda_id),
-            cargarRepartidorPedido(pedidoActual.repartidor_id),
-            cargarResenaExistente(pedidoActual.id)
-        ]);
+    function formatearDistancia(metros) {
+        if (!metros || metros < 0) return '—';
+        if (metros < 1000) return Math.round(metros) + ' m';
+        return (metros / 1000).toFixed(1) + ' km';
+    }
 
-        renderizarPedido();
+    function calcularETA(metros) {
+        if (!metros || metros < 0) return null;
+        var minutos = Math.ceil((metros / 1000) / 25 * 60);
+        if (minutos < 1) minutos = 1;
+        return minutos;
+    }
 
-        if (ESTADOS_CON_REPARTIDOR.indexOf(pedidoActual.estado) !== -1 && repartidorPedido) {
-            setTimeout(inicializarTracking, 200);
-        } else {
-            desmontarTracking();
-        }
+    function formatearETA(minutos) {
+        if (!minutos) return '—';
+        if (minutos < 60) return minutos + ' min';
+        var h = Math.floor(minutos / 60);
+        var m = minutos % 60;
+        return h + 'h ' + m + 'm';
+    }
 
-        if (silencioso && !esPrimeraCarga && cambioEstado) {
-            showToast('◈ Estado actualizado: ' + traducirEstado(pedidoActual.estado).replace(/<[^>]+>/g, ''), 'success');
-        }
+    function horaEstimadaLlegada(minutos) {
+        if (!minutos) return '—';
+        var llegada = new Date(Date.now() + minutos * 60000);
+        return formatearHora(llegada);
+    }
 
-        if (ESTADOS_TERMINALES.indexOf((pedidoActual.estado || '').toLowerCase()) !== -1) {
-            detenerAutoRefresh();
-        }
+    async function cargarUsuarioActual() {
+        try {
+            var result = await sb.auth.getSession();
+            var session = result.data.session;
+            if (!session) { sessionUser = null; return null; }
+            sessionUser = session.user;
+            var u = await sb
+                .from('usuarios')
+                .select('nombre, handle, tokens')
+                .eq('id', session.user.id)
+                .single();
+            if (!u.error && u.data) {
+                var badge = document.getElementById('tokenBadgeCantidad');
+                if (badge) badge.textContent = u.data.tokens || 0;
+            }
+            return u.data || null;
+        } catch (e) { console.error('Error usuario:', e); return null; }
+    }
 
-    } catch (e) {
-        console.error('Error cargando pedido:', e);
+    async function cargarPedido(idPedido, silencioso) {
+        var container = document.getElementById('pedidoContainer');
+        if (!container) return;
+
         if (!silencioso) {
-            container.innerHTML = '<div class="empty-state"><span class="icon">✶</span><h3>Error al cargar</h3><p>' + escapeHTML(e.message) + '</p></div>';
+            container.innerHTML = '<div class="loading-state"><div class="spinner"></div><p data-clave="mercado_cargando_pedido">Cargando pedido...</p></div>';
         }
-        detenerAutoRefresh();
-    }
-}
-
-async function cargarItemsPedido(idPedido) {
-    try {
-        var result = await supabase
-            .from('mercado_pedido_items')
-            .select('*')
-            .eq('pedido_id', idPedido)
-            .order('id', { ascending: true });
-        if (result.error) throw result.error;
-        itemsPedido = result.data || [];
-        return itemsPedido;
-    } catch (e) {
-        console.error('Error items:', e);
-        itemsPedido = [];
-        return [];
-    }
-}
-
-async function cargarTiendaPedido(tiendaId) {
-    if (!tiendaId) { tiendaPedido = null; return null; }
-    try {
-        var result = await supabase
-            .from('mercado_tiendas')
-            .select('id, nombre_negocio, slug, telefono, whatsapp, direccion, logo_url, portada_url, nivel, latitud, longitud')
-            .eq('id', tiendaId)
-            .maybeSingle();
-        if (result.error) throw result.error;
-        tiendaPedido = result.data;
-        return tiendaPedido;
-    } catch (e) {
-        console.error('Error tienda:', e);
-        tiendaPedido = null;
-        return null;
-    }
-}
-
-async function cargarRepartidorPedido(repartidorId) {
-    if (!repartidorId) { repartidorPedido = null; return null; }
-    try {
-        var result = await supabase
-            .from('usuarios')
-            .select('id, nombre, handle, avatar_url, telefono')
-            .eq('id', repartidorId)
-            .maybeSingle();
-        if (result.error) throw result.error;
 
         try {
-            var repRes = await supabase
+            var result = await sb
+                .from('mercado_pedidos')
+                .select('*')
+                .eq('id', idPedido)
+                .maybeSingle();
+
+            if (result.error) throw result.error;
+
+            if (!result.data) {
+                container.innerHTML = '<div class="empty-state">' +
+                    '<span class="icon">◈</span>' +
+                    '<h3 data-clave="mercado_pedido_no_encontrado">Pedido no encontrado</h3>' +
+                    '<p data-clave="mercado_pedido_no_encontrado_desc">Puede que el enlace sea incorrecto.</p>' +
+                    '<a href="/features/mercado/mis-pedidos.html" class="btn-back" style="margin-top:16px;"><span class="simbolo">◈</span> <span data-clave="mercado_volver_pedidos">Volver a mis pedidos</span></a>' +
+                '</div>';
+                detenerAutoRefresh();
+                return;
+            }
+
+            var estadoAnterior = pedidoActual ? pedidoActual.estado : null;
+            var esPrimeraCarga = !pedidoActual;
+
+            pedidoActual = result.data;
+
+            if (pedidoActual.comprador_id !== sessionUser.id) {
+                container.innerHTML = '<div class="empty-state">' +
+                    '<span class="icon">●</span>' +
+                    '<h3 data-clave="mercado_pedido_no_tuyo">Este pedido no es tuyo</h3>' +
+                    '<a href="/features/mercado/mis-pedidos.html" class="btn-back" style="margin-top:16px;"><span class="simbolo">◈</span> <span data-clave="mercado_volver_pedidos">Volver a mis pedidos</span></a>' +
+                '</div>';
+                detenerAutoRefresh();
+                return;
+            }
+
+            var cambioEstado = estadoAnterior !== pedidoActual.estado;
+            if (silencioso && !esPrimeraCarga && !cambioEstado) {
+                return;
+            }
+
+            await Promise.all([
+                cargarItemsPedido(pedidoActual.id),
+                cargarTiendaPedido(pedidoActual.tienda_id),
+                cargarRepartidorPedido(pedidoActual.repartidor_id),
+                cargarResenaExistente(pedidoActual.id)
+            ]);
+
+            renderizarPedido();
+
+            if (ESTADOS_CON_REPARTIDOR.indexOf(pedidoActual.estado) !== -1 && repartidorPedido) {
+                setTimeout(inicializarTracking, 200);
+            } else {
+                desmontarTracking();
+            }
+
+            if (silencioso && !esPrimeraCarga && cambioEstado) {
+                showToast('◈ Estado actualizado: ' + traducirEstado(pedidoActual.estado).replace(/<[^>]+>/g, ''), 'success');
+            }
+
+            if (ESTADOS_TERMINALES.indexOf((pedidoActual.estado || '').toLowerCase()) !== -1) {
+                detenerAutoRefresh();
+            }
+
+        } catch (e) {
+            console.error('Error cargando pedido:', e);
+            if (!silencioso) {
+                container.innerHTML = '<div class="empty-state"><span class="icon">✶</span><h3>Error al cargar</h3><p>' + escapeHTML(e.message) + '</p></div>';
+            }
+            detenerAutoRefresh();
+        }
+    }
+
+    async function cargarItemsPedido(idPedido) {
+        try {
+            var result = await sb
+                .from('mercado_pedido_items')
+                .select('*')
+                .eq('pedido_id', idPedido)
+                .order('id', { ascending: true });
+            if (result.error) throw result.error;
+            itemsPedido = result.data || [];
+            return itemsPedido;
+        } catch (e) {
+            console.error('Error items:', e);
+            itemsPedido = [];
+            return [];
+        }
+    }
+
+    async function cargarTiendaPedido(tiendaId) {
+        if (!tiendaId) { tiendaPedido = null; return null; }
+        try {
+            var result = await sb
+                .from('mercado_tiendas')
+                .select('id, nombre_negocio, slug, telefono, whatsapp, direccion, logo_url, portada_url, nivel, latitud, longitud')
+                .eq('id', tiendaId)
+                .maybeSingle();
+            if (result.error) throw result.error;
+            tiendaPedido = result.data;
+            return tiendaPedido;
+        } catch (e) {
+            console.error('Error tienda:', e);
+            tiendaPedido = null;
+            return null;
+        }
+    }
+
+    /* El repartidor se arma con dos fuentes independientes. Si una falla
+       (por ejemplo, RLS en usuarios), la otra sigue dando el seguimiento. */
+    async function cargarRepartidorPedido(repartidorId) {
+        if (!repartidorId) { repartidorPedido = null; return null; }
+
+        var rep = { id: repartidorId };
+
+        try {
+            var u = await sb
+                .from('usuarios')
+                .select('id, nombre, handle, avatar_url, telefono')
+                .eq('id', repartidorId)
+                .maybeSingle();
+            if (!u.error && u.data) {
+                rep.nombre = u.data.nombre;
+                rep.handle = u.data.handle;
+                rep.avatar_url = u.data.avatar_url;
+                rep.telefono = u.data.telefono;
+            }
+        } catch (e) { /* silencioso */ }
+
+        try {
+            var r = await sb
                 .from('mercado_repartidores')
                 .select('nombre_completo, telefono, vehiculo, calificacion, pedidos_completados, latitud_actual, longitud_actual, ultima_ubicacion')
                 .eq('usuario_id', repartidorId)
                 .maybeSingle();
 
-            if (!repRes.error && repRes.data) {
-                result.data = result.data || {};
-                result.data.nombre = repRes.data.nombre_completo || result.data.nombre;
-                result.data.telefono = repRes.data.telefono || result.data.telefono;
-                result.data.vehiculo = repRes.data.vehiculo;
-                result.data.calificacion = repRes.data.calificacion;
-                result.data.pedidos_completados = repRes.data.pedidos_completados;
-                result.data.latitud_actual = repRes.data.latitud_actual;
-                result.data.longitud_actual = repRes.data.longitud_actual;
-                result.data.ultima_ubicacion = repRes.data.ultima_ubicacion;
+            if (!r.error && r.data) {
+                rep.nombre = r.data.nombre_completo || rep.nombre;
+                rep.telefono = r.data.telefono || rep.telefono;
+                rep.vehiculo = r.data.vehiculo;
+                rep.calificacion = r.data.calificacion;
+                rep.pedidos_completados = r.data.pedidos_completados;
+                rep.latitud_actual = r.data.latitud_actual;
+                rep.longitud_actual = r.data.longitud_actual;
+                rep.ultima_ubicacion = r.data.ultima_ubicacion;
             }
-        } catch (e2) { /* silencioso */ }
+        } catch (e) { /* silencioso */ }
 
-        repartidorPedido = result.data;
+        repartidorPedido = rep;
         return repartidorPedido;
-    } catch (e) {
-        console.error('Error repartidor:', e);
-        repartidorPedido = null;
-        return null;
-    }
-}
-
-async function cargarResenaExistente(idPedido) {
-    try {
-        var result = await supabase
-            .from('mercado_resenas')
-            .select('*')
-            .eq('pedido_id', idPedido)
-            .eq('comprador_id', sessionUser.id)
-            .maybeSingle();
-        if (result.error && result.error.code !== 'PGRST116') throw result.error;
-        resenaExistente = result.data || null;
-        return resenaExistente;
-    } catch (e) {
-        console.error('Error reseña:', e);
-        resenaExistente = null;
-        return null;
-    }
-}
-
-function renderizarPedido() {
-    var container = document.getElementById('pedidoContainer');
-    if (!container || !pedidoActual) return;
-
-    var p = pedidoActual;
-    var estado = (p.estado || 'pendiente').toLowerCase();
-    var estadoTexto = traducirEstado(estado);
-    var esTerminal = ESTADOS_TERMINALES.indexOf(estado) !== -1;
-    var mostrarTracking = ESTADOS_CON_REPARTIDOR.indexOf(estado) !== -1 && repartidorPedido;
-
-    var html = '';
-
-    html += '<div class="titulo">';
-    html += '<h1><span class="simbolo">◈</span> <span data-clave="mercado_pedido">Pedido</span></h1>';
-    html += '<div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">';
-    html += '<span class="estado-badge ' + estado + '">' + estadoTexto + '</span>';
-    html += '<span class="live-indicator' + (esTerminal ? ' off' : '') + '" id="liveIndicator">';
-    html += '<span class="simbolo">◈</span>';
-    html += '<span class="pulse-dot"></span>';
-    html += esTerminal ? 'Finalizado' : 'En vivo';
-    html += '</span>';
-    html += '</div>';
-    html += '</div>';
-
-    if (mostrarTracking) {
-        html += renderTrackingSection();
     }
 
-    html += '<div class="seccion-card">';
-    html += '<div class="codigo-box">';
-    html += '<div class="lbl"><span class="simbolo">✦</span> <span data-clave="mercado_codigo_pedido">Código del pedido</span></div>';
-    html += '<div class="codigo">' + escapeHTML(p.codigo || '—') + '</div>';
-    html += '</div>';
+    async function cargarResenaExistente(idPedido) {
+        try {
+            var result = await sb
+                .from('mercado_resenas')
+                .select('*')
+                .eq('pedido_id', idPedido)
+                .eq('comprador_id', sessionUser.id)
+                .maybeSingle();
+            if (result.error && result.error.code !== 'PGRST116') throw result.error;
+            resenaExistente = result.data || null;
+            return resenaExistente;
+        } catch (e) {
+            console.error('Error reseña:', e);
+            resenaExistente = null;
+            return null;
+        }
+    }
 
-    html += '<div class="info-grid">';
-    html += '<div class="info-item">';
-    html += '<div class="lbl" data-clave="mercado_fecha_pedido">Fecha</div>';
-    html += '<div class="valor">' + formatearFecha(p.created_at) + '</div>';
-    html += '</div>';
+    function renderizarPedido() {
+        var container = document.getElementById('pedidoContainer');
+        if (!container || !pedidoActual) return;
 
-    html += '<div class="info-item">';
-    html += '<div class="lbl" data-clave="mercado_tipo_entrega">Tipo de entrega</div>';
-    html += '<div class="valor">' + (p.tipo_entrega === 'pickup' ? '<span class="simbolo">◇</span> Recoger' : '<span class="simbolo">◆</span> Delivery') + '</div>';
-    html += '</div>';
+        var p = pedidoActual;
+        var estado = (p.estado || 'pendiente').toLowerCase();
+        var estadoTexto = traducirEstado(estado);
+        var esTerminal = ESTADOS_TERMINALES.indexOf(estado) !== -1;
+        var mostrarTracking = ESTADOS_CON_REPARTIDOR.indexOf(estado) !== -1 && repartidorPedido;
 
-    if (p.forma_pago) {
-        html += '<div class="info-item">';
-        html += '<div class="lbl" data-clave="mercado_forma_pago">Forma de pago</div>';
-        html += '<div class="valor">' + (p.forma_pago === 'transferencia' ? '<span class="simbolo">◇</span> Transferencia' : '<span class="simbolo">◆</span> Efectivo') + '</div>';
+        var html = '';
+
+        html += '<div class="titulo">';
+        html += '<h1><span class="simbolo">◈</span> <span data-clave="mercado_pedido">Pedido</span></h1>';
+        html += '<div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">';
+        html += '<span class="estado-badge ' + estado + '">' + estadoTexto + '</span>';
+        html += '<span class="live-indicator' + (esTerminal ? ' off' : '') + '" id="liveIndicator">';
+        html += '<span class="simbolo">◈</span>';
+        html += '<span class="pulse-dot"></span>';
+        html += esTerminal ? 'Finalizado' : 'En vivo';
+        html += '</span>';
         html += '</div>';
-    }
-
-    html += '<div class="info-item">';
-    html += '<div class="lbl" data-clave="mercado_items_count">Items</div>';
-    html += '<div class="valor">' + (p.total_items || itemsPedido.length || 0) + '</div>';
-    html += '</div>';
-
-    if (p.direccion_entrega) {
-        html += '<div class="info-item full">';
-        html += '<div class="lbl" data-clave="mercado_direccion">Dirección de entrega</div>';
-        html += '<div class="valor">' + escapeHTML(p.direccion_entrega) + '</div>';
         html += '</div>';
-    }
 
-    if (p.telefono_contacto) {
-        html += '<div class="info-item full">';
-        html += '<div class="lbl" data-clave="mercado_telefono">Teléfono de contacto</div>';
-        html += '<div class="valor">' + escapeHTML(p.telefono_contacto) + '</div>';
-        html += '</div>';
-    }
+        if (mostrarTracking) {
+            html += renderTrackingSection();
+        }
 
-    if (p.notas) {
-        html += '<div class="info-item full">';
-        html += '<div class="lbl" data-clave="mercado_notas">Notas</div>';
-        html += '<div class="valor">' + escapeHTML(p.notas) + '</div>';
-        html += '</div>';
-    }
-
-    html += '</div>';
-    html += '</div>';
-
-    html += '<div class="seccion-card">';
-    html += '<h2><span class="simbolo">◈</span> <span data-clave="mercado_seguimiento">Seguimiento</span></h2>';
-    html += '<div class="timeline">';
-
-    var idxActual = ESTADOS_ORDEN.indexOf(estado);
-    if (estado === 'cancelado' || estado === 'rechazado') {
-        var motivoCancel = p.cancelado_motivo ? ' · ' + escapeHTML(p.cancelado_motivo) : '';
-        var quien = p.cancelado_por ? ' por ' + escapeHTML(p.cancelado_por) : '';
-        html += '<div class="timeline-item completado">' +
-            '<div class="icono" style="background:var(--danger); border-color:var(--danger); color:#fff;">✶</div>' +
-            '<div class="contenido">' +
-                '<div class="titulo-tl" style="color:var(--danger);"><span class="simbolo">✶</span>Pedido ' + (estado === 'rechazado' ? 'rechazado' : 'cancelado') + quien + '</div>' +
-                (p.cancelado_en ? '<div class="fecha">' + formatearFecha(p.cancelado_en) + motivoCancel + '</div>' : '') +
-            '</div>' +
-        '</div>';
-    } else {
-        ESTADOS_ORDEN.forEach(function (est, i) {
-            var completado = i < idxActual;
-            var activo = i === idxActual;
-            var fecha = obtenerFechaEstado(p, est);
-            html += renderTimelineItem(est, completado, activo, fecha);
-        });
-    }
-
-    html += '</div>';
-    html += '</div>';
-
-    html += '<div class="seccion-card">';
-    html += '<h2><span class="simbolo">◈</span> <span data-clave="mercado_productos_pedido">Productos</span></h2>';
-    html += '<div class="items-lista">';
-
-    itemsPedido.forEach(function (item) {
-        var fotoContent = item.foto_url
-            ? '<img src="' + escapeHTML(item.foto_url) + '" alt="" onerror="this.style.display=\'none\';this.parentElement.textContent=\'◈\';" />'
-            : '◈';
-        html += '<div class="item-pedido">' +
-            '<div class="foto">' + fotoContent + '</div>' +
-            '<div class="info">' +
-                '<div class="nombre">' + escapeHTML(item.nombre_producto) + '</div>' +
-                '<div class="detalle">' + item.cantidad + ' × ' + formatearPrecio(item.precio_unitario) + '</div>' +
-            '</div>' +
-            '<div class="precio">' + formatearPrecio(item.subtotal) + '</div>' +
-        '</div>';
-    });
-
-    html += '</div>';
-
-    html += '<div class="totales">';
-    html += '<div class="fila"><span data-clave="mercado_subtotal">Subtotal</span><span>' + formatearPrecio(p.subtotal_mxn) + '</span></div>';
-
-    var envioMxn = parseFloat(p.envio_mxn || 0);
-    if (p.tipo_entrega === 'pickup') {
-        html += '<div class="fila"><span><span class="lbl-simbolo">◇</span><span data-clave="mercado_envio">Envío</span></span><span style="color:var(--success);">Recoger (sin costo)</span></div>';
-    } else if (p.envio_cobrado_en_app && envioMxn > 0) {
-        html += '<div class="fila"><span><span class="lbl-simbolo">◆</span><span data-clave="mercado_envio">Envío (pagado)</span></span><span>' + formatearPrecio(envioMxn) + '</span></div>';
-    } else {
-        html += '<div class="fila"><span><span class="lbl-simbolo">◆</span><span data-clave="mercado_envio">Envío</span></span><span style="color:var(--text-muted);">A coordinar</span></div>';
-    }
-
-    html += '<div class="fila total"><span data-clave="mercado_total">Total</span><span>' + formatearPrecio(p.total_mxn) + '</span></div>';
-    html += '</div>';
-
-    if (p.tipo_entrega !== 'pickup' && !p.envio_cobrado_en_app) {
-        html += '<div class="envio-nota">' +
-            '<span class="simbolo">◆</span>' +
-            '<div><strong>Envío:</strong> se paga en efectivo directamente al repartidor al momento de la entrega. El monto lo coordinas con él.</div>' +
-        '</div>';
-    }
-
-    html += '</div>';
-
-    if (tiendaPedido) {
         html += '<div class="seccion-card">';
-        html += '<h2><span class="simbolo">◈</span> <span data-clave="mercado_tienda">Tienda</span></h2>';
+        html += '<div class="codigo-box">';
+        html += '<div class="lbl"><span class="simbolo">✦</span> <span data-clave="mercado_codigo_pedido">Código del pedido</span></div>';
+        html += '<div class="codigo">' + escapeHTML(p.codigo || '—') + '</div>';
+        html += '</div>';
+
         html += '<div class="info-grid">';
-        html += '<div class="info-item full">';
-        html += '<div class="lbl" data-clave="mercado_nombre_tienda">Nombre</div>';
-        html += '<div class="valor">' + escapeHTML(tiendaPedido.nombre_negocio) + '</div>';
+        html += '<div class="info-item">';
+        html += '<div class="lbl" data-clave="mercado_fecha_pedido">Fecha</div>';
+        html += '<div class="valor">' + formatearFecha(p.created_at) + '</div>';
         html += '</div>';
-        if (tiendaPedido.telefono) {
+
+        html += '<div class="info-item">';
+        html += '<div class="lbl" data-clave="mercado_tipo_entrega">Tipo de entrega</div>';
+        html += '<div class="valor">' + (p.tipo_entrega === 'pickup' ? '<span class="simbolo">◇</span> Recoger' : '<span class="simbolo">◆</span> Delivery') + '</div>';
+        html += '</div>';
+
+        if (p.forma_pago) {
             html += '<div class="info-item">';
-            html += '<div class="lbl" data-clave="mercado_telefono">Teléfono</div>';
-            html += '<div class="valor">' + escapeHTML(tiendaPedido.telefono) + '</div>';
+            html += '<div class="lbl" data-clave="mercado_forma_pago">Forma de pago</div>';
+            html += '<div class="valor">' + (p.forma_pago === 'transferencia' ? '<span class="simbolo">◇</span> Transferencia' : '<span class="simbolo">◆</span> Efectivo') + '</div>';
             html += '</div>';
         }
-        if (tiendaPedido.direccion) {
+
+        html += '<div class="info-item">';
+        html += '<div class="lbl" data-clave="mercado_items_count">Items</div>';
+        html += '<div class="valor">' + (p.total_items || itemsPedido.length || 0) + '</div>';
+        html += '</div>';
+
+        if (p.direccion_entrega) {
             html += '<div class="info-item full">';
-            html += '<div class="lbl" data-clave="mercado_direccion">Dirección</div>';
-            html += '<div class="valor">' + escapeHTML(tiendaPedido.direccion) + '</div>';
+            html += '<div class="lbl" data-clave="mercado_direccion">Dirección de entrega</div>';
+            html += '<div class="valor">' + escapeHTML(p.direccion_entrega) + '</div>';
             html += '</div>';
         }
-        html += '</div>';
 
-        if (tiendaPedido.whatsapp) {
-            var waNum = String(tiendaPedido.whatsapp).replace(/\D/g, '');
-            html += '<a href="https://wa.me/' + waNum + '?text=' + encodeURIComponent('Hola, sobre mi pedido ' + (p.codigo || '')) + '" target="_blank" rel="noopener" class="btn-accion btn-secundario" style="width:100%;margin-top:14px;">';
-            html += '<span class="simbolo">◆</span> <span data-clave="mercado_contactar_vendedor">Contactar al vendedor</span>';
-            html += '</a>';
+        if (p.telefono_contacto) {
+            html += '<div class="info-item full">';
+            html += '<div class="lbl" data-clave="mercado_telefono">Teléfono de contacto</div>';
+            html += '<div class="valor">' + escapeHTML(p.telefono_contacto) + '</div>';
+            html += '</div>';
+        }
+
+        if (p.notas) {
+            html += '<div class="info-item full">';
+            html += '<div class="lbl" data-clave="mercado_notas">Notas</div>';
+            html += '<div class="valor">' + escapeHTML(p.notas) + '</div>';
+            html += '</div>';
         }
 
         html += '</div>';
-    }
+        html += '</div>';
 
-    if (estado === 'pendiente') {
+        html += '<div class="seccion-card">';
+        html += '<h2><span class="simbolo">◈</span> <span data-clave="mercado_seguimiento">Seguimiento</span></h2>';
+        html += '<div class="timeline">';
+
+        var idxActual = ESTADOS_ORDEN.indexOf(estado);
+        if (estado === 'cancelado' || estado === 'rechazado') {
+            var motivoCancel = p.cancelado_motivo ? ' · ' + escapeHTML(p.cancelado_motivo) : '';
+            var quien = p.cancelado_por ? ' por ' + escapeHTML(p.cancelado_por) : '';
+            html += '<div class="timeline-item completado">' +
+                '<div class="icono" style="background:var(--danger); border-color:var(--danger); color:#fff;">✶</div>' +
+                '<div class="contenido">' +
+                    '<div class="titulo-tl" style="color:var(--danger);"><span class="simbolo">✶</span>Pedido ' + (estado === 'rechazado' ? 'rechazado' : 'cancelado') + quien + '</div>' +
+                    (p.cancelado_en ? '<div class="fecha">' + formatearFecha(p.cancelado_en) + motivoCancel + '</div>' : '') +
+                '</div>' +
+            '</div>';
+        } else {
+            ESTADOS_ORDEN.forEach(function (est, i) {
+                var completado = i < idxActual;
+                var activo = i === idxActual;
+                var fecha = obtenerFechaEstado(p, est);
+                html += renderTimelineItem(est, completado, activo, fecha);
+            });
+        }
+
+        html += '</div>';
+        html += '</div>';
+
+        html += '<div class="seccion-card">';
+        html += '<h2><span class="simbolo">◈</span> <span data-clave="mercado_productos_pedido">Productos</span></h2>';
+        html += '<div class="items-lista">';
+
+        itemsPedido.forEach(function (item) {
+            var fotoContent = item.foto_url
+                ? '<img src="' + escapeHTML(item.foto_url) + '" alt="" onerror="this.style.display=\'none\';this.parentElement.textContent=\'◈\';" />'
+                : '◈';
+            html += '<div class="item-pedido">' +
+                '<div class="foto">' + fotoContent + '</div>' +
+                '<div class="info">' +
+                    '<div class="nombre">' + escapeHTML(item.nombre_producto) + '</div>' +
+                    '<div class="detalle">' + item.cantidad + ' × ' + formatearPrecio(item.precio_unitario) + '</div>' +
+                '</div>' +
+                '<div class="precio">' + formatearPrecio(item.subtotal) + '</div>' +
+            '</div>';
+        });
+
+        html += '</div>';
+
+        html += '<div class="totales">';
+        html += '<div class="fila"><span data-clave="mercado_subtotal">Subtotal</span><span>' + formatearPrecio(p.subtotal_mxn) + '</span></div>';
+
+        var envioMxn = parseFloat(p.envio_mxn || 0);
+        if (p.tipo_entrega === 'pickup') {
+            html += '<div class="fila"><span><span class="lbl-simbolo">◇</span><span data-clave="mercado_envio">Envío</span></span><span style="color:var(--success);">Recoger (sin costo)</span></div>';
+        } else if (p.envio_cobrado_en_app && envioMxn > 0) {
+            html += '<div class="fila"><span><span class="lbl-simbolo">◆</span><span data-clave="mercado_envio">Envío (pagado)</span></span><span>' + formatearPrecio(envioMxn) + '</span></div>';
+        } else {
+            html += '<div class="fila"><span><span class="lbl-simbolo">◆</span><span data-clave="mercado_envio">Envío</span></span><span style="color:var(--text-muted);">A coordinar</span></div>';
+        }
+
+        html += '<div class="fila total"><span data-clave="mercado_total">Total</span><span>' + formatearPrecio(p.total_mxn) + '</span></div>';
+        html += '</div>';
+
+        if (p.tipo_entrega !== 'pickup' && !p.envio_cobrado_en_app) {
+            html += '<div class="envio-nota">' +
+                '<span class="simbolo">◆</span>' +
+                '<div><strong>Envío:</strong> se paga en efectivo directamente al repartidor al momento de la entrega. El monto lo coordinas con él.</div>' +
+            '</div>';
+        }
+
+        html += '</div>';
+
+        if (tiendaPedido) {
+            html += '<div class="seccion-card">';
+            html += '<h2><span class="simbolo">◈</span> <span data-clave="mercado_tienda">Tienda</span></h2>';
+            html += '<div class="info-grid">';
+            html += '<div class="info-item full">';
+            html += '<div class="lbl" data-clave="mercado_nombre_tienda">Nombre</div>';
+            html += '<div class="valor">' + escapeHTML(tiendaPedido.nombre_negocio) + '</div>';
+            html += '</div>';
+            if (tiendaPedido.telefono) {
+                html += '<div class="info-item">';
+                html += '<div class="lbl" data-clave="mercado_telefono">Teléfono</div>';
+                html += '<div class="valor">' + escapeHTML(tiendaPedido.telefono) + '</div>';
+                html += '</div>';
+            }
+            if (tiendaPedido.direccion) {
+                html += '<div class="info-item full">';
+                html += '<div class="lbl" data-clave="mercado_direccion">Dirección</div>';
+                html += '<div class="valor">' + escapeHTML(tiendaPedido.direccion) + '</div>';
+                html += '</div>';
+            }
+            html += '</div>';
+
+            if (tiendaPedido.whatsapp) {
+                var waNum = String(tiendaPedido.whatsapp).replace(/\D/g, '');
+                html += '<a href="https://wa.me/' + waNum + '?text=' + encodeURIComponent('Hola, sobre mi pedido ' + (p.codigo || '')) + '" target="_blank" rel="noopener" class="btn-accion btn-secundario" style="width:100%;margin-top:14px;">';
+                html += '<span class="simbolo">◆</span> <span data-clave="mercado_contactar_vendedor">Contactar al vendedor</span>';
+                html += '</a>';
+            }
+
+            html += '</div>';
+        }
+
+        if (estado === 'pendiente') {
+            html += '<div class="seccion-card">';
+            html += '<div class="acciones">';
+            html += '<button class="btn-accion btn-peligro" onclick="abrirModalCancelar()">';
+            html += '<span class="simbolo">✶</span> <span data-clave="mercado_cancelar_pedido">Cancelar pedido</span>';
+            html += '</button>';
+            html += '</div>';
+            html += '</div>';
+        }
+
+        if (estado === 'entregado') {
+            html += '<div class="seccion-card">';
+            html += '<h2><span class="simbolo">✦</span> <span data-clave="mercado_calificar">Calificar al vendedor</span></h2>';
+
+            if (resenaExistente) {
+                var estrellas = '';
+                for (var i = 1; i <= 5; i++) {
+                    estrellas += i <= resenaExistente.calificacion ? '★' : '☆';
+                }
+                html += '<div class="resena-existente">';
+                html += '<div class="estrellas">' + estrellas + '</div>';
+                if (resenaExistente.comentario) {
+                    html += '<div class="comentario">"' + escapeHTML(resenaExistente.comentario) + '"</div>';
+                }
+                html += '<div style="font-size:0.6rem;color:var(--text-muted);margin-top:8px;" data-clave="mercado_ya_calificaste">Ya calificaste este pedido</div>';
+                html += '</div>';
+            } else {
+                html += '<div class="estrellas-input" id="estrellasInput">';
+                for (var j = 1; j <= 5; j++) {
+                    html += '<span class="estrella" data-valor="' + j + '" onclick="seleccionarEstrella(' + j + ')">★</span>';
+                }
+                html += '</div>';
+                html += '<div class="form-group">';
+                html += '<label data-clave="mercado_comentario">Comentario (opcional)</label>';
+                html += '<textarea id="inputResena" data-placeholder="mercado_ejemplo_resena" placeholder="¿Cómo fue tu experiencia?"></textarea>';
+                html += '</div>';
+                html += '<button class="btn-accion btn-primario" onclick="enviarResena()" style="width:100%;">';
+                html += '<span class="simbolo">✦</span> <span data-clave="mercado_enviar_resena">Enviar calificación</span>';
+                html += '</button>';
+            }
+
+            html += '</div>';
+        }
+
         html += '<div class="seccion-card">';
         html += '<div class="acciones">';
-        html += '<button class="btn-accion btn-peligro" onclick="abrirModalCancelar()">';
-        html += '<span class="simbolo">✶</span> <span data-clave="mercado_cancelar_pedido">Cancelar pedido</span>';
-        html += '</button>';
+        html += '<a href="/features/mercado/mis-pedidos.html" class="btn-accion btn-secundario">';
+        html += '<span class="simbolo">◇</span> <span data-clave="mercado_mis_pedidos">Mis pedidos</span>';
+        html += '</a>';
+        html += '<a href="/features/mercado/index.html" class="btn-accion btn-primario">';
+        html += '<span class="simbolo">◆</span> <span data-clave="mercado_ir_mercado">Ir al Mercado</span>';
+        html += '</a>';
         html += '</div>';
         html += '</div>';
-    }
 
-    if (estado === 'entregado') {
-        html += '<div class="seccion-card">';
-        html += '<h2><span class="simbolo">✦</span> <span data-clave="mercado_calificar">Calificar al vendedor</span></h2>';
+        container.innerHTML = html;
 
-        if (resenaExistente) {
-            var estrellas = '';
-            for (var i = 1; i <= 5; i++) {
-                estrellas += i <= resenaExistente.calificacion ? '★' : '☆';
-            }
-            html += '<div class="resena-existente">';
-            html += '<div class="estrellas">' + estrellas + '</div>';
-            if (resenaExistente.comentario) {
-                html += '<div class="comentario">"' + escapeHTML(resenaExistente.comentario) + '"</div>';
-            }
-            html += '<div style="font-size:0.6rem;color:var(--text-muted);margin-top:8px;" data-clave="mercado_ya_calificaste">Ya calificaste este pedido</div>';
-            html += '</div>';
-        } else {
-            html += '<div class="estrellas-input" id="estrellasInput">';
-            for (var j = 1; j <= 5; j++) {
-                html += '<span class="estrella" data-valor="' + j + '" onclick="seleccionarEstrella(' + j + ')">★</span>';
-            }
-            html += '</div>';
-            html += '<div class="form-group">';
-            html += '<label data-clave="mercado_comentario">Comentario (opcional)</label>';
-            html += '<textarea id="inputResena" data-placeholder="mercado_ejemplo_resena" placeholder="¿Cómo fue tu experiencia?"></textarea>';
-            html += '</div>';
-            html += '<button class="btn-accion btn-primario" onclick="enviarResena()" style="width:100%;">';
-            html += '<span class="simbolo">✦</span> <span data-clave="mercado_enviar_resena">Enviar calificación</span>';
-            html += '</button>';
+        if (calificacionSeleccionada > 0) {
+            var estrellasUI = document.querySelectorAll('#estrellasInput .estrella');
+            estrellasUI.forEach(function (el) {
+                var v = parseInt(el.getAttribute('data-valor'), 10);
+                if (v <= calificacionSeleccionada) el.classList.add('activa');
+            });
         }
 
-        html += '</div>';
+        if (typeof window.aplicarTraducciones === 'function') window.aplicarTraducciones(container);
     }
 
-    html += '<div class="seccion-card">';
-    html += '<div class="acciones">';
-    html += '<a href="/features/mercado/mis-pedidos.html" class="btn-accion btn-secundario">';
-    html += '<span class="simbolo">◇</span> <span data-clave="mercado_mis_pedidos">Mis pedidos</span>';
-    html += '</a>';
-    html += '<a href="/features/mercado/index.html" class="btn-accion btn-primario">';
-    html += '<span class="simbolo">◆</span> <span data-clave="mercado_ir_mercado">Ir al Mercado</span>';
-    html += '</a>';
-    html += '</div>';
-    html += '</div>';
+    function renderTrackingSection() {
+        var rep = repartidorPedido;
+        var nombreRep = rep.nombre || rep.handle || 'Repartidor';
+        var iniciales = obtenerIniciales(nombreRep);
+        var avatarHTML = rep.avatar_url
+            ? '<img src="' + escapeHTML(rep.avatar_url) + '" alt="" onerror="this.style.display=\'none\';this.parentElement.textContent=\'' + iniciales + '\';" />'
+            : iniciales;
+        var telRep = rep.telefono ? String(rep.telefono).replace(/\D/g, '') : '';
+        var tieneTel = telRep.length >= 8;
+        var rating = rep.calificacion ? parseFloat(rep.calificacion) : 0;
+        var vehiculo = rep.vehiculo || 'moto';
+        var iconoVehiculo = vehiculo === 'bicicleta' ? '◇' : (vehiculo === 'auto' ? '●' : '◆');
 
-    container.innerHTML = html;
+        var metaPartes = [];
+        if (rating > 0) metaPartes.push('<span class="rating"><span class="simbolo">★</span> ' + rating.toFixed(1) + '</span>');
+        metaPartes.push('<span class="vehiculo"><span class="simbolo">' + iconoVehiculo + '</span> ' + escapeHTML(vehiculo.charAt(0).toUpperCase() + vehiculo.slice(1)) + '</span>');
 
-    if (calificacionSeleccionada > 0) {
-        var estrellasUI = document.querySelectorAll('#estrellasInput .estrella');
-        estrellasUI.forEach(function (el) {
-            var v = parseInt(el.getAttribute('data-valor'));
-            if (v <= calificacionSeleccionada) el.classList.add('activa');
+        var html = '';
+
+        html += '<div class="tracking-section visible" id="trackingSection">';
+
+        html += '<div class="repartidor-header">' +
+            '<div class="avatar">' + avatarHTML + '</div>' +
+            '<div class="info">' +
+                '<div class="rol"><span class="simbolo">◆</span> Tu repartidor</div>' +
+                '<div class="nombre">' + escapeHTML(nombreRep) + '</div>' +
+                '<div class="meta">' + metaPartes.join(' · ') + '</div>' +
+            '</div>' +
+            '<div class="botones-contacto">' +
+                '<button class="btn-contacto-rep llamar" id="btnLlamar" onclick="llamarRepartidor()" ' + (tieneTel ? '' : 'disabled title="Sin teléfono registrado"') + '>' +
+                    '<span class="simbolo">●</span> Llamar' +
+                '</button>' +
+                '<button class="btn-contacto-rep whatsapp" id="btnWhatsApp" onclick="whatsAppRepartidor()" ' + (tieneTel ? '' : 'disabled title="Sin teléfono registrado"') + '>' +
+                    '<span class="simbolo">◆</span> WhatsApp' +
+                '</button>' +
+            '</div>' +
+        '</div>';
+
+        html += '<div class="mapa-container" id="mapaContainer">' +
+            '<div id="mapaTracking"></div>' +
+            '<div class="mapa-overlay" id="mapaOverlay">' +
+                '<span class="dot-estado"></span>' +
+                '<span id="mapaOverlayText">Conectando...</span>' +
+            '</div>' +
+            '<button class="mapa-btn-centrar" onclick="centrarEnRepartidor()" title="Centrar en el repartidor">✧</button>' +
+        '</div>';
+
+        html += '<div class="tracking-info">' +
+            '<div class="distancia-eta">' +
+                '<div class="info-card-mini cyan">' +
+                    '<div class="lbl-mini"><span class="simbolo">◆</span> Distancia</div>' +
+                    '<div class="val-mini" id="distanciaVal">—</div>' +
+                    '<div class="sub-mini" id="distanciaSub">Calculando...</div>' +
+                '</div>' +
+                '<div class="info-card-mini success">' +
+                    '<div class="lbl-mini"><span class="simbolo">◈</span> Llegada</div>' +
+                    '<div class="val-mini" id="etaVal">—</div>' +
+                    '<div class="sub-mini" id="etaSub">Calculando...</div>' +
+                '</div>' +
+            '</div>' +
+            '<div class="progreso-container">' +
+                '<div class="progreso-bar">' +
+                    '<div class="fill" id="progresoFill" style="width:0%"></div>' +
+                '</div>' +
+                '<div class="progreso-label" id="progresoLabel">Progreso del trayecto</div>' +
+            '</div>' +
+        '</div>';
+
+        html += '</div>';
+
+        return html;
+    }
+
+    function obtenerIniciales(nombre) {
+        if (!nombre) return '◆';
+        var partes = nombre.trim().split(/\s+/);
+        if (partes.length === 1) return partes[0].charAt(0).toUpperCase();
+        return (partes[0].charAt(0) + partes[partes.length - 1].charAt(0)).toUpperCase();
+    }
+
+    function renderTimelineItem(estado, completado, activo, fecha) {
+        var iconos = {
+            'pendiente': '◈',
+            'aceptado': '●',
+            'preparando': '◆',
+            'listo': '✦',
+            'asignado': '◆',
+            'en_camino': '✧',
+            'entregado': '●'
+        };
+        var textos = {
+            'pendiente': 'Pedido recibido',
+            'aceptado': 'Aceptado por el vendedor',
+            'preparando': 'Preparando tu pedido',
+            'listo': 'Listo para enviar',
+            'asignado': 'Repartidor asignado',
+            'en_camino': 'En camino',
+            'entregado': 'Entregado'
+        };
+        var cls = '';
+        if (completado) cls = 'completado';
+        else if (activo) cls = 'activo';
+
+        return '<div class="timeline-item ' + cls + '">' +
+            '<div class="icono">' + (iconos[estado] || '◈') + '</div>' +
+            '<div class="contenido">' +
+                '<div class="titulo-tl"><span class="simbolo">' + (iconos[estado] || '◈') + '</span>' + (textos[estado] || estado) + '</div>' +
+                (fecha ? '<div class="fecha">' + fecha + '</div>' : '') +
+            '</div>' +
+        '</div>';
+    }
+
+    function obtenerFechaEstado(p, estado) {
+        var fechas = {
+            'pendiente': p.created_at,
+            'aceptado': p.aceptado_en,
+            'preparando': null,
+            'listo': p.listo_en,
+            'asignado': p.asignado_en,
+            'en_camino': p.en_camino_en,
+            'entregado': p.entregado_en
+        };
+        var fecha = fechas[estado];
+        return fecha ? formatearFecha(fecha) : '';
+    }
+
+    function inicializarTracking() {
+        if (!repartidorPedido) return;
+        if (!document.getElementById('mapaTracking')) return;
+
+        montarMapa();
+        suscribirRealtime();
+        iniciarPollingUbicacion();
+
+        actualizarUbicacionRepartidor({
+            lat: repartidorPedido.latitud_actual,
+            lng: repartidorPedido.longitud_actual,
+            ts: repartidorPedido.ultima_ubicacion
+        }, false);
+    }
+
+    function montarMapa() {
+        var el = document.getElementById('mapaTracking');
+        if (!el || mapa) return;
+
+        var centroInicial = [19.4326, -99.1332];
+        if (tiendaPedido && tiendaPedido.latitud && tiendaPedido.longitud) {
+            centroInicial = [parseFloat(tiendaPedido.latitud), parseFloat(tiendaPedido.longitud)];
+        } else if (pedidoActual.latitud_entrega && pedidoActual.longitud_entrega) {
+            centroInicial = [parseFloat(pedidoActual.latitud_entrega), parseFloat(pedidoActual.longitud_entrega)];
+        }
+
+        mapa = L.map('mapaTracking', {
+            center: centroInicial,
+            zoom: 13,
+            zoomControl: true,
+            attributionControl: true
         });
-    }
 
-    if (typeof window.aplicarTraducciones === 'function') window.aplicarTraducciones(container);
-}
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+            attribution: '© OpenStreetMap · © CARTO',
+            subdomains: 'abcd',
+            maxZoom: 19
+        }).addTo(mapa);
 
-function renderTrackingSection() {
-    var rep = repartidorPedido;
-    var nombreRep = rep.nombre || rep.handle || 'Repartidor';
-    var iniciales = obtenerIniciales(nombreRep);
-    var avatarHTML = rep.avatar_url
-        ? '<img src="' + escapeHTML(rep.avatar_url) + '" alt="" onerror="this.style.display=\'none\';this.parentElement.textContent=\'' + iniciales + '\';" />'
-        : iniciales;
-    var telRep = rep.telefono ? String(rep.telefono).replace(/\D/g, '') : '';
-    var tieneTel = telRep.length >= 8;
-    var rating = rep.calificacion ? parseFloat(rep.calificacion) : 0;
-    var vehiculo = rep.vehiculo || 'moto';
-    var iconoVehiculo = vehiculo === 'bicicleta' ? '◇' : (vehiculo === 'auto' ? '●' : '◆');
+        var iconoTienda = L.divIcon({
+            className: 'custom-marker',
+            html: '<div style="background:linear-gradient(135deg,#D4AF37,#b8923a); width:36px; height:36px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:18px; border:3px solid #fff; box-shadow:0 4px 12px rgba(212,175,55,0.5); color:#05080f; font-family:Orbitron,monospace; font-weight:900;">◈</div>',
+            iconSize: [36, 36],
+            iconAnchor: [18, 18]
+        });
 
-    var metaPartes = [];
-    if (rating > 0) metaPartes.push('<span class="rating"><span class="simbolo">★</span> ' + rating.toFixed(1) + '</span>');
-    metaPartes.push('<span class="vehiculo"><span class="simbolo">' + iconoVehiculo + '</span> ' + escapeHTML(vehiculo.charAt(0).toUpperCase() + vehiculo.slice(1)) + '</span>');
+        var iconoCliente = L.divIcon({
+            className: 'custom-marker',
+            html: '<div style="background:linear-gradient(135deg,#a855f7,#7c3aed); width:36px; height:36px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:18px; border:3px solid #fff; box-shadow:0 4px 12px rgba(168,85,247,0.5); color:#fff; font-family:Orbitron,monospace; font-weight:900;">●</div>',
+            iconSize: [36, 36],
+            iconAnchor: [18, 18]
+        });
 
-    var html = '';
-
-    html += '<div class="tracking-section visible" id="trackingSection">';
-
-    html += '<div class="repartidor-header">' +
-        '<div class="avatar">' + avatarHTML + '</div>' +
-        '<div class="info">' +
-            '<div class="rol"><span class="simbolo">◆</span> Tu repartidor</div>' +
-            '<div class="nombre">' + escapeHTML(nombreRep) + '</div>' +
-            '<div class="meta">' + metaPartes.join(' · ') + '</div>' +
-        '</div>' +
-        '<div class="botones-contacto">' +
-            '<button class="btn-contacto-rep llamar" id="btnLlamar" onclick="llamarRepartidor()" ' + (tieneTel ? '' : 'disabled title="Sin teléfono registrado"') + '>' +
-                '<span class="simbolo">●</span> Llamar' +
-            '</button>' +
-            '<button class="btn-contacto-rep whatsapp" id="btnWhatsApp" onclick="whatsAppRepartidor()" ' + (tieneTel ? '' : 'disabled title="Sin teléfono registrado"') + '>' +
-                '<span class="simbolo">◆</span> WhatsApp' +
-            '</button>' +
-        '</div>' +
-    '</div>';
-
-    html += '<div class="mapa-container" id="mapaContainer">' +
-        '<div id="mapaTracking"></div>' +
-        '<div class="mapa-overlay" id="mapaOverlay">' +
-            '<span class="dot-estado"></span>' +
-            '<span id="mapaOverlayText">Conectando...</span>' +
-        '</div>' +
-        '<button class="mapa-btn-centrar" onclick="centrarEnRepartidor()" title="Centrar en el repartidor">✧</button>' +
-    '</div>';
-
-    html += '<div class="tracking-info">' +
-        '<div class="distancia-eta">' +
-            '<div class="info-card-mini cyan">' +
-                '<div class="lbl-mini"><span class="simbolo">◆</span> Distancia</div>' +
-                '<div class="val-mini" id="distanciaVal">—</div>' +
-                '<div class="sub-mini" id="distanciaSub">Calculando...</div>' +
-            '</div>' +
-            '<div class="info-card-mini success">' +
-                '<div class="lbl-mini"><span class="simbolo">◈</span> Llegada</div>' +
-                '<div class="val-mini" id="etaVal">—</div>' +
-                '<div class="sub-mini" id="etaSub">Calculando...</div>' +
-            '</div>' +
-        '</div>' +
-        '<div class="progreso-container">' +
-            '<div class="progreso-bar">' +
-                '<div class="fill" id="progresoFill" style="width:0%"></div>' +
-            '</div>' +
-            '<div class="progreso-label" id="progresoLabel">Progreso del trayecto</div>' +
-        '</div>' +
-    '</div>';
-
-    html += '</div>';
-
-    return html;
-}
-
-function obtenerIniciales(nombre) {
-    if (!nombre) return '◆';
-    var partes = nombre.trim().split(/\s+/);
-    if (partes.length === 1) return partes[0].charAt(0).toUpperCase();
-    return (partes[0].charAt(0) + partes[partes.length - 1].charAt(0)).toUpperCase();
-}
-
-function renderTimelineItem(estado, completado, activo, fecha) {
-    var iconos = {
-        'pendiente': '◈',
-        'aceptado': '●',
-        'preparando': '◆',
-        'listo': '✦',
-        'asignado': '◆',
-        'en_camino': '✧',
-        'entregado': '●'
-    };
-    var textos = {
-        'pendiente': 'Pedido recibido',
-        'aceptado': 'Aceptado por el vendedor',
-        'preparando': 'Preparando tu pedido',
-        'listo': 'Listo para enviar',
-        'asignado': 'Repartidor asignado',
-        'en_camino': 'En camino',
-        'entregado': 'Entregado'
-    };
-    var cls = '';
-    if (completado) cls = 'completado';
-    else if (activo) cls = 'activo';
-
-    return '<div class="timeline-item ' + cls + '">' +
-        '<div class="icono">' + (iconos[estado] || '◈') + '</div>' +
-        '<div class="contenido">' +
-            '<div class="titulo-tl"><span class="simbolo">' + (iconos[estado] || '◈') + '</span>' + (textos[estado] || estado) + '</div>' +
-            (fecha ? '<div class="fecha">' + fecha + '</div>' : '') +
-        '</div>' +
-    '</div>';
-}
-
-function obtenerFechaEstado(p, estado) {
-    var mapa = {
-        'pendiente': p.created_at,
-        'aceptado': p.aceptado_en,
-        'preparando': null,
-        'listo': p.listo_en,
-        'asignado': p.asignado_en,
-        'en_camino': p.en_camino_en,
-        'entregado': p.entregado_en
-    };
-    var fecha = mapa[estado];
-    return fecha ? formatearFecha(fecha) : '';
-}
-
-function inicializarTracking() {
-    if (!repartidorPedido) return;
-    if (!document.getElementById('mapaTracking')) return;
-
-    montarMapa();
-    suscribirRealtime();
-    iniciarPollingUbicacion();
-
-    actualizarUbicacionRepartidor({
-        lat: repartidorPedido.latitud_actual,
-        lng: repartidorPedido.longitud_actual,
-        ts: repartidorPedido.ultima_ubicacion
-    }, false);
-}
-
-function montarMapa() {
-    var el = document.getElementById('mapaTracking');
-    if (!el || mapa) return;
-
-    var centroInicial = [19.4326, -99.1332];
-    if (tiendaPedido && tiendaPedido.latitud && tiendaPedido.longitud) {
-        centroInicial = [parseFloat(tiendaPedido.latitud), parseFloat(tiendaPedido.longitud)];
-    } else if (pedidoActual.latitud_entrega && pedidoActual.longitud_entrega) {
-        centroInicial = [parseFloat(pedidoActual.latitud_entrega), parseFloat(pedidoActual.longitud_entrega)];
-    }
-
-    mapa = L.map('mapaTracking', {
-        center: centroInicial,
-        zoom: 13,
-        zoomControl: true,
-        attributionControl: true
-    });
-
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-        attribution: '© OpenStreetMap · © CARTO',
-        subdomains: 'abcd',
-        maxZoom: 19
-    }).addTo(mapa);
-
-    var iconoTienda = L.divIcon({
-        className: 'custom-marker',
-        html: '<div style="background:linear-gradient(135deg,#D4AF37,#b8923a); width:36px; height:36px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:18px; border:3px solid #fff; box-shadow:0 4px 12px rgba(212,175,55,0.5); color:#05080f; font-family:Orbitron,monospace; font-weight:900;">◈</div>',
-        iconSize: [36, 36],
-        iconAnchor: [18, 18]
-    });
-
-    var iconoCliente = L.divIcon({
-        className: 'custom-marker',
-        html: '<div style="background:linear-gradient(135deg,#a855f7,#7c3aed); width:36px; height:36px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:18px; border:3px solid #fff; box-shadow:0 4px 12px rgba(168,85,247,0.5); color:#fff; font-family:Orbitron,monospace; font-weight:900;">●</div>',
-        iconSize: [36, 36],
-        iconAnchor: [18, 18]
-    });
-
-    var iconoRepartidor = L.divIcon({
-        className: 'custom-marker',
-        html: '<div style="position:relative;"><div style="position:absolute; inset:-6px; border-radius:50%; background:rgba(0,229,255,0.3); animation:pulseMarker 2s ease-in-out infinite;"></div><div style="position:relative; background:linear-gradient(135deg,#00e5ff,#00b3cc); width:40px; height:40px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:18px; border:3px solid #fff; box-shadow:0 4px 16px rgba(0,229,255,0.6); color:#05080f; font-family:Orbitron,monospace; font-weight:900;">◆</div></div>',
-        iconSize: [40, 40],
-        iconAnchor: [20, 20]
-    });
-
-    if (tiendaPedido && tiendaPedido.latitud && tiendaPedido.longitud) {
-        marcadorTienda = L.marker(
-            [parseFloat(tiendaPedido.latitud), parseFloat(tiendaPedido.longitud)],
-            { icon: iconoTienda }
-        ).addTo(mapa).bindPopup('<b>' + escapeHTML(tiendaPedido.nombre_negocio) + '</b><br>Tienda (origen)');
-    }
-
-    if (pedidoActual.latitud_entrega && pedidoActual.longitud_entrega) {
-        marcadorCliente = L.marker(
-            [parseFloat(pedidoActual.latitud_entrega), parseFloat(pedidoActual.longitud_entrega)],
-            { icon: iconoCliente }
-        ).addTo(mapa).bindPopup('<b>Tu dirección</b><br>Destino');
-    }
-
-    if (repartidorPedido.latitud_actual && repartidorPedido.longitud_actual) {
-        marcadorRepartidor = L.marker(
-            [parseFloat(repartidorPedido.latitud_actual), parseFloat(repartidorPedido.longitud_actual)],
-            { icon: iconoRepartidor, zIndexOffset: 1000 }
-        ).addTo(mapa).bindPopup('<b>' + escapeHTML(repartidorPedido.nombre || 'Repartidor') + '</b><br>En camino');
-    }
-
-    ajustarZoomInicial();
-
-    mapa.on('dragstart', function () {
-        seguirRepartidor = false;
-    });
-
-    if (!document.getElementById('pulseMarkerStyle')) {
-        var style = document.createElement('style');
-        style.id = 'pulseMarkerStyle';
-        style.textContent = '@keyframes pulseMarker { 0%,100% { transform:scale(1); opacity:0.6; } 50% { transform:scale(1.5); opacity:0.2; } }';
-        document.head.appendChild(style);
-    }
-}
-
-function ajustarZoomInicial() {
-    if (!mapa) return;
-    var puntos = [];
-    if (tiendaPedido && tiendaPedido.latitud && tiendaPedido.longitud) {
-        puntos.push([parseFloat(tiendaPedido.latitud), parseFloat(tiendaPedido.longitud)]);
-    }
-    if (pedidoActual.latitud_entrega && pedidoActual.longitud_entrega) {
-        puntos.push([parseFloat(pedidoActual.latitud_entrega), parseFloat(pedidoActual.longitud_entrega)]);
-    }
-    if (repartidorPedido && repartidorPedido.latitud_actual && repartidorPedido.longitud_actual) {
-        puntos.push([parseFloat(repartidorPedido.latitud_actual), parseFloat(repartidorPedido.longitud_actual)]);
-    }
-
-    if (puntos.length >= 2) {
-        var bounds = L.latLngBounds(puntos);
-        mapa.fitBounds(bounds, { padding: [40, 40], maxZoom: 16 });
-    } else if (puntos.length === 1) {
-        mapa.setView(puntos[0], 15);
-    }
-}
-
-function actualizarUbicacionRepartidor(ubicacion, animar) {
-    if (!mapa) return;
-    if (!ubicacion || !ubicacion.lat || !ubicacion.lng) return;
-
-    var lat = parseFloat(ubicacion.lat);
-    var lng = parseFloat(ubicacion.lng);
-    var nuevaPos = [lat, lng];
-
-    ultimaUbicacionRep = { lat: lat, lng: lng, ts: ubicacion.ts || new Date().toISOString() };
-
-    if (marcadorRepartidor) {
-        if (animar) {
-            animarMarcador(marcadorRepartidor, nuevaPos);
-        } else {
-            marcadorRepartidor.setLatLng(nuevaPos);
+        if (tiendaPedido && tiendaPedido.latitud && tiendaPedido.longitud) {
+            marcadorTienda = L.marker(
+                [parseFloat(tiendaPedido.latitud), parseFloat(tiendaPedido.longitud)],
+                { icon: iconoTienda }
+            ).addTo(mapa).bindPopup('<b>' + escapeHTML(tiendaPedido.nombre_negocio) + '</b><br>Tienda (origen)');
         }
-    } else {
-        var iconoRepartidor = L.divIcon({
+
+        if (pedidoActual.latitud_entrega && pedidoActual.longitud_entrega) {
+            marcadorCliente = L.marker(
+                [parseFloat(pedidoActual.latitud_entrega), parseFloat(pedidoActual.longitud_entrega)],
+                { icon: iconoCliente }
+            ).addTo(mapa).bindPopup('<b>Tu dirección</b><br>Destino');
+        }
+
+        if (repartidorPedido.latitud_actual && repartidorPedido.longitud_actual) {
+            marcadorRepartidor = L.marker(
+                [parseFloat(repartidorPedido.latitud_actual), parseFloat(repartidorPedido.longitud_actual)],
+                { icon: crearIconoRepartidor(), zIndexOffset: 1000 }
+            ).addTo(mapa).bindPopup('<b>' + escapeHTML(repartidorPedido.nombre || 'Repartidor') + '</b><br>En camino');
+        }
+
+        ajustarZoomInicial();
+
+        mapa.on('dragstart', function () {
+            seguirRepartidor = false;
+        });
+
+        if (!document.getElementById('pulseMarkerStyle')) {
+            var style = document.createElement('style');
+            style.id = 'pulseMarkerStyle';
+            style.textContent = '@keyframes pulseMarker { 0%,100% { transform:scale(1); opacity:0.6; } 50% { transform:scale(1.5); opacity:0.2; } }';
+            document.head.appendChild(style);
+        }
+    }
+
+    function crearIconoRepartidor() {
+        return L.divIcon({
             className: 'custom-marker',
             html: '<div style="position:relative;"><div style="position:absolute; inset:-6px; border-radius:50%; background:rgba(0,229,255,0.3); animation:pulseMarker 2s ease-in-out infinite;"></div><div style="position:relative; background:linear-gradient(135deg,#00e5ff,#00b3cc); width:40px; height:40px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:18px; border:3px solid #fff; box-shadow:0 4px 16px rgba(0,229,255,0.6); color:#05080f; font-family:Orbitron,monospace; font-weight:900;">◆</div></div>',
             iconSize: [40, 40],
             iconAnchor: [20, 20]
         });
-        marcadorRepartidor = L.marker(nuevaPos, { icon: iconoRepartidor, zIndexOffset: 1000 })
-            .addTo(mapa)
-            .bindPopup('<b>' + escapeHTML(repartidorPedido.nombre || 'Repartidor') + '</b><br>En camino');
     }
 
-    if (seguirRepartidor) {
-        mapa.panTo(nuevaPos, { animate: true, duration: 0.5 });
-    }
-
-    actualizarOverlayTiempo(ultimaUbicacionRep.ts);
-    actualizarInfoDistancia();
-
-    var ahora = Date.now();
-    if (ahora - ultimaRutaCalculada > RUTA_MIN_INTERVALO_MS) {
-        ultimaRutaCalculada = ahora;
-        calcularRutaOSRM(nuevaPos);
-    }
-}
-
-function animarMarcador(marcador, destino) {
-    var actual = marcador.getLatLng();
-    var inicio = { lat: actual.lat, lng: actual.lng };
-    var pasos = 20;
-    var duracion = 800;
-    var intervalo = duracion / pasos;
-    var i = 0;
-
-    var timer = setInterval(function () {
-        i++;
-        var t = i / pasos;
-        var lat = inicio.lat + (destino[0] - inicio.lat) * t;
-        var lng = inicio.lng + (destino[1] - inicio.lng) * t;
-        marcador.setLatLng([lat, lng]);
-        if (i >= pasos) clearInterval(timer);
-    }, intervalo);
-}
-
-function actualizarOverlayTiempo(ts) {
-    var overlay = document.getElementById('mapaOverlay');
-    var texto = document.getElementById('mapaOverlayText');
-    if (!overlay || !texto) return;
-
-    if (!ts) {
-        overlay.className = 'mapa-overlay offline';
-        texto.textContent = 'Sin señal';
-        return;
-    }
-
-    var seg = Math.floor((Date.now() - new Date(ts).getTime()) / 1000);
-    var texto2;
-    if (seg < 10) texto2 = 'Hace instantes';
-    else if (seg < 60) texto2 = 'Hace ' + seg + ' seg';
-    else if (seg < 3600) texto2 = 'Hace ' + Math.floor(seg / 60) + ' min';
-    else texto2 = 'Desactualizado';
-
-    texto.textContent = texto2;
-    if (seg < 30) overlay.className = 'mapa-overlay';
-    else if (seg < 120) overlay.className = 'mapa-overlay stale';
-    else overlay.className = 'mapa-overlay offline';
-}
-
-function actualizarInfoDistancia() {
-    var elDist = document.getElementById('distanciaVal');
-    var elDistSub = document.getElementById('distanciaSub');
-    var elEta = document.getElementById('etaVal');
-    var elEtaSub = document.getElementById('etaSub');
-    var elProg = document.getElementById('progresoFill');
-    var elProgLbl = document.getElementById('progresoLabel');
-
-    if (!elDist || !elEta) return;
-
-    if (!ultimaUbicacionRep || !ultimaUbicacionRep.lat) {
-        if (elDist) elDist.textContent = '—';
-        if (elDistSub) elDistSub.textContent = 'Esperando GPS...';
-        if (elEta) elEta.textContent = '—';
-        if (elEtaSub) elEtaSub.textContent = 'Esperando GPS...';
-        return;
-    }
-
-    if (!pedidoActual.latitud_entrega || !pedidoActual.longitud_entrega) {
-        if (elDist) elDist.textContent = '—';
-        if (elDistSub) elDistSub.textContent = 'Sin destino GPS';
-        if (elEta) elEta.textContent = '—';
-        if (elEtaSub) elEtaSub.textContent = 'Sin destino GPS';
-        return;
-    }
-
-    var latDest = parseFloat(pedidoActual.latitud_entrega);
-    var lngDest = parseFloat(pedidoActual.longitud_entrega);
-
-    var distActual = distanciaMetros(
-        ultimaUbicacionRep.lat, ultimaUbicacionRep.lng,
-        latDest, lngDest
-    );
-
-    var distInicial = distActual;
-    if (tiendaPedido && tiendaPedido.latitud && tiendaPedido.longitud) {
-        distInicial = distanciaMetros(
-            parseFloat(tiendaPedido.latitud), parseFloat(tiendaPedido.longitud),
-            latDest, lngDest
-        );
-    }
-
-    var progreso = 0;
-    if (distInicial > 0) {
-        progreso = Math.max(0, Math.min(100, Math.round((1 - distActual / distInicial) * 100)));
-    }
-
-    var eta = calcularETA(distActual);
-
-    elDist.textContent = formatearDistancia(distActual);
-    if (elDistSub) {
-        if (distActual < 100) elDistSub.textContent = '¡Muy cerca!';
-        else if (distActual < 500) elDistSub.textContent = 'A pocas cuadras';
-        else if (distActual < 2000) elDistSub.textContent = 'En la misma zona';
-        else elDistSub.textContent = 'Restantes';
-    }
-
-    elEta.textContent = eta ? formatearETA(eta) : '—';
-    if (elEtaSub) {
-        if (eta) elEtaSub.textContent = 'Llega ' + horaEstimadaLlegada(eta);
-        else elEtaSub.textContent = '—';
-    }
-
-    if (elProg) elProg.style.width = progreso + '%';
-    if (elProgLbl) elProgLbl.textContent = progreso + '% del trayecto';
-}
-
-function llamarRepartidor() {
-    if (!repartidorPedido || !repartidorPedido.telefono) {
-        showToast('✶ El repartidor no tiene teléfono registrado', 'warning');
-        return;
-    }
-    var tel = String(repartidorPedido.telefono).replace(/\D/g, '');
-    window.location.href = 'tel:+' + tel;
-}
-
-function whatsAppRepartidor() {
-    if (!repartidorPedido || !repartidorPedido.telefono) {
-        showToast('✶ El repartidor no tiene teléfono registrado', 'warning');
-        return;
-    }
-    var tel = String(repartidorPedido.telefono).replace(/\D/g, '');
-    var mensaje = 'Hola, soy el comprador del pedido ' + (pedidoActual.codigo || '') + '. ¿Cómo va todo?';
-    window.open('https://wa.me/' + tel + '?text=' + encodeURIComponent(mensaje), '_blank');
-}
-
-function centrarEnRepartidor() {
-    if (!mapa || !ultimaUbicacionRep) {
-        showToast('✶ Sin ubicación del repartidor', 'warning');
-        return;
-    }
-    mapa.setView([ultimaUbicacionRep.lat, ultimaUbicacionRep.lng], 16, { animate: true });
-    seguirRepartidor = true;
-    showToast('✧ Siguiendo al repartidor', 'success');
-}
-
-async function calcularRutaOSRM(posRepartidor) {
-    if (!mapa) return;
-    if (!posRepartidor || !posRepartidor[0]) return;
-    if (!pedidoActual.latitud_entrega || !pedidoActual.longitud_entrega) return;
-
-    var latO = posRepartidor[0];
-    var lngO = posRepartidor[1];
-    var latD = parseFloat(pedidoActual.latitud_entrega);
-    var lngD = parseFloat(pedidoActual.longitud_entrega);
-
-    try {
-        var url = 'https://router.project-osrm.org/route/v1/driving/' +
-            lngO + ',' + latO + ';' + lngD + ',' + latD +
-            '?overview=full&geometries=geojson';
-
-        var resp = await fetch(url);
-        if (!resp.ok) throw new Error('OSRM error');
-        var data = await resp.json();
-
-        if (!data.routes || !data.routes[0]) throw new Error('Sin ruta');
-
-        var coordenadas = data.routes[0].geometry.coordinates.map(function (c) {
-            return [c[1], c[0]];
-        });
-
-        if (capaRuta) {
-            mapa.removeLayer(capaRuta);
+    function ajustarZoomInicial() {
+        if (!mapa) return;
+        var puntos = [];
+        if (tiendaPedido && tiendaPedido.latitud && tiendaPedido.longitud) {
+            puntos.push([parseFloat(tiendaPedido.latitud), parseFloat(tiendaPedido.longitud)]);
+        }
+        if (pedidoActual.latitud_entrega && pedidoActual.longitud_entrega) {
+            puntos.push([parseFloat(pedidoActual.latitud_entrega), parseFloat(pedidoActual.longitud_entrega)]);
+        }
+        if (repartidorPedido && repartidorPedido.latitud_actual && repartidorPedido.longitud_actual) {
+            puntos.push([parseFloat(repartidorPedido.latitud_actual), parseFloat(repartidorPedido.longitud_actual)]);
         }
 
-        capaRuta = L.polyline(coordenadas, {
-            color: '#00e5ff',
-            weight: 4,
-            opacity: 0.85,
-            lineCap: 'round',
-            lineJoin: 'round'
-        }).addTo(mapa);
-
-    } catch (e) {
-        console.warn('No se pudo calcular ruta OSRM:', e);
-        if (capaRuta) mapa.removeLayer(capaRuta);
-        capaRuta = L.polyline([
-            [latO, lngO],
-            [latD, lngD]
-        ], {
-            color: '#00e5ff',
-            weight: 3,
-            opacity: 0.6,
-            dashArray: '8, 8'
-        }).addTo(mapa);
-    }
-}
-
-function suscribirRealtime() {
-    if (realtimeChannel) return;
-    if (!repartidorPedido || !repartidorPedido.id) return;
-
-    try {
-        realtimeChannel = supabase
-            .channel('tracking-pedido-' + pedidoId)
-            .on('postgres_changes', {
-                event: 'UPDATE',
-                schema: 'public',
-                table: 'mercado_repartidores',
-                filter: 'usuario_id=eq.' + repartidorPedido.id
-            }, function (payload) {
-                if (payload.new) {
-                    actualizarUbicacionRepartidor({
-                        lat: payload.new.latitud_actual,
-                        lng: payload.new.longitud_actual,
-                        ts: payload.new.ultima_ubicacion
-                    }, true);
-                }
-            })
-            .subscribe(function (status) {
-                if (status === 'SUBSCRIBED') {
-                    console.log('● Realtime conectado');
-                }
-            });
-    } catch (e) {
-        console.warn('Error suscribiendo Realtime:', e);
-    }
-}
-
-function desuscribirRealtime() {
-    if (realtimeChannel) {
-        try {
-            supabase.removeChannel(realtimeChannel);
-        } catch (e) { /* silencioso */ }
-        realtimeChannel = null;
-    }
-}
-
-function iniciarPollingUbicacion() {
-    detenerPollingUbicacion();
-    pollingUbicacionTimer = setInterval(function () {
-        if (document.hidden) return;
-        if (!repartidorPedido || !repartidorPedido.id) return;
-        consultarUbicacionRepartidor();
-    }, POLLING_UBICACION_MS);
-}
-
-function detenerPollingUbicacion() {
-    if (pollingUbicacionTimer) {
-        clearInterval(pollingUbicacionTimer);
-        pollingUbicacionTimer = null;
-    }
-}
-
-async function consultarUbicacionRepartidor() {
-    if (!repartidorPedido || !repartidorPedido.id) return;
-    try {
-        var result = await supabase
-            .from('mercado_repartidores')
-            .select('latitud_actual, longitud_actual, ultima_ubicacion')
-            .eq('usuario_id', repartidorPedido.id)
-            .maybeSingle();
-
-        if (!result.error && result.data) {
-            actualizarUbicacionRepartidor({
-                lat: result.data.latitud_actual,
-                lng: result.data.longitud_actual,
-                ts: result.data.ultima_ubicacion
-            }, true);
+        if (puntos.length >= 2) {
+            mapa.fitBounds(L.latLngBounds(puntos), { padding: [40, 40], maxZoom: 16 });
+        } else if (puntos.length === 1) {
+            mapa.setView(puntos[0], 15);
         }
-    } catch (e) { /* silencioso */ }
-}
-
-function desmontarTracking() {
-    desuscribirRealtime();
-    detenerPollingUbicacion();
-    if (capaRuta && mapa) {
-        try { mapa.removeLayer(capaRuta); } catch (e) {}
-        capaRuta = null;
-    }
-    if (mapa) {
-        try { mapa.remove(); } catch (e) {}
-        mapa = null;
-    }
-    marcadorTienda = null;
-    marcadorCliente = null;
-    marcadorRepartidor = null;
-}
-
-function abrirModalCancelar() {
-    if (!pedidoActual || pedidoActual.estado !== 'pendiente') {
-        showToast('✶ Ya no se puede cancelar', 'warning');
-        return;
-    }
-    var modal = document.getElementById('modalCancelar');
-    if (modal) modal.classList.add('show');
-}
-
-function cerrarModalCancelar() {
-    var modal = document.getElementById('modalCancelar');
-    if (modal) modal.classList.remove('show');
-}
-
-async function confirmarCancelarPedido() {
-    if (!pedidoActual) return;
-    if (pedidoActual.estado !== 'pendiente') {
-        showToast('✶ Ya no se puede cancelar', 'warning');
-        cerrarModalCancelar();
-        return;
     }
 
-    var btn = document.getElementById('btnConfirmarCancelar');
-    if (btn) { btn.disabled = true; btn.textContent = 'Cancelando...'; }
+    function actualizarUbicacionRepartidor(ubicacion, animar) {
+        if (!mapa) return;
+        if (!ubicacion || !ubicacion.lat || !ubicacion.lng) return;
 
-    try {
-        var updateResult = await supabase
-            .from('mercado_pedidos')
-            .update({
-                estado: 'cancelado',
-                cancelado_en: new Date().toISOString(),
-                cancelado_motivo: 'Cancelado por el comprador',
-                cancelado_por: 'comprador'
-            })
-            .eq('id', pedidoActual.id)
-            .eq('comprador_id', sessionUser.id)
-            .eq('estado', 'pendiente')
-            .select()
-            .single();
+        var lat = parseFloat(ubicacion.lat);
+        var lng = parseFloat(ubicacion.lng);
+        var nuevaPos = [lat, lng];
 
-        if (updateResult.error) throw updateResult.error;
+        ultimaUbicacionRep = { lat: lat, lng: lng, ts: ubicacion.ts || new Date().toISOString() };
 
-        cerrarModalCancelar();
-        showToast('● Pedido cancelado', 'success');
-        pedidoActual = updateResult.data;
-        detenerAutoRefresh();
-        renderizarPedido();
-
-    } catch (e) {
-        console.error('Error cancelando:', e);
-        showToast('✶ ' + e.message, 'error');
-        if (btn) { btn.disabled = false; btn.textContent = 'Sí, cancelar'; }
-    }
-}
-
-function seleccionarEstrella(valor) {
-    calificacionSeleccionada = valor;
-    var estrellas = document.querySelectorAll('#estrellasInput .estrella');
-    estrellas.forEach(function (el) {
-        var v = parseInt(el.getAttribute('data-valor'));
-        if (v <= valor) el.classList.add('activa');
-        else el.classList.remove('activa');
-    });
-}
-
-async function enviarResena() {
-    if (calificacionSeleccionada < 1) {
-        showToast('✶ Selecciona al menos 1 estrella', 'warning');
-        return;
-    }
-    if (!pedidoActual || pedidoActual.estado !== 'entregado') {
-        showToast('✶ Solo puedes calificar pedidos entregados', 'warning');
-        return;
-    }
-
-    var inputResena = document.getElementById('inputResena');
-    var comentario = inputResena ? inputResena.value.trim() : '';
-
-    try {
-        var insertResult = await supabase
-            .from('mercado_resenas')
-            .insert({
-                pedido_id: pedidoActual.id,
-                tienda_id: pedidoActual.tienda_id,
-                comprador_id: sessionUser.id,
-                calificacion: calificacionSeleccionada,
-                comentario: comentario || null
-            })
-            .select()
-            .single();
-
-        if (insertResult.error) {
-            if (insertResult.error.code === '23505') {
-                showToast('✶ Ya calificaste este pedido', 'warning');
-                return;
+        if (marcadorRepartidor) {
+            if (animar) {
+                animarMarcador(marcadorRepartidor, nuevaPos);
+            } else {
+                marcadorRepartidor.setLatLng(nuevaPos);
             }
-            throw insertResult.error;
+        } else {
+            marcadorRepartidor = L.marker(nuevaPos, { icon: crearIconoRepartidor(), zIndexOffset: 1000 })
+                .addTo(mapa)
+                .bindPopup('<b>' + escapeHTML(repartidorPedido.nombre || 'Repartidor') + '</b><br>En camino');
         }
 
+        if (seguirRepartidor) {
+            mapa.panTo(nuevaPos, { animate: true, duration: 0.5 });
+        }
+
+        actualizarOverlayTiempo(ultimaUbicacionRep.ts);
+        actualizarInfoDistancia();
+
+        var ahora = Date.now();
+        if (ahora - ultimaRutaCalculada > RUTA_MIN_INTERVALO_MS) {
+            ultimaRutaCalculada = ahora;
+            calcularRutaOSRM(nuevaPos);
+        }
+    }
+
+    function animarMarcador(marcador, destino) {
+        var actual = marcador.getLatLng();
+        var inicio = { lat: actual.lat, lng: actual.lng };
+        var pasos = 20;
+        var duracion = 800;
+        var intervalo = duracion / pasos;
+        var i = 0;
+
+        var timer = setInterval(function () {
+            i++;
+            var t = i / pasos;
+            var lat = inicio.lat + (destino[0] - inicio.lat) * t;
+            var lng = inicio.lng + (destino[1] - inicio.lng) * t;
+            marcador.setLatLng([lat, lng]);
+            if (i >= pasos) clearInterval(timer);
+        }, intervalo);
+    }
+
+    function actualizarOverlayTiempo(ts) {
+        var overlay = document.getElementById('mapaOverlay');
+        var texto = document.getElementById('mapaOverlayText');
+        if (!overlay || !texto) return;
+
+        if (!ts) {
+            overlay.className = 'mapa-overlay offline';
+            texto.textContent = 'Sin señal';
+            return;
+        }
+
+        var seg = Math.floor((Date.now() - new Date(ts).getTime()) / 1000);
+        var etiqueta;
+        if (seg < 10) etiqueta = 'Hace instantes';
+        else if (seg < 60) etiqueta = 'Hace ' + seg + ' seg';
+        else if (seg < 3600) etiqueta = 'Hace ' + Math.floor(seg / 60) + ' min';
+        else etiqueta = 'Desactualizado';
+
+        texto.textContent = etiqueta;
+        if (seg < 30) overlay.className = 'mapa-overlay';
+        else if (seg < 120) overlay.className = 'mapa-overlay stale';
+        else overlay.className = 'mapa-overlay offline';
+    }
+
+    function actualizarInfoDistancia() {
+        var elDist = document.getElementById('distanciaVal');
+        var elDistSub = document.getElementById('distanciaSub');
+        var elEta = document.getElementById('etaVal');
+        var elEtaSub = document.getElementById('etaSub');
+        var elProg = document.getElementById('progresoFill');
+        var elProgLbl = document.getElementById('progresoLabel');
+
+        if (!elDist || !elEta) return;
+
+        if (!ultimaUbicacionRep || !ultimaUbicacionRep.lat) {
+            elDist.textContent = '—';
+            if (elDistSub) elDistSub.textContent = 'Esperando GPS...';
+            elEta.textContent = '—';
+            if (elEtaSub) elEtaSub.textContent = 'Esperando GPS...';
+            return;
+        }
+
+        if (!pedidoActual.latitud_entrega || !pedidoActual.longitud_entrega) {
+            elDist.textContent = '—';
+            if (elDistSub) elDistSub.textContent = 'Sin destino GPS';
+            elEta.textContent = '—';
+            if (elEtaSub) elEtaSub.textContent = 'Sin destino GPS';
+            return;
+        }
+
+        var latDest = parseFloat(pedidoActual.latitud_entrega);
+        var lngDest = parseFloat(pedidoActual.longitud_entrega);
+
+        var distActual = distanciaMetros(ultimaUbicacionRep.lat, ultimaUbicacionRep.lng, latDest, lngDest);
+
+        var distInicial = distActual;
+        if (tiendaPedido && tiendaPedido.latitud && tiendaPedido.longitud) {
+            distInicial = distanciaMetros(
+                parseFloat(tiendaPedido.latitud), parseFloat(tiendaPedido.longitud),
+                latDest, lngDest
+            );
+        }
+
+        var progreso = 0;
+        if (distInicial > 0) {
+            progreso = Math.max(0, Math.min(100, Math.round((1 - distActual / distInicial) * 100)));
+        }
+
+        var eta = calcularETA(distActual);
+
+        elDist.textContent = formatearDistancia(distActual);
+        if (elDistSub) {
+            if (distActual < 100) elDistSub.textContent = '¡Muy cerca!';
+            else if (distActual < 500) elDistSub.textContent = 'A pocas cuadras';
+            else if (distActual < 2000) elDistSub.textContent = 'En la misma zona';
+            else elDistSub.textContent = 'Restantes';
+        }
+
+        elEta.textContent = eta ? formatearETA(eta) : '—';
+        if (elEtaSub) elEtaSub.textContent = eta ? 'Llega ' + horaEstimadaLlegada(eta) : '—';
+
+        if (elProg) elProg.style.width = progreso + '%';
+        if (elProgLbl) elProgLbl.textContent = progreso + '% del trayecto';
+    }
+
+    function llamarRepartidor() {
+        if (!repartidorPedido || !repartidorPedido.telefono) {
+            showToast('✶ El repartidor no tiene teléfono registrado', 'warning');
+            return;
+        }
+        var tel = String(repartidorPedido.telefono).replace(/\D/g, '');
+        window.location.href = 'tel:+' + tel;
+    }
+
+    function whatsAppRepartidor() {
+        if (!repartidorPedido || !repartidorPedido.telefono) {
+            showToast('✶ El repartidor no tiene teléfono registrado', 'warning');
+            return;
+        }
+        var tel = String(repartidorPedido.telefono).replace(/\D/g, '');
+        var mensaje = 'Hola, soy el comprador del pedido ' + (pedidoActual.codigo || '') + '. ¿Cómo va todo?';
+        window.open('https://wa.me/' + tel + '?text=' + encodeURIComponent(mensaje), '_blank');
+    }
+
+    function centrarEnRepartidor() {
+        if (!mapa || !ultimaUbicacionRep) {
+            showToast('✶ Sin ubicación del repartidor', 'warning');
+            return;
+        }
+        mapa.setView([ultimaUbicacionRep.lat, ultimaUbicacionRep.lng], 16, { animate: true });
+        seguirRepartidor = true;
+        showToast('✧ Siguiendo al repartidor', 'success');
+    }
+
+    async function calcularRutaOSRM(posRepartidor) {
+        if (!mapa) return;
+        if (!posRepartidor || !posRepartidor[0]) return;
+        if (!pedidoActual.latitud_entrega || !pedidoActual.longitud_entrega) return;
+
+        var latO = posRepartidor[0];
+        var lngO = posRepartidor[1];
+        var latD = parseFloat(pedidoActual.latitud_entrega);
+        var lngD = parseFloat(pedidoActual.longitud_entrega);
+
         try {
-            var tiendaUpdate = await supabase
-                .from('mercado_tiendas')
-                .select('calificacion_promedio, total_resenas')
-                .eq('id', pedidoActual.tienda_id)
+            var url = 'https://router.project-osrm.org/route/v1/driving/' +
+                lngO + ',' + latO + ';' + lngD + ',' + latD +
+                '?overview=full&geometries=geojson';
+
+            var resp = await fetch(url);
+            if (!resp.ok) throw new Error('OSRM error');
+            var data = await resp.json();
+
+            if (!data.routes || !data.routes[0]) throw new Error('Sin ruta');
+
+            var puntos = data.routes[0].geometry.coordinates.map(function (c) {
+                return [c[1], c[0]];
+            });
+
+            if (capaRuta) mapa.removeLayer(capaRuta);
+
+            capaRuta = L.polyline(puntos, {
+                color: '#00e5ff',
+                weight: 4,
+                opacity: 0.85,
+                lineCap: 'round',
+                lineJoin: 'round'
+            }).addTo(mapa);
+
+        } catch (e) {
+            console.warn('No se pudo calcular ruta OSRM:', e);
+            if (capaRuta) mapa.removeLayer(capaRuta);
+            capaRuta = L.polyline([
+                [latO, lngO],
+                [latD, lngD]
+            ], {
+                color: '#00e5ff',
+                weight: 3,
+                opacity: 0.6,
+                dashArray: '8, 8'
+            }).addTo(mapa);
+        }
+    }
+
+    function suscribirRealtime() {
+        if (realtimeChannel) return;
+        if (!repartidorPedido || !repartidorPedido.id) return;
+
+        try {
+            realtimeChannel = sb
+                .channel('tracking-pedido-' + pedidoId)
+                .on('postgres_changes', {
+                    event: 'UPDATE',
+                    schema: 'public',
+                    table: 'mercado_repartidores',
+                    filter: 'usuario_id=eq.' + repartidorPedido.id
+                }, function (payload) {
+                    if (payload.new) {
+                        actualizarUbicacionRepartidor({
+                            lat: payload.new.latitud_actual,
+                            lng: payload.new.longitud_actual,
+                            ts: payload.new.ultima_ubicacion
+                        }, true);
+                    }
+                })
+                .subscribe(function (status) {
+                    if (status === 'SUBSCRIBED') console.log('● Realtime conectado');
+                });
+        } catch (e) {
+            console.warn('Error suscribiendo Realtime:', e);
+        }
+    }
+
+    function desuscribirRealtime() {
+        if (realtimeChannel) {
+            try { sb.removeChannel(realtimeChannel); } catch (e) { /* silencioso */ }
+            realtimeChannel = null;
+        }
+    }
+
+    function iniciarPollingUbicacion() {
+        detenerPollingUbicacion();
+        pollingUbicacionTimer = setInterval(function () {
+            if (document.hidden) return;
+            if (!repartidorPedido || !repartidorPedido.id) return;
+            consultarUbicacionRepartidor();
+        }, POLLING_UBICACION_MS);
+    }
+
+    function detenerPollingUbicacion() {
+        if (pollingUbicacionTimer) {
+            clearInterval(pollingUbicacionTimer);
+            pollingUbicacionTimer = null;
+        }
+    }
+
+    async function consultarUbicacionRepartidor() {
+        if (!repartidorPedido || !repartidorPedido.id) return;
+        try {
+            var result = await sb
+                .from('mercado_repartidores')
+                .select('latitud_actual, longitud_actual, ultima_ubicacion')
+                .eq('usuario_id', repartidorPedido.id)
                 .maybeSingle();
 
-            if (tiendaUpdate.data) {
-                var totalActual = tiendaUpdate.data.total_resenas || 0;
-                var promActual = parseFloat(tiendaUpdate.data.calificacion_promedio || 0);
-                var nuevoTotal = totalActual + 1;
-                var nuevoProm = ((promActual * totalActual) + calificacionSeleccionada) / nuevoTotal;
-
-                await supabase
-                    .from('mercado_tiendas')
-                    .update({
-                        calificacion_promedio: parseFloat(nuevoProm.toFixed(2)),
-                        total_resenas: nuevoTotal
-                    })
-                    .eq('id', pedidoActual.tienda_id);
+            if (!result.error && result.data) {
+                actualizarUbicacionRepartidor({
+                    lat: result.data.latitud_actual,
+                    lng: result.data.longitud_actual,
+                    ts: result.data.ultima_ubicacion
+                }, true);
             }
         } catch (e) { /* silencioso */ }
-
-        resenaExistente = insertResult.data;
-        calificacionSeleccionada = 0;
-        showToast('✦ ¡Gracias por tu calificación!', 'success');
-        renderizarPedido();
-
-    } catch (e) {
-        console.error('Error enviando reseña:', e);
-        showToast('✶ ' + e.message, 'error');
     }
-}
 
-function iniciarAutoRefresh() {
-    detenerAutoRefresh();
-    autoRefreshTimer = setInterval(function () {
-        if (!pedidoId) return;
-        if (document.hidden) return;
-        cargarPedido(pedidoId, true);
-    }, AUTO_REFRESH_MS);
-}
-
-function detenerAutoRefresh() {
-    if (autoRefreshTimer) {
-        clearInterval(autoRefreshTimer);
-        autoRefreshTimer = null;
-    }
-}
-
-document.addEventListener('visibilitychange', function () {
-    if (document.hidden) {
-        detenerAutoRefresh();
+    function desmontarTracking() {
+        desuscribirRealtime();
         detenerPollingUbicacion();
-    } else if (pedidoId) {
+        if (capaRuta && mapa) {
+            try { mapa.removeLayer(capaRuta); } catch (e) {}
+            capaRuta = null;
+        }
+        if (mapa) {
+            try { mapa.remove(); } catch (e) {}
+            mapa = null;
+        }
+        marcadorTienda = null;
+        marcadorCliente = null;
+        marcadorRepartidor = null;
+    }
+
+    function abrirModalCancelar() {
+        if (!pedidoActual || pedidoActual.estado !== 'pendiente') {
+            showToast('✶ Ya no se puede cancelar', 'warning');
+            return;
+        }
+        var modal = document.getElementById('modalCancelar');
+        if (modal) modal.classList.add('show');
+    }
+
+    function cerrarModalCancelar() {
+        var modal = document.getElementById('modalCancelar');
+        if (modal) modal.classList.remove('show');
+    }
+
+    /* La base no permite que el comprador actualice mercado_pedidos. Si el
+       servidor rechaza la operación, se avisa sin fingir que se canceló. */
+    async function confirmarCancelarPedido() {
+        if (!pedidoActual) return;
+        if (pedidoActual.estado !== 'pendiente') {
+            showToast('✶ Ya no se puede cancelar', 'warning');
+            cerrarModalCancelar();
+            return;
+        }
+
+        var btn = document.getElementById('btnConfirmarCancelar');
+        if (btn) { btn.disabled = true; btn.textContent = 'Cancelando...'; }
+
+        try {
+            var updateResult = await sb
+                .from('mercado_pedidos')
+                .update({
+                    estado: 'cancelado',
+                    cancelado_en: new Date().toISOString(),
+                    cancelado_motivo: 'Cancelado por el comprador',
+                    cancelado_por: 'comprador'
+                })
+                .eq('id', pedidoActual.id)
+                .eq('comprador_id', sessionUser.id)
+                .eq('estado', 'pendiente')
+                .select()
+                .maybeSingle();
+
+            if (updateResult.error) throw updateResult.error;
+            if (!updateResult.data) {
+                throw new Error('No se pudo cancelar. Contacta al vendedor.');
+            }
+
+            cerrarModalCancelar();
+            showToast('● Pedido cancelado', 'success');
+            pedidoActual = updateResult.data;
+            detenerAutoRefresh();
+            renderizarPedido();
+
+        } catch (e) {
+            console.error('Error cancelando:', e);
+            showToast('✶ No se pudo cancelar desde la app. Contacta al vendedor.', 'error');
+            cerrarModalCancelar();
+        } finally {
+            if (btn) { btn.disabled = false; btn.textContent = 'Sí, cancelar'; }
+        }
+    }
+
+    function seleccionarEstrella(valor) {
+        calificacionSeleccionada = valor;
+        var estrellas = document.querySelectorAll('#estrellasInput .estrella');
+        estrellas.forEach(function (el) {
+            var v = parseInt(el.getAttribute('data-valor'), 10);
+            if (v <= valor) el.classList.add('activa');
+            else el.classList.remove('activa');
+        });
+    }
+
+    async function enviarResena() {
+        if (calificacionSeleccionada < 1) {
+            showToast('✶ Selecciona al menos 1 estrella', 'warning');
+            return;
+        }
+        if (!pedidoActual || pedidoActual.estado !== 'entregado') {
+            showToast('✶ Solo puedes calificar pedidos entregados', 'warning');
+            return;
+        }
+
+        var inputResena = document.getElementById('inputResena');
+        var comentario = inputResena ? inputResena.value.trim() : '';
+
+        try {
+            var insertResult = await sb
+                .from('mercado_resenas')
+                .insert({
+                    pedido_id: pedidoActual.id,
+                    tienda_id: pedidoActual.tienda_id,
+                    comprador_id: sessionUser.id,
+                    calificacion: calificacionSeleccionada,
+                    comentario: comentario || null
+                })
+                .select()
+                .single();
+
+            if (insertResult.error) {
+                if (insertResult.error.code === '23505') {
+                    showToast('✶ Ya calificaste este pedido', 'warning');
+                    return;
+                }
+                throw insertResult.error;
+            }
+
+            /* El promedio de la tienda no se recalcula desde el navegador: el
+               comprador no tiene permiso de UPDATE en mercado_tiendas. */
+
+            resenaExistente = insertResult.data;
+            calificacionSeleccionada = 0;
+            showToast('✦ ¡Gracias por tu calificación!', 'success');
+            renderizarPedido();
+
+        } catch (e) {
+            console.error('Error enviando reseña:', e);
+            showToast('✶ ' + e.message, 'error');
+        }
+    }
+
+    function iniciarAutoRefresh() {
+        detenerAutoRefresh();
+        autoRefreshTimer = setInterval(function () {
+            if (!pedidoId) return;
+            if (document.hidden) return;
+            cargarPedido(pedidoId, true);
+        }, AUTO_REFRESH_MS);
+    }
+
+    function detenerAutoRefresh() {
+        if (autoRefreshTimer) {
+            clearInterval(autoRefreshTimer);
+            autoRefreshTimer = null;
+        }
+    }
+
+    document.addEventListener('visibilitychange', function () {
+        if (document.hidden) {
+            detenerAutoRefresh();
+            detenerPollingUbicacion();
+        } else if (pedidoId) {
+            var est = pedidoActual ? (pedidoActual.estado || '').toLowerCase() : '';
+            if (ESTADOS_TERMINALES.indexOf(est) === -1) {
+                cargarPedido(pedidoId, true);
+                iniciarAutoRefresh();
+                if (ESTADOS_CON_REPARTIDOR.indexOf(est) !== -1) {
+                    iniciarPollingUbicacion();
+                    consultarUbicacionRepartidor();
+                }
+            }
+        }
+    });
+
+    setInterval(function () {
+        if (ultimaUbicacionRep) {
+            actualizarOverlayTiempo(ultimaUbicacionRep.ts);
+        }
+    }, 5000);
+
+    function verTokens() { window.location.href = '/features/perfil/perfil.html'; }
+
+    document.addEventListener('DOMContentLoaded', async function () {
+        pedidoId = getParamURL('id');
+
+        if (!pedidoId) {
+            var container = document.getElementById('pedidoContainer');
+            if (container) {
+                container.innerHTML = '<div class="empty-state">' +
+                    '<span class="icon">◈</span>' +
+                    '<h3 data-clave="mercado_falta_id_pedido">Falta el ID del pedido</h3>' +
+                    '<a href="/features/mercado/mis-pedidos.html" class="btn-back" style="margin-top:16px;"><span class="simbolo">◈</span> <span data-clave="mercado_volver_pedidos">Volver a mis pedidos</span></a>' +
+                '</div>';
+            }
+            return;
+        }
+
+        await cargarUsuarioActual();
+
+        if (!sessionUser) {
+            window.location.href = '/';
+            return;
+        }
+
+        await cargarPedido(pedidoId, false);
+
         var est = pedidoActual ? (pedidoActual.estado || '').toLowerCase() : '';
         if (ESTADOS_TERMINALES.indexOf(est) === -1) {
-            cargarPedido(pedidoId, true);
             iniciarAutoRefresh();
-            if (ESTADOS_CON_REPARTIDOR.indexOf(est) !== -1) {
-                iniciarPollingUbicacion();
-                consultarUbicacionRepartidor();
-            }
         }
-    }
-});
 
-setInterval(function () {
-    if (ultimaUbicacionRep) {
-        actualizarOverlayTiempo(ultimaUbicacionRep.ts);
-    }
-}, 5000);
+        setTimeout(async function () {
+            try {
+                if (typeof window.inicializarIdiomas === 'function') {
+                    await window.inicializarIdiomas();
+                }
+            } catch (e) { console.warn('Error idiomas:', e); }
+        }, 400);
+    });
 
-function verTokens() { window.location.href = '/features/perfil/perfil.html'; }
+    document.addEventListener('click', function (e) {
+        var modal = document.getElementById('modalCancelar');
+        if (e.target === modal) cerrarModalCancelar();
+    });
 
-document.addEventListener('DOMContentLoaded', async function () {
-    pedidoId = getParamURL('id');
+    window.addEventListener('beforeunload', function () {
+        desmontarTracking();
+        detenerAutoRefresh();
+    });
 
-    if (!pedidoId) {
-        var container = document.getElementById('pedidoContainer');
-        if (container) {
-            container.innerHTML = '<div class="empty-state">' +
-                '<span class="icon">◈</span>' +
-                '<h3 data-clave="mercado_falta_id_pedido">Falta el ID del pedido</h3>' +
-                '<a href="/features/mercado/mis-pedidos.html" class="btn-back" style="margin-top:16px;"><span class="simbolo">◈</span> <span data-clave="mercado_volver_pedidos">Volver a mis pedidos</span></a>' +
-            '</div>';
-        }
-        return;
-    }
-
-    await cargarUsuarioActual();
-
-    if (!sessionUser) {
-        window.location.href = '/';
-        return;
-    }
-
-    await cargarPedido(pedidoId, false);
-
-    var est = pedidoActual ? (pedidoActual.estado || '').toLowerCase() : '';
-    if (ESTADOS_TERMINALES.indexOf(est) === -1) {
-        iniciarAutoRefresh();
-    }
-
-    setTimeout(async function () {
-        try {
-            if (typeof window.inicializarIdiomas === 'function') {
-                await window.inicializarIdiomas();
-            }
-        } catch (e) { console.warn('Error idiomas:', e); }
-    }, 400);
-});
-
-document.addEventListener('click', function (e) {
-    var modal = document.getElementById('modalCancelar');
-    if (e.target === modal) cerrarModalCancelar();
-});
-
-window.addEventListener('beforeunload', function () {
-    desmontarTracking();
-    detenerAutoRefresh();
-});
-
-window.abrirModalCancelar = abrirModalCancelar;
-window.cerrarModalCancelar = cerrarModalCancelar;
-window.confirmarCancelarPedido = confirmarCancelarPedido;
-window.seleccionarEstrella = seleccionarEstrella;
-window.enviarResena = enviarResena;
-window.verTokens = verTokens;
-window.showToast = showToast;
-window.cargarPedido = cargarPedido;
-window.llamarRepartidor = llamarRepartidor;
-window.whatsAppRepartidor = whatsAppRepartidor;
-window.centrarEnRepartidor = centrarEnRepartidor;
-</script>
+    window.abrirModalCancelar = abrirModalCancelar;
+    window.cerrarModalCancelar = cerrarModalCancelar;
+    window.confirmarCancelarPedido = confirmarCancelarPedido;
+    window.seleccionarEstrella = seleccionarEstrella;
+    window.enviarResena = enviarResena;
+    window.verTokens = verTokens;
+    window.showToast = showToast;
+    window.cargarPedido = cargarPedido;
+    window.llamarRepartidor = llamarRepartidor;
+    window.whatsAppRepartidor = whatsAppRepartidor;
+    window.centrarEnRepartidor = centrarEnRepartidor;
+    </script>
+</body>
+</html>
