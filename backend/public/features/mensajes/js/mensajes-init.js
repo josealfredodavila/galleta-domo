@@ -1,19 +1,23 @@
 // ================================================================
-// MENSAJES · INIT v2.1 · MÓDULO 8 DE 8
+// MENSAJES · INIT v2.2 · MÓDULO 8 DE 8
 // Ruta: frontend/features/mensajes/js/mensajes-init.js
 // Depende de: core, scroll-media, chats, bot, estados, canales,
 //             llamadas, llamadas-ui y teclado-emojis.js
+// Cambios v2.2:
+//  - Se elimina la declaración duplicada «let incomingId». Ya la
+//    declara mensajes-llamadas.js. Dos «let» con el mismo nombre en
+//    scripts clásicos provocan un SyntaxError y el archivo no se ejecuta.
 // Cambios v2.1: sin cambios funcionales; se quitan los icon vacíos
 //               en los NeonModal de inicio de llamada.
 // ================================================================
 
 'use strict';
 
+/* incomingId lo declara mensajes-llamadas.js. No volver a declararlo aquí. */
 let recorder = null;
 let audioChunks = [];
 let recordingMode = null;
 let recordingStartedAt = 0;
-let incomingId = null;
 
 /* ---------------- Foto y perfil del header ---------------- */
 
