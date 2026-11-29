@@ -3,7 +3,7 @@
      Carrito de compras (vista del comprador)
      Ruta: /features/mercado/carrito.html
      Esquema real: lee carrito de localStorage, valida stock con DB
-                   y muestra si el envío se cobra por app o en efectivo
+                   y muestra si el envío se cobra por app o en efectivo.
      ================================================================ -->
 <!DOCTYPE html>
 <html lang="es">
@@ -533,7 +533,7 @@
             <a href="/" class="nav-link"><span class="nav-simbolo">◈</span> Inicio</a>
             <a href="/features/muro/muro.html" class="nav-link"><span class="nav-simbolo">◆</span> Muro</a>
             <a href="/features/perfil/perfil.html" class="nav-link"><span class="nav-simbolo">◇</span> Perfil</a>
-            <a href="/features/mensajes/contactos.html" class="nav-link"><span class="nav-simbolo">●</span> Contactos</a>
+            <a href="/features/contactos/contactos.html" class="nav-link"><span class="nav-simbolo">●</span> Contactos</a>
             <a href="/features/live/live.html" class="nav-link live"><span class="nav-simbolo">◉</span> Live</a>
             <a href="/features/internet/internet.html" class="nav-link"><span class="nav-simbolo">◆</span> Internet</a>
             <a href="/features/videos/videos.html" class="nav-link"><span class="nav-simbolo">◇</span> Videos</a>
@@ -583,7 +583,7 @@
     ">
         <strong><span style="font-family:Orbitron,monospace;">✶</span> Error detectado:</strong>
         <span id="errorBannerText"></span>
-        <button onclick="document.getElementById('errorBanner').style.display='none'"
+        <button type="button" onclick="document.getElementById('errorBanner').style.display='none'"
             style="float:right; background:none; border:1px solid #fff; color:#fff; border-radius:6px; padding:2px 10px; cursor:pointer;">
             Cerrar
         </button>
@@ -595,9 +595,8 @@
 <script>
 var supabaseUrl = 'https://zultnlogdoajehbswlih.supabase.co';
 var supabaseKey = 'sb_publishable_S3jONAz3mRO4JKBRhUdI1A_-nsyVhKu';
-var supabaseClient = window.supabase.createClient(supabaseUrl, supabaseKey);
-window.supabaseClient = supabaseClient;
-var supabase = supabaseClient;
+var sb = window.supabaseClient || window.supabase.createClient(supabaseUrl, supabaseKey);
+window.supabaseClient = sb;
 
 var CARRITO_KEY = 'mercado_carrito_v1';
 
@@ -605,6 +604,7 @@ var sessionUser = null;
 var itemsCarrito = [];
 var tiendasCache = {};
 var productosStock = {};
+var aplicandoTraduccion = false;
 
 function mostrarErrorEnPantalla(mensaje) {
     var banner = document.getElementById('errorBanner');
@@ -612,11 +612,28 @@ function mostrarErrorEnPantalla(mensaje) {
     if (banner && texto) { texto.textContent = mensaje; banner.style.display = 'block'; }
 }
 window.addEventListener('error', function (event) {
-    mostrarErrorEnPantalla((event.message || 'Error desconocido') + ' — línea ' + event.lineno);
+    mostrarErrorEnPantalla((event.message || 'Error desconocido') + ' — línea ' + (event.lineno || 0));
 });
 window.addEventListener('unhandledrejection', function (event) {
-    mostrarErrorEnPantalla('Promesa rechazada: ' + (event.reason && event.reason.message ? event.reason.message : event.reason));
+    var msg = event && event.reason && event.reason.message ? event.reason.message : String(event.reason || 'Error');
+    if (msg.indexOf('Maximum call stack size exceeded') !== -1) {
+        console.warn('Stack overflow interceptado de forma segura:', msg);
+        return;
+    }
+    mostrarErrorEnPantalla('Promesa rechazada: ' + msg);
 });
+
+function aplicarTraduccionesSeguras(contenedor) {
+    if (aplicandoTraduccion || typeof window.aplicarTraducciones !== 'function') return;
+    aplicandoTraduccion = true;
+    try {
+        window.aplicarTraducciones(contenedor);
+    } catch (e) {
+        console.warn('Error aplicando traducciones:', e);
+    } finally {
+        aplicandoTraduccion = false;
+    }
+}
 
 function showToast(mensaje, tipo) {
     try {
@@ -633,10 +650,17 @@ function showToast(mensaje, tipo) {
 }
 
 function escapeHTML(texto) {
-    if (!texto) return '';
-    var div = document.createElement('div');
-    div.textContent = texto;
-    return div.innerHTML;
+    if (texto === null || texto === undefined) return '';
+    return String(texto)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function urlSegura(url) {
+    return (typeof url === 'string' && /^https:\/\/[^\s"'<>]+$/i.test(url)) ? url : null;
 }
 
 function formatearPrecio(n) {
@@ -660,15 +684,15 @@ function guardarCarrito(items) {
 
 async function cargarUsuarioActual() {
     try {
-        var result = await supabase.auth.getSession();
-        var session = result.data.session;
-        if (!session) return null;
+        var result = await sb.auth.getSession();
+        var session = result && result.data ? result.data.session : null;
+        if (!session || !session.user) { sessionUser = null; return null; }
         sessionUser = session.user;
-        var u = await supabase
+        var u = await sb
             .from('usuarios')
             .select('nombre, handle, tokens')
             .eq('id', session.user.id)
-            .single();
+            .maybeSingle();
         if (!u.error && u.data) {
             var badge = document.getElementById('tokenBadgeCantidad');
             if (badge) badge.textContent = u.data.tokens || 0;
@@ -694,11 +718,11 @@ async function validarCarritoConDB() {
 
     if (tiendaIds.length > 0) {
         try {
-            var resT = await supabase
+            var resT = await sb
                 .from('mercado_tiendas')
                 .select('id, nombre_negocio, slug, logo_url, estado, envio_mxn, acepta_delivery, acepta_pickup, horario_apertura, horario_cierre, nivel, activa_hasta')
                 .in('id', tiendaIds);
-            if (!resT.error && resT.data) {
+            if (!resT.error && Array.isArray(resT.data)) {
                 resT.data.forEach(function (t) {
                     tiendasCache[t.id] = t;
                 });
@@ -712,11 +736,11 @@ async function validarCarritoConDB() {
 
     if (productoIds.length > 0) {
         try {
-            var resP = await supabase
+            var resP = await sb
                 .from('mercado_productos')
                 .select('id, nombre, precio_mxn, precio_promocion, stock, stock_ilimitado, activo, fotos')
                 .in('id', productoIds);
-            if (!resP.error && resP.data) {
+            if (!resP.error && Array.isArray(resP.data)) {
                 resP.data.forEach(function (p) {
                     productosStock[p.id] = p;
                 });
@@ -727,10 +751,14 @@ async function validarCarritoConDB() {
     }
 
     var itemsActualizados = itemsCarrito.map(function (it) {
+        var cantidadNum = Math.max(1, parseInt(it.cantidad || 1, 10) || 1);
+        it.cantidad = cantidadNum;
+
         var p = productosStock[it.producto_id];
         if (!p) {
             it._eliminado = true;
             it._aviso = 'Este producto ya no está disponible';
+            it.subtotal = parseFloat(it.precio_unitario || 0) * it.cantidad;
             return it;
         }
 
@@ -738,9 +766,9 @@ async function validarCarritoConDB() {
         var promo = parseFloat(p.precio_promocion || 0);
         if (promo > 0 && promo < precioActual) precioActual = promo;
 
-        var stock = p.stock_ilimitado ? Infinity : parseInt(p.stock || 0);
+        var stock = p.stock_ilimitado ? Infinity : Math.max(0, parseInt(p.stock || 0, 10) || 0);
 
-        if (it.precio_unitario !== precioActual) {
+        if (parseFloat(it.precio_unitario || 0) !== precioActual) {
             it.precio_unitario = precioActual;
             it.subtotal = precioActual * it.cantidad;
             it._precio_cambio = true;
@@ -756,9 +784,13 @@ async function validarCarritoConDB() {
             it._agotado = true;
         }
 
+        it.subtotal = parseFloat(it.precio_unitario || 0) * it.cantidad;
         it._stock_disponible = stock;
         it._stock_ilimitado = !!p.stock_ilimitado;
-        it.foto_url = (Array.isArray(p.fotos) && p.fotos.length > 0) ? p.fotos[0] : it.foto_url;
+        if (Array.isArray(p.fotos) && p.fotos.length > 0) {
+            var prim = p.fotos[0];
+            it.foto_url = typeof prim === 'string' ? prim : (prim && prim.url ? prim.url : it.foto_url);
+        }
 
         return it;
     });
@@ -782,14 +814,13 @@ function calcularEnvio() {
     var tiendasIds = [];
     itemsCarrito.forEach(function (it) {
         if (it._eliminado || it._agotado) return;
-        if (tiendasIds.indexOf(it.tienda_id) === -1) {
+        if (it.tienda_id && tiendasIds.indexOf(it.tienda_id) === -1) {
             tiendasIds.push(it.tienda_id);
         }
     });
 
     var envioTotalApp = 0;
     var envioCoordinar = false;
-    var tiendasConEnvioCero = 0;
 
     tiendasIds.forEach(function (tid) {
         var t = tiendasCache[tid];
@@ -799,8 +830,6 @@ function calcularEnvio() {
             envioTotalApp += envio;
         } else if (t.acepta_delivery) {
             envioCoordinar = true;
-        } else {
-            tiendasConEnvioCero++;
         }
     });
 
@@ -821,7 +850,7 @@ function contarItems() {
     var total = 0;
     itemsCarrito.forEach(function (it) {
         if (it._eliminado || it._agotado) return;
-        total += parseInt(it.cantidad || 0);
+        total += parseInt(it.cantidad || 0, 10) || 0;
     });
     return total;
 }
@@ -862,7 +891,7 @@ function renderCarrito() {
                 '<span class="simbolo">◆</span> <span data-clave="mercado_ir_comprar">Ir a comprar</span>' +
             '</a>' +
         '</div>';
-        if (typeof window.aplicarTraducciones === 'function') window.aplicarTraducciones(container);
+        aplicarTraduccionesSeguras(container);
         return;
     }
 
@@ -877,11 +906,12 @@ function renderCarrito() {
         var g = grupos[tid];
         var tienda = tiendasCache[g.tienda_id] || null;
         var nombreTienda = tienda ? tienda.nombre_negocio : g.tienda_nombre;
+        var tiendaIdSafe = Number(g.tienda_id) || 0;
 
         html += '<div class="tienda-grupo">' +
             '<div class="header-tienda">' +
                 '<div class="nombre-t"><span class="simbolo">◈</span> ' + escapeHTML(nombreTienda) + '</div>' +
-                '<button class="btn-vaciar" onclick="vaciarTienda(' + g.tienda_id + ')">' +
+                '<button type="button" class="btn-vaciar" onclick="vaciarTienda(' + tiendaIdSafe + ')">' +
                     '<span class="simbolo">✶</span> Vaciar tienda' +
                 '</button>' +
             '</div>';
@@ -897,15 +927,16 @@ function renderCarrito() {
 
     container.innerHTML = html;
 
-    if (typeof window.aplicarTraducciones === 'function') window.aplicarTraducciones(container);
+    aplicarTraduccionesSeguras(container);
 }
 
 function renderItemCarrito(it) {
-    var foto = it.foto_url
-        ? '<img src="' + escapeHTML(it.foto_url) + '" alt="" onerror="this.style.display=\'none\';this.parentElement.textContent=\'◈\';" />'
+    var fotoUrl = urlSegura(it.foto_url);
+    var foto = fotoUrl
+        ? '<img src="' + escapeHTML(fotoUrl) + '" alt="" onerror="this.style.display=\'none\';if(this.parentElement)this.parentElement.textContent=\'◈\';" />'
         : '◈';
 
-    var promo = it.tiene_promo && it.precio_original && it.precio_original > it.precio_unitario;
+    var promo = it.tiene_promo && it.precio_original && parseFloat(it.precio_original) > parseFloat(it.precio_unitario);
     var badgePromo = promo ? '<span class="badge-promo"><span class="simbolo">✦</span> PROMO</span>' : '';
 
     var avisoStock = '';
@@ -918,9 +949,11 @@ function renderItemCarrito(it) {
     }
 
     var maxCantidad = it._stock_ilimitado ? 99 : (it._stock_disponible || 99);
+    var prodIdSafe = Number(it.producto_id) || 0;
+    var cantSafe = Number(it.cantidad || 1) || 1;
 
     return '<div class="item-carrito">' +
-        '<button class="btn-eliminar" onclick="eliminarItem(' + it.producto_id + ')" title="Eliminar"><span>✶</span></button>' +
+        '<button type="button" class="btn-eliminar" onclick="eliminarItem(' + prodIdSafe + ')" title="Eliminar"><span>✶</span></button>' +
 
         '<div class="foto">' + foto + '</div>' +
 
@@ -934,9 +967,9 @@ function renderItemCarrito(it) {
         '</div>' +
 
         '<div class="cantidad-ctrl">' +
-            '<button onclick="cambiarCantidad(' + it.producto_id + ', -1)" ' + (it.cantidad <= 1 ? 'disabled' : '') + '>−</button>' +
-            '<span class="cantidad">' + it.cantidad + '</span>' +
-            '<button onclick="cambiarCantidad(' + it.producto_id + ', 1)" ' + (it.cantidad >= maxCantidad ? 'disabled' : '') + '>+</button>' +
+            '<button type="button" onclick="cambiarCantidad(' + prodIdSafe + ', -1)" ' + (cantSafe <= 1 ? 'disabled' : '') + '>−</button>' +
+            '<span class="cantidad">' + cantSafe + '</span>' +
+            '<button type="button" onclick="cambiarCantidad(' + prodIdSafe + ', 1)" ' + (cantSafe >= maxCantidad ? 'disabled' : '') + '>+</button>' +
         '</div>' +
 
         '<div class="subtotal">' + formatearPrecio(it.subtotal) + '</div>' +
@@ -982,7 +1015,7 @@ function renderResumen(hayItemsInvalidos, hayItemsValidos) {
 
     var puedeContinuar = hayItemsValidos && !hayItemsInvalidos;
 
-    html += '<button class="btn-checkout" ' + (puedeContinuar ? '' : 'disabled') + ' onclick="irACheckout()">' +
+    html += '<button type="button" class="btn-checkout" ' + (puedeContinuar ? '' : 'disabled') + ' onclick="irACheckout()">' +
         (puedeContinuar
             ? '<span class="simbolo">◆</span> <span data-clave="mercado_confirmar_pedido">Confirmar pedido</span>'
             : '<span class="simbolo">✶</span> <span data-clave="mercado_resuelve_problemas">Resuelve los problemas primero</span>') +
@@ -998,13 +1031,14 @@ function renderResumen(hayItemsInvalidos, hayItemsValidos) {
 }
 
 function cambiarCantidad(productoId, delta) {
-    var idx = itemsCarrito.findIndex(function (it) { return it.producto_id === productoId; });
+    var idx = itemsCarrito.findIndex(function (it) { return Number(it.producto_id) === Number(productoId); });
     if (idx === -1) return;
 
     var it = itemsCarrito[idx];
     var maxCantidad = it._stock_ilimitado ? 99 : (it._stock_disponible || 99);
 
-    var nueva = it.cantidad + delta;
+    var actual = parseInt(it.cantidad || 1, 10) || 1;
+    var nueva = actual + delta;
     if (nueva < 1) nueva = 1;
     if (nueva > maxCantidad) {
         nueva = maxCantidad;
@@ -1012,7 +1046,7 @@ function cambiarCantidad(productoId, delta) {
     }
 
     it.cantidad = nueva;
-    it.subtotal = it.precio_unitario * nueva;
+    it.subtotal = parseFloat(it.precio_unitario || 0) * nueva;
 
     guardarCarrito(itemsCarrito);
     renderCarrito();
@@ -1020,7 +1054,7 @@ function cambiarCantidad(productoId, delta) {
 
 function eliminarItem(productoId) {
     itemsCarrito = itemsCarrito.filter(function (it) {
-        return it.producto_id !== productoId;
+        return Number(it.producto_id) !== Number(productoId);
     });
     guardarCarrito(itemsCarrito);
     showToast('◆ Producto eliminado', 'warning');
@@ -1030,7 +1064,7 @@ function eliminarItem(productoId) {
 function vaciarTienda(tiendaId) {
     if (!confirm('¿Vaciar todos los productos de esta tienda del carrito?')) return;
     itemsCarrito = itemsCarrito.filter(function (it) {
-        return it.tienda_id !== tiendaId;
+        return Number(it.tienda_id) !== Number(tiendaId);
     });
     guardarCarrito(itemsCarrito);
     showToast('◆ Tienda vaciada del carrito', 'warning');
