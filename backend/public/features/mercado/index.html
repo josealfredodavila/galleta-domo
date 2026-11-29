@@ -1,776 +1,994 @@
-<!-- ================================================================
-     CSARIEL'S ECOSYSTEM
-     Catálogo de tiendas y productos (vista del comprador)
-     Ruta: /features/mercado/index.html
-     v2.2 · Diseño premium, spinner corregido, manejo de errores
-     ================================================================ -->
 <!DOCTYPE html>
 <html lang="es">
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title data-clave="mercado_titulo_pagina">◈ Mercado · Csariel's</title>
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect x='10' y='10' width='80' height='80' rx='12' fill='%230F2D1A' stroke='%23D4AF37' stroke-width='4'/><text x='50' y='68' font-family='Orbitron, monospace' font-size='50' font-weight='900' fill='%23D4AF37' text-anchor='middle'>◈</text></svg>" />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet">
-
-    <script src="/features/shared/js/apariencia-global.js"></script>
-
+    <title>Mercado · Csariel's</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <style>
         :root {
-            --gold: #D4AF37;
-            --gold-dark: #b8923a;
-            --gold-light: #e8c84a;
-            --green-deep: #0F2D1A;
-            --green-mid: #1a4a2a;
-            --green-bright: #2a6a3a;
-            --space: #05080f;
-            --text-primary: #f0f4f8;
-            --text-secondary: #c0d8e8;
-            --text-muted: #8aa8b8;
-            --glass-bg: rgba(15, 45, 26, 0.55);
-            --glass-border: rgba(212, 175, 55, 0.15);
-            --shadow-gold: 0 8px 32px rgba(212, 175, 55, 0.25);
-            --radius: 16px;
-            --radius-xl: 24px;
-            --transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-            --success: #00d68f;
-            --danger: #ff3366;
-            --warning: #f7d44a;
-            --cyan: #00e5ff;
-            --purple: #a855f7;
+            --bg: #ffffff;
+            --surface: #f7f8fa;
+            --surface-soft: #fff5ef;
+            --white: #ffffff;
+            --text-main: #18181b;
+            --text-secondary: #52525b;
+            --text-muted: #71717a;
+            --orange: #ff5c00;
+            --orange-hover: #e65300;
+            --orange-light: #fff1e8;
+            --green: #009e5c;
+            --green-light: #e6f7ef;
+            --border: #eceef2;
+            --radius-sm: 8px;
+            --radius-md: 12px;
+            --radius-lg: 16px;
+            --radius-pill: 999px;
+            --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.05);
+            --shadow-btn: 0 4px 12px rgba(255, 92, 0, 0.28);
         }
 
-        * { margin: 0; padding: 0; box-sizing: border-box; }
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            -webkit-tap-highlight-color: transparent;
+        }
 
         body {
-            background: var(--space);
-            color: var(--text-primary);
-            font-family: 'Inter', sans-serif;
-            min-height: 100vh;
-            background-image: radial-gradient(ellipse at 20% 50%, rgba(26, 74, 42, 0.4) 0%, transparent 60%), radial-gradient(ellipse at 80% 50%, rgba(212, 175, 55, 0.08) 0%, transparent 60%);
+            background: var(--bg);
+            color: var(--text-main);
+            padding-bottom: 56px;
+            line-height: 1.4;
         }
 
-        .nebula { position: fixed; border-radius: 50%; filter: blur(120px); opacity: 0.12; pointer-events: none; z-index: 0; animation: nebula-drift 25s ease-in-out infinite alternate; }
-        .nebula-1 { width: 700px; height: 700px; background: var(--green-bright); top: -15%; right: -15%; }
-        .nebula-2 { width: 600px; height: 600px; background: var(--gold-light); bottom: -15%; left: -15%; animation-delay: -8s; opacity: 0.06; }
-        .nebula-3 { width: 500px; height: 500px; background: var(--purple); top: 50%; left: 50%; transform: translate(-50%, -50%); animation-delay: -15s; opacity: 0.04; }
-        @keyframes nebula-drift { 0% { transform: translate(0,0) scale(1); } 100% { transform: translate(40px,-30px) scale(1.15); } }
-
-        .app { position: relative; z-index: 1; max-width: 900px; width: 100%; margin: 0 auto; padding: 12px 16px 30px; }
-
-        /* HEADER Y NAV */
-        .header {
-            display: flex; justify-content: space-between; align-items: center;
-            padding: 10px 0 14px; border-bottom: 1px solid var(--glass-border);
-            background: rgba(5, 8, 15, 0.92); position: sticky; top: 0; z-index: 100;
+        a {
+            text-decoration: none;
+            color: inherit;
         }
-        .logo { display: flex; align-items: center; gap: 10px; text-decoration: none; }
-        .logo-hex { font-size: 1.8rem; color: var(--gold); font-family: 'Orbitron', monospace; }
-        .logo-text { font-family: 'Orbitron', monospace; font-size: 1.2rem; color: var(--text-primary); letter-spacing: 2px; }
-        .logo-text span { color: var(--gold); }
-        .logo-badge { font-size: 0.45rem; background: linear-gradient(135deg, var(--gold), var(--gold-light)); color: var(--space); padding: 2px 10px; border-radius: 20px; font-weight: 700; }
-        .token-badge { display: flex; align-items: center; gap: 6px; background: rgba(212,175,55,0.1); border: 1px solid rgba(212,175,55,0.15); padding: 4px 14px; border-radius: 20px; font-size: 0.7rem; color: var(--gold); font-family: 'Orbitron', monospace; cursor: pointer; }
 
-        .main-nav {
-            display: flex; gap: 4px; background: rgba(15,45,26,0.3); border-radius: var(--radius);
-            padding: 4px; border: 1px solid var(--glass-border); margin: 16px 0 20px; overflow-x: auto;
+        button {
+            font-family: inherit;
         }
-        .main-nav .nav-link { padding: 8px 16px; border-radius: 12px; color: var(--text-muted); text-decoration: none; font-size: 0.7rem; white-space: nowrap; transition: var(--transition); display: flex; align-items: center; gap: 6px; }
-        .main-nav .nav-link:hover { color: var(--text-primary); background: rgba(212,175,55,0.05); }
-        .main-nav .nav-link.active { background: rgba(212,175,55,0.12); color: var(--gold); }
-        .main-nav .nav-link.live { color: var(--danger); }
-        .main-nav .nav-link .nav-simbolo { color: var(--gold); opacity: 0.7; }
 
-        /* BOTONES RÁPIDOS */
-        .quick-buttons { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; }
+        /* Header App Style */
+        .app-header {
+            background: var(--white);
+            padding: 12px 16px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            position: sticky;
+            top: 0;
+            z-index: 120;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .logo {
+            font-weight: 800;
+            font-size: 1.15rem;
+            letter-spacing: -0.02em;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .logo span {
+            color: var(--orange);
+        }
+
+        .token-badge {
+            background: var(--orange-light);
+            color: var(--orange);
+            padding: 6px 12px;
+            border-radius: var(--radius-pill);
+            font-weight: 700;
+            font-size: 0.78rem;
+        }
+
+        /* Nav Horizontal */
+        .nav-scroll {
+            background: var(--white);
+            display: flex;
+            gap: 20px;
+            padding: 11px 16px;
+            overflow-x: auto;
+            border-bottom: 1px solid var(--border);
+            scrollbar-width: none;
+        }
+
+        .nav-scroll::-webkit-scrollbar {
+            display: none;
+        }
+
+        .nav-scroll a {
+            font-size: 0.88rem;
+            color: var(--text-muted);
+            font-weight: 600;
+            white-space: nowrap;
+            padding-bottom: 4px;
+            border-bottom: 2px solid transparent;
+        }
+
+        .nav-scroll a.active {
+            color: var(--orange);
+            border-bottom-color: var(--orange);
+        }
+
+        .main-container {
+            max-width: 820px;
+            margin: 0 auto;
+            padding: 16px;
+        }
+
+        /* Botones Rápidos (Mis pedidos, etc) */
+        .quick-actions {
+            display: flex;
+            gap: 10px;
+            overflow-x: auto;
+            margin-bottom: 16px;
+            scrollbar-width: none;
+        }
+
+        .quick-actions::-webkit-scrollbar {
+            display: none;
+        }
+
         .quick-btn {
-            display: inline-flex; align-items: center; gap: 6px; background: rgba(0,0,0,0.4); border: 1px solid var(--glass-border);
-            color: var(--text-secondary); padding: 9px 16px; border-radius: 30px; font-size: 0.75rem; text-decoration: none;
-            transition: var(--transition); cursor: pointer; font-family: 'Inter', sans-serif; font-weight: 500;
+            background: var(--white);
+            border: 1px solid var(--border);
+            padding: 9px 14px;
+            border-radius: var(--radius-pill);
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 0.82rem;
+            font-weight: 600;
+            white-space: nowrap;
+            color: var(--text-main);
+            transition: border-color 0.15s ease, background 0.15s ease;
         }
-        .quick-btn .simbolo { color: var(--gold); font-family: 'Orbitron', monospace; font-size: 0.85rem; }
-        .quick-btn:hover { border-color: var(--gold); color: var(--gold); }
-        .quick-btn.repartidor { border-color: rgba(168,85,247,0.4); color: var(--purple); }
-        .quick-btn.repartidor .simbolo { color: var(--purple); }
-        .quick-btn.repartidor:hover { background: rgba(168,85,247,0.1); border-color: var(--purple); color: var(--purple); }
-        .quick-btn.repartidor.verificado { border-color: var(--success); color: var(--success); }
-        .quick-btn.repartidor.verificado .simbolo { color: var(--success); }
 
-        /* TÍTULO Y BUSCADOR */
-        .mercado-header { text-align: center; padding: 10px 0 20px; }
-        .mercado-header h1 {
-            font-family: 'Orbitron', monospace; font-size: 1.6rem; color: var(--text-primary); margin-bottom: 6px;
-            display: flex; align-items: center; justify-content: center; gap: 10px; font-weight: 900;
+        .quick-btn:hover {
+            border-color: #d4d4d8;
+            background: var(--surface);
         }
-        .mercado-header h1 .simbolo { color: var(--gold); font-size: 1.5rem; }
-        .mercado-header p { font-size: 0.8rem; color: var(--text-muted); }
 
-        .buscador-box { display: flex; gap: 10px; margin-bottom: 20px; }
-        .buscador-box input {
-            flex: 1; padding: 14px 20px; background: rgba(0,0,0,0.4); border: 1px solid var(--glass-border);
-            border-radius: 30px; color: var(--text-primary); font-size: 0.85rem; outline: none;
-            font-family: 'Inter', sans-serif; transition: var(--transition);
+        .quick-btn.purple {
+            border-color: #e9d5ff;
+            color: #7e22ce;
+            background: #faf5ff;
         }
-        .buscador-box input:focus { border-color: var(--gold); background: rgba(0,0,0,0.6); box-shadow: 0 0 0 2px rgba(212,175,55,0.2); }
-        .buscador-box input::placeholder { color: var(--text-muted); }
-        .buscador-box .btn-buscar {
-            width: 48px; height: 48px; border-radius: 50%;
-            background: linear-gradient(135deg, var(--gold), var(--gold-dark)); color: var(--space);
-            border: none; font-size: 1.1rem; font-family: 'Orbitron', monospace; font-weight: 700;
-            cursor: pointer; transition: var(--transition); display: flex; align-items: center; justify-content: center; flex-shrink: 0;
-            box-shadow: 0 4px 12px rgba(212,175,55,0.3);
-        }
-        .buscador-box .btn-buscar:hover { transform: translateY(-2px); box-shadow: var(--shadow-gold); }
 
-        /* CATEGORÍAS */
-        .categorias-scroll {
-            display: flex; gap: 8px; overflow-x: auto; padding: 4px 0 16px;
-            -webkit-overflow-scrolling: touch; scrollbar-width: none; margin-bottom: 6px;
+        /* Buscador */
+        .search-box {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 14px;
         }
-        .categorias-scroll::-webkit-scrollbar { display: none; }
-        .cat-btn {
-            flex-shrink: 0; padding: 10px 18px; background: rgba(0,0,0,0.35); border: 1px solid var(--glass-border);
-            border-radius: 20px; color: var(--text-muted); font-size: 0.75rem; cursor: pointer; transition: var(--transition);
-            display: flex; align-items: center; gap: 6px; white-space: nowrap; font-family: 'Inter', sans-serif; font-weight: 500;
-        }
-        .cat-btn:hover { border-color: var(--gold); color: var(--gold); }
-        .cat-btn.active { background: rgba(212,175,55,0.15); border-color: var(--gold); color: var(--gold); font-weight: 700; }
-        .cat-btn .simbolo { color: var(--gold); font-size: 1rem; }
 
-        /* GRID TIENDAS Y PRODUCTOS */
-        .tiendas-grid {
-            display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; margin-bottom: 24px;
+        .search-box input {
+            flex: 1;
+            padding: 12px 16px;
+            border-radius: var(--radius-md);
+            border: 1px solid var(--border);
+            background: var(--surface);
+            font-size: 0.92rem;
+            color: var(--text-main);
+            outline: none;
+            transition: border-color 0.15s ease, background 0.15s ease;
         }
-        
-        .tienda-card {
-            background: var(--glass-bg); border: 1px solid var(--glass-border); border-radius: var(--radius);
-            overflow: hidden; text-decoration: none; color: inherit; transition: var(--transition); display: flex; flex-direction: column; position: relative;
-        }
-        .tienda-card:hover { transform: translateY(-4px); border-color: var(--gold); box-shadow: var(--shadow-gold); }
 
-        .tienda-card .portada {
-            width: 100%; height: 120px; background: linear-gradient(135deg, var(--green-deep), var(--green-mid));
-            display: flex; align-items: center; justify-content: center; position: relative; overflow: hidden;
+        .search-box input::placeholder {
+            color: var(--text-muted);
         }
-        .tienda-card .portada img { width: 100%; height: 100%; object-fit: cover; }
-        .tienda-card .portada .emoji-fallback { font-size: 2.5rem; color: var(--gold); font-family: 'Orbitron', monospace; opacity: 0.5; }
-        
-        .badge-nivel {
-            position: absolute; top: 12px; right: 12px; font-size: 0.55rem; padding: 4px 10px; border-radius: 12px;
-            font-family: 'Orbitron', monospace; font-weight: 700; letter-spacing: 1px; text-transform: uppercase;
-            display: flex; align-items: center; gap: 4px;
-        }
-        .badge-nivel.max { background: linear-gradient(135deg, #a855f7, #7c3aed); color: #fff; }
-        .badge-nivel.pro { background: linear-gradient(135deg, var(--gold), var(--gold-dark)); color: var(--space); }
-        .badge-nivel.basico { background: rgba(255,255,255,0.15); color: #fff; border: 1px solid rgba(255,255,255,0.3); backdrop-filter: blur(4px); }
 
-        .badge-horario {
-            position: absolute; top: 12px; left: 12px; font-size: 0.55rem; padding: 4px 10px; border-radius: 12px;
-            font-weight: 700; display: flex; align-items: center; gap: 4px; letter-spacing: 0.5px; font-family: 'Orbitron', monospace;
-            backdrop-filter: blur(4px);
+        .search-box input:focus {
+            border-color: var(--orange);
+            background: var(--white);
         }
-        .badge-horario.abierto { background: rgba(0,214,143,0.9); color: #fff; }
-        .badge-horario.cerrado { background: rgba(255,51,102,0.9); color: #fff; }
 
-        .tienda-card .logo-wrap { margin-top: -30px; padding: 0 16px; position: relative; z-index: 2; }
-        .tienda-card .logo-wrap .logo {
-            width: 60px; height: 60px; border-radius: 16px; background: linear-gradient(135deg, var(--green-deep), var(--green-mid));
-            border: 3px solid var(--glass-bg); overflow: hidden; display: flex; align-items: center; justify-content: center;
-            font-size: 1.6rem; color: var(--gold); font-family: 'Orbitron', monospace; box-shadow: 0 6px 20px rgba(0,0,0,0.5);
+        .btn-search {
+            width: 46px;
+            height: 46px;
+            border-radius: var(--radius-pill);
+            background: var(--surface);
+            border: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            font-size: 1rem;
+            color: var(--text-main);
+            flex-shrink: 0;
         }
-        .tienda-card .logo-wrap .logo img { width: 100%; height: 100%; object-fit: cover; }
 
-        .tienda-card .info { padding: 12px 16px 16px; flex: 1; display: flex; flex-direction: column; }
-        .tienda-card .info .nombre {
-            font-family: 'Orbitron', monospace; font-size: 1rem; font-weight: 700; color: var(--text-primary);
-            margin-bottom: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        /* Categorías (Pills) */
+        .cat-scroll {
+            display: flex;
+            gap: 8px;
+            overflow-x: auto;
+            padding-bottom: 8px;
+            margin-bottom: 18px;
+            scrollbar-width: none;
         }
-        .tienda-card .info .categoria { font-size: 0.7rem; color: var(--text-muted); margin-bottom: 10px; display: flex; align-items: center; gap: 6px; font-weight: 500; }
-        .tienda-card .info .categoria .icono-cat { font-size: 0.9rem; color: var(--gold); font-family: 'Orbitron', monospace; }
 
-        .tienda-card .info .meta-row {
-            display: flex; justify-content: space-between; align-items: center; font-size: 0.7rem;
-            color: var(--text-muted); margin-bottom: 10px; gap: 8px;
+        .cat-scroll::-webkit-scrollbar {
+            display: none;
         }
-        .tienda-card .info .meta-row .rating { color: var(--gold); font-weight: 700; display: flex; align-items: center; gap: 4px; }
-        .tienda-card .info .meta-row .rating.sin-rating { color: var(--text-muted); font-weight: 500; }
-        .tienda-card .info .meta-row .pedidos { color: var(--text-muted); font-family: 'Orbitron', monospace; display: flex; align-items: center; gap: 4px; }
 
-        .tienda-card .info .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
-        .tienda-card .info .chips .chip {
-            font-size: 0.6rem; padding: 3px 10px; border-radius: 10px; font-weight: 600; letter-spacing: 0.3px;
-            display: flex; align-items: center; gap: 4px;
+        .cat-pill {
+            padding: 8px 14px;
+            border-radius: var(--radius-pill);
+            border: 1px solid var(--border);
+            background: var(--white);
+            color: var(--text-secondary);
+            font-size: 0.82rem;
+            font-weight: 600;
+            white-space: nowrap;
+            cursor: pointer;
+            transition: all 0.15s ease;
         }
-        .chip.delivery { background: rgba(0,229,255,0.12); color: var(--cyan); }
-        .chip.pickup { background: rgba(168,85,247,0.12); color: var(--purple); }
-        .chip .simbolo { font-family: 'Orbitron', monospace; }
 
-        .tienda-card .info .envio-info {
-            font-size: 0.7rem; color: var(--text-muted); display: flex; align-items: center; gap: 6px;
-            padding-top: 10px; border-top: 1px solid var(--glass-border); margin-top: auto;
+        .cat-pill.active {
+            background: var(--text-main);
+            color: var(--white);
+            border-color: var(--text-main);
         }
-        .tienda-card .info .envio-info .simbolo { color: var(--gold); font-family: 'Orbitron', monospace; }
-        .tienda-card .info .envio-info .costo { color: var(--gold); font-weight: 700; }
 
-        /* LOADING Y EMPTY STATES */
-        .loading-state { text-align: center; padding: 60px 20px; color: var(--text-muted); grid-column: 1 / -1; }
-        .loading-state .spinner {
-            width: 44px; height: 44px; border: 3px solid rgba(212, 175, 55, 0.15); border-top-color: var(--gold);
-            border-radius: 50%; animation: spin 0.8s linear infinite; margin: 0 auto 16px;
+        /* Portada y Perfil de Tienda (Estilo App Real) */
+        .store-card {
+            background: var(--white);
+            border: 1px solid var(--border);
+            border-radius: var(--radius-lg);
+            overflow: hidden;
+            margin-bottom: 24px;
+            box-shadow: var(--shadow-sm);
         }
-        @keyframes spin { to { transform: rotate(360deg); } }
+
+        .store-cover-wrap {
+            position: relative;
+            height: 175px;
+            background: #18181b;
+            overflow: hidden;
+        }
+
+        .store-cover-wrap img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+
+        .store-badge-new {
+            position: absolute;
+            bottom: 12px;
+            left: 12px;
+            background: var(--green);
+            color: var(--white);
+            font-size: 0.75rem;
+            font-weight: 700;
+            padding: 4px 10px;
+            border-radius: var(--radius-sm);
+        }
+
+        .store-top-actions {
+            position: absolute;
+            top: 12px;
+            right: 12px;
+            display: flex;
+            gap: 8px;
+        }
+
+        .icon-circle-btn {
+            width: 34px;
+            height: 34px;
+            border-radius: var(--radius-pill);
+            background: rgba(24, 24, 27, 0.65);
+            backdrop-filter: blur(6px);
+            color: var(--white);
+            border: none;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.9rem;
+            cursor: pointer;
+        }
+
+        .store-body {
+            padding: 14px 16px 16px;
+        }
+
+        .store-header-row {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 14px;
+        }
+
+        .store-avatar {
+            width: 52px;
+            height: 52px;
+            border-radius: var(--radius-md);
+            object-fit: cover;
+            border: 1px solid var(--border);
+            flex-shrink: 0;
+            background: var(--surface);
+        }
+
+        .store-meta {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .store-title {
+            font-size: 1.15rem;
+            font-weight: 800;
+            letter-spacing: -0.02em;
+            color: var(--text-main);
+        }
+
+        .store-sub {
+            font-size: 0.82rem;
+            color: var(--text-muted);
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+            margin-top: 2px;
+        }
+
+        .store-rating {
+            color: var(--text-main);
+            font-weight: 700;
+        }
+
+        /* Switch Entrega a domicilio / Recolección */
+        .delivery-mode-bar {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            background: var(--surface);
+            padding: 4px;
+            border-radius: var(--radius-md);
+            margin-bottom: 12px;
+        }
+
+        .mode-btn {
+            border: none;
+            background: transparent;
+            padding: 8px 12px;
+            border-radius: var(--radius-sm);
+            font-size: 0.84rem;
+            font-weight: 700;
+            color: var(--text-muted);
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+
+        .mode-btn.active {
+            background: var(--white);
+            color: var(--text-main);
+            box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+        }
+
+        .delivery-meta-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 0.86rem;
+            font-weight: 700;
+            color: var(--text-main);
+            padding: 4px 2px 12px;
+        }
+
+        .promo-banner-strip {
+            background: var(--surface-soft);
+            border: 1px solid #ffe2d1;
+            border-radius: var(--radius-md);
+            padding: 10px 12px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .promo-banner-text strong {
+            display: block;
+            font-size: 0.85rem;
+            font-weight: 800;
+            color: var(--orange);
+        }
+
+        .promo-banner-text span {
+            font-size: 0.76rem;
+            color: var(--text-secondary);
+        }
+
+        .promo-banner-btn {
+            background: var(--orange);
+            color: var(--white);
+            border: none;
+            border-radius: var(--radius-pill);
+            padding: 7px 14px;
+            font-size: 0.78rem;
+            font-weight: 700;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+
+        /* Secciones del Menú */
+        .menu-section {
+            margin-bottom: 28px;
+        }
+
+        .section-heading {
+            font-size: 1.15rem;
+            font-weight: 800;
+            letter-spacing: -0.02em;
+            color: var(--text-main);
+            margin-bottom: 14px;
+        }
+
+        /* Cuadrícula de Promociones (3 columnas tipo app) */
+        .promo-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 12px;
+        }
+
+        .promo-card {
+            background: var(--white);
+            border-radius: var(--radius-md);
+            display: flex;
+            flex-direction: column;
+        }
+
+        .promo-img-box {
+            position: relative;
+            aspect-ratio: 1 / 1;
+            border-radius: var(--radius-md);
+            overflow: hidden;
+            background: var(--surface);
+            margin-bottom: 8px;
+        }
+
+        .promo-img-box img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+
+        .add-btn-floating {
+            position: absolute;
+            right: 8px;
+            bottom: 8px;
+            width: 30px;
+            height: 30px;
+            border-radius: var(--radius-pill);
+            background: var(--orange);
+            color: var(--white);
+            border: 2px solid var(--white);
+            font-size: 1.1rem;
+            font-weight: 700;
+            line-height: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            box-shadow: var(--shadow-btn);
+            transition: transform 0.12s ease, background 0.15s ease;
+        }
+
+        .add-btn-floating:hover {
+            background: var(--orange-hover);
+        }
+
+        .add-btn-floating:active {
+            transform: scale(0.92);
+        }
+
+        .promo-title {
+            font-size: 0.84rem;
+            font-weight: 700;
+            color: var(--text-main);
+            margin-bottom: 4px;
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+        }
+
+        /* Lista de Platillos (Estilo limpio de referencia) */
+        .product-list {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .product-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 14px;
+            padding: 16px 0;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .product-row:last-child {
+            border-bottom: none;
+        }
+
+        .product-info {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .product-name {
+            font-size: 0.96rem;
+            font-weight: 700;
+            color: var(--text-main);
+            margin-bottom: 4px;
+        }
+
+        .product-desc {
+            font-size: 0.82rem;
+            color: var(--text-muted);
+            margin-bottom: 6px;
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+        }
+
+        .product-tag-fav {
+            display: inline-block;
+            font-size: 0.74rem;
+            font-weight: 700;
+            color: var(--green);
+            margin-bottom: 6px;
+        }
+
+        .price-block {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 2px;
+        }
+
+        .price-current {
+            font-size: 0.94rem;
+            font-weight: 800;
+            color: var(--orange);
+        }
+
+        .price-old {
+            font-size: 0.76rem;
+            color: var(--text-muted);
+            text-decoration: line-through;
+        }
+
+        .discount-pill {
+            margin-top: 3px;
+            display: inline-block;
+            background: var(--orange-light);
+            color: var(--orange);
+            font-size: 0.7rem;
+            font-weight: 800;
+            padding: 2px 7px;
+            border-radius: 6px;
+        }
+
+        .product-thumb-wrap {
+            position: relative;
+            width: 96px;
+            height: 96px;
+            flex-shrink: 0;
+            border-radius: var(--radius-md);
+            overflow: hidden;
+            background: var(--surface);
+        }
+
+        .product-thumb-wrap img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
 
         .empty-state {
-            text-align: center; padding: 60px 20px; color: var(--text-muted); background: var(--glass-bg);
-            border: 1px solid var(--glass-border); border-radius: var(--radius-xl); grid-column: 1 / -1;
+            text-align: center;
+            padding: 36px 16px;
+            color: var(--text-muted);
+            font-size: 0.9rem;
+            background: var(--surface);
+            border-radius: var(--radius-md);
         }
-        .empty-state .icon { font-size: 3.5rem; display: block; margin-bottom: 16px; color: var(--gold); opacity: 0.4; font-family: 'Orbitron', monospace; }
-        .empty-state h3 { font-family: 'Orbitron', monospace; color: var(--text-secondary); font-size: 1.1rem; margin-bottom: 8px; }
-        .empty-state p { font-size: 0.85rem; margin-bottom: 24px; }
-        .empty-state .btn-cta {
-            display: inline-flex; align-items: center; gap: 8px; padding: 12px 28px;
-            background: linear-gradient(135deg, var(--gold), var(--gold-dark)); color: var(--space); border: none;
-            border-radius: 30px; font-family: 'Orbitron', monospace; font-weight: 700; font-size: 0.8rem;
-            cursor: pointer; text-decoration: none; transition: var(--transition);
-        }
-        .empty-state .btn-cta:hover { transform: translateY(-2px); box-shadow: var(--shadow-gold); }
 
-        /* CTAs */
-        .cta-box {
-            background: linear-gradient(135deg, rgba(212,175,55,0.1), rgba(15,45,26,0.5));
-            border: 1px solid rgba(212,175,55,0.3); border-radius: var(--radius-xl); padding: 24px; margin-bottom: 16px;
-            display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap;
-        }
-        .cta-box.repartidor { background: linear-gradient(135deg, rgba(168,85,247,0.1), rgba(15,45,26,0.5)); border-color: rgba(168,85,247,0.3); }
-        .cta-box .texto { flex: 1; min-width: 200px; }
-        .cta-box .titulo {
-            font-family: 'Orbitron', monospace; font-size: 1rem; color: var(--gold); font-weight: 700;
-            margin-bottom: 6px; display: flex; align-items: center; gap: 8px;
-        }
-        .cta-box.repartidor .titulo { color: var(--purple); }
-        .cta-box .subtitulo { font-size: 0.8rem; color: var(--text-muted); line-height: 1.5; }
-        .cta-box .btn-accion {
-            padding: 12px 24px; background: linear-gradient(135deg, var(--gold), var(--gold-dark)); color: var(--space);
-            border: none; border-radius: 30px; font-family: 'Orbitron', monospace; font-weight: 700; font-size: 0.8rem;
-            cursor: pointer; text-decoration: none; transition: var(--transition); white-space: nowrap;
-            display: inline-flex; align-items: center; gap: 6px;
-        }
-        .cta-box.repartidor .btn-accion { background: linear-gradient(135deg, var(--purple), #7c3aed); color: #fff; }
-        .cta-box .btn-accion:hover { transform: translateY(-2px); box-shadow: var(--shadow-gold); }
+        @media (max-width: 540px) {
+            .promo-grid {
+                grid-template-columns: repeat(3, 1fr);
+                gap: 8px;
+            }
 
-        .footer {
-            margin-top: 40px; padding-top: 20px; border-top: 1px solid var(--glass-border);
-            display: flex; flex-direction: column; align-items: center; gap: 8px;
-            font-size: 0.75rem; color: var(--text-muted); text-align: center;
-        }
-        .footer .brand { color: var(--gold); font-weight: 600; }
-        .footer .network-tag { font-size: 0.7rem; opacity: 0.5; display: flex; align-items: center; gap: 4px; }
+            .store-cover-wrap {
+                height: 150px;
+            }
 
-        /* TOAST Y BANNER */
-        .toast {
-            position: fixed; bottom: 30px; right: 20px; background: var(--green-deep); border: 1px solid var(--gold);
-            color: var(--gold); padding: 14px 24px; border-radius: 12px; font-size: 0.85rem;
-            transform: translateY(100px); opacity: 0; transition: all 0.4s ease; z-index: 99999;
-            max-width: 320px; pointer-events: none; box-shadow: 0 10px 30px rgba(0,0,0,0.5);
-        }
-        .toast.show { transform: translateY(0); opacity: 1; }
-        .toast.error { border-color: var(--danger); color: var(--danger); }
-
-        /* TEMA DÍA */
-        html.tema-dia, html[data-tema="dia"] {
-            --space: #f5f7fa; --text-primary: #1a2332; --text-secondary: #4a5568; --text-muted: #718096;
-            --glass-bg: rgba(255, 255, 255, 0.9); --glass-border: rgba(0, 0, 0, 0.1);
-        }
-        html.tema-dia body, html[data-tema="dia"] body {
-            background: #f5f7fa !important; background-image: none !important; color: var(--text-primary) !important;
-        }
-        html.tema-dia .nebula, html[data-tema="dia"] .nebula { display: none !important; }
-        html.tema-dia .header, html[data-tema="dia"] .header { background: rgba(255, 255, 255, 0.95) !important; border-bottom-color: rgba(0, 0, 0, 0.1) !important; }
-        html.tema-dia .logo-text, html[data-tema="dia"] .logo-text { color: var(--text-primary) !important; }
-        html.tema-dia .main-nav, html[data-tema="dia"] .main-nav { background: rgba(255, 255, 255, 0.7) !important; border-color: rgba(0, 0, 0, 0.1) !important; }
-        html.tema-dia .main-nav .nav-link, html[data-tema="dia"] .main-nav .nav-link { color: #718096 !important; }
-        html.tema-dia .main-nav .nav-link.active, html[data-tema="dia"] .main-nav .nav-link.active { background: rgba(212, 175, 55, 0.15) !important; color: var(--gold) !important; }
-        html.tema-dia .buscador-box input, html[data-tema="dia"] .buscador-box input { background: #fff !important; border-color: rgba(0,0,0,0.1) !important; }
-        html.tema-dia .tienda-card, html[data-tema="dia"] .tienda-card { background: #fff; border-color: rgba(0,0,0,0.08); }
-
-        @media (max-width: 600px) {
-            .mercado-header h1 { font-size: 1.4rem; }
-            .tiendas-grid { grid-template-columns: 1fr; gap: 12px; }
-            .cta-box { flex-direction: column; align-items: stretch; text-align: center; padding: 20px; }
-            .cta-box .btn-accion { width: 100%; justify-content: center; }
-            .buscador-box input { padding: 12px 16px; font-size: 0.8rem; }
-            .buscador-box .btn-buscar { width: 44px; height: 44px; }
+            .product-thumb-wrap {
+                width: 88px;
+                height: 88px;
+            }
         }
     </style>
 </head>
 <body>
+    <header class="app-header">
+        <a href="index.html" class="logo">Csariel's <span>Mercado</span></a>
+        <div class="token-badge" id="tokenBalance">0 ES.TOKS</div>
+    </header>
 
-    <div class="nebula nebula-1" aria-hidden="true"></div>
-    <div class="nebula nebula-2" aria-hidden="true"></div>
-    <div class="nebula nebula-3" aria-hidden="true"></div>
+    <nav class="nav-scroll" aria-label="Navegación principal">
+        <a href="index.html">Inicio</a>
+        <a href="mercado.html" class="active">Mercado</a>
+        <a href="pedidos.html">Mis pedidos</a>
+        <a href="tienda.html">Mi tienda</a>
+        <a href="repartidor.html">Repartidor</a>
+    </nav>
 
-    <div class="app">
+    <main class="main-container">
+        <div class="quick-actions">
+            <a href="pedidos.html" class="quick-btn">Mis pedidos</a>
+            <a href="tienda.html" class="quick-btn">Mi tienda</a>
+            <a href="repartidor.html" class="quick-btn purple">Ser repartidor</a>
+        </div>
 
-        <header class="header">
-            <a href="/" class="logo" aria-label="Ir a la página de inicio">
-                <span class="logo-hex">◈</span>
-                <span class="logo-text">Csariel<span>'s</span></span>
-                <span class="logo-badge">✦ WEB3</span>
-            </a>
-            <div class="header-actions">
-                <span class="token-badge" onclick="verTokens()">
-                    ◈ <span id="tokenBadgeCantidad">0</span> Es.stoks
-                </span>
+        <div class="search-box">
+            <input type="search" id="searchInput" placeholder="Buscar en el menú o tiendas..." autocomplete="off" />
+            <button type="button" class="btn-search" id="clearSearchBtn" aria-label="Limpiar búsqueda">⌕</button>
+        </div>
+
+        <div class="cat-scroll" id="categoryPills">
+            <button type="button" class="cat-pill active" data-category="all">Todo</button>
+            <button type="button" class="cat-pill" data-category="Promociones">Promociones</button>
+            <button type="button" class="cat-pill" data-category="Hamburguesas">Hamburguesas</button>
+            <button type="button" class="cat-pill" data-category="Hot Dogs">Hot Dogs</button>
+            <button type="button" class="cat-pill" data-category="Molletes y Snacks">Molletes y Snacks</button>
+        </div>
+
+        <!-- Perfil de Comercio -->
+        <section class="store-card" aria-label="Detalle del comercio">
+            <div class="store-cover-wrap">
+                <img src="https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=1000&q=80" alt="Portada del comercio">
+                <span class="store-badge-new">Nueva</span>
+                <div class="store-top-actions">
+                    <button type="button" class="icon-circle-btn" id="favStoreBtn" aria-label="Guardar favorito">♡</button>
+                    <button type="button" class="icon-circle-btn" id="shareStoreBtn" aria-label="Compartir tienda">↗</button>
+                </div>
             </div>
-        </header>
 
-        <nav class="main-nav" aria-label="Navegación principal">
-            <a href="/" class="nav-link"><span class="nav-simbolo">◈</span> Inicio</a>
-            <a href="/features/muro/muro.html" class="nav-link"><span class="nav-simbolo">◆</span> Muro</a>
-            <a href="/features/perfil/perfil.html" class="nav-link"><span class="nav-simbolo">◇</span> Perfil</a>
-            <a href="/features/contactos/contactos.html" class="nav-link"><span class="nav-simbolo">●</span> Contactos</a>
-            <a href="/features/live/live.html" class="nav-link live"><span class="nav-simbolo">◉</span> Live</a>
-            <a href="/features/internet/internet.html" class="nav-link"><span class="nav-simbolo">◆</span> Internet</a>
-            <a href="/features/videos/videos.html" class="nav-link"><span class="nav-simbolo">◇</span> Videos</a>
-            <a href="/features/grupos/grupos.html" class="nav-link"><span class="nav-simbolo">◆</span> Grupos</a>
-            <a href="/features/mercado/index.html" class="nav-link active"><span class="nav-simbolo">◈</span> Mercado</a>
-        </nav>
+            <div class="store-body">
+                <div class="store-header-row">
+                    <img src="https://images.unsplash.com/photo-1550547660-d9450f859349?auto=format&fit=crop&w=200&q=80" alt="Logo del comercio" class="store-avatar">
+                    <div class="store-meta">
+                        <h1 class="store-title">Hamburguesas Del Flaco</h1>
+                        <div class="store-sub">
+                            <span>Hamburguesas, Hot Dogs</span>
+                            <span>·</span>
+                            <span class="store-rating">★ 4.7 (10+)</span>
+                        </div>
+                    </div>
+                </div>
 
-        <div class="quick-buttons">
-            <a href="/features/mercado/mis-pedidos.html" class="quick-btn">
-                <span class="simbolo">◇</span> <span data-clave="mercado_mis_pedidos">Mis pedidos</span>
-            </a>
-            <a href="/features/mercado/vendedor/panel.html" class="quick-btn">
-                <span class="simbolo">◆</span> <span data-clave="mercado_mi_tienda">Mi tienda</span>
-            </a>
-            <button type="button" class="quick-btn repartidor" id="btnSoyRepartidor" onclick="irARepartidor()">
-                <span class="simbolo">✦</span> <span id="txtBtnRepartidor" data-clave="mercado_soy_repartidor">Ser repartidor</span>
-            </button>
-        </div>
+                <div class="delivery-mode-bar" role="tablist" aria-label="Tipo de entrega">
+                    <button type="button" class="mode-btn active" data-mode="delivery">Entrega a domicilio</button>
+                    <button type="button" class="mode-btn" data-mode="pickup">Recolección (0.4 km)</button>
+                </div>
 
-        <div class="mercado-header">
-            <h1><span class="simbolo">◈</span> <span data-clave="mercado_titulo">Mercado</span></h1>
-            <p data-clave="mercado_subtitulo">Descubre tiendas y productos cerca de ti</p>
-        </div>
+                <div class="delivery-meta-row">
+                    <span id="etaLabel">15 - 25 min</span>
+                    <span id="feeLabel">MX$11.00</span>
+                </div>
 
-        <div class="buscador-box">
-            <input
-                type="text"
-                id="inputBusqueda"
-                placeholder="Buscar tiendas o productos..."
-                data-placeholder="mercado_buscar_placeholder"
-                onkeypress="if(event.key==='Enter') buscar()"
-            />
-            <button type="button" class="btn-buscar" onclick="buscar()" aria-label="Buscar">◆</button>
-        </div>
-
-        <div class="categorias-scroll" id="categoriasScroll"></div>
-
-        <section class="productos-seccion" id="productosSeccion" hidden aria-label="Productos">
-            <div class="productos-titulo" data-clave="mercado_productos_titulo" style="font-family:Orbitron; font-size:0.9rem; color:var(--gold); margin-bottom:12px;">Productos</div>
-            <div class="productos-grid" id="productosGrid" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(200px,1fr)); gap:12px; margin-bottom:24px;"></div>
+                <div class="promo-banner-strip">
+                    <div class="promo-banner-text">
+                        <strong>Beneficios en cada pedido</strong>
+                        <span>Acumula ES.TOKS y aprovecha descuentos directos en combos.</span>
+                    </div>
+                    <button type="button" class="promo-banner-btn" id="jumpPromosBtn">Ver promos</button>
+                </div>
+            </div>
         </section>
 
-        <div class="tiendas-grid" id="tiendasGrid">
-            <!-- Aquí se inyectan las tiendas o el spinner -->
+        <!-- Promociones -->
+        <section class="menu-section" id="sec-promociones" data-section="Promociones">
+            <h2 class="section-heading">Promociones</h2>
+            <div class="promo-grid" id="promoGrid"></div>
+        </section>
+
+        <!-- Hamburguesas -->
+        <section class="menu-section" id="sec-hamburguesas" data-section="Hamburguesas">
+            <h2 class="section-heading">Hamburguesas</h2>
+            <div class="product-list" data-list="Hamburguesas"></div>
+        </section>
+
+        <!-- Hot Dogs -->
+        <section class="menu-section" id="sec-hotdogs" data-section="Hot Dogs">
+            <h2 class="section-heading">Hot Dogs</h2>
+            <div class="product-list" data-list="Hot Dogs"></div>
+        </section>
+
+        <!-- Molletes y Snacks -->
+        <section class="menu-section" id="sec-snacks" data-section="Molletes y Snacks">
+            <h2 class="section-heading">Molletes y Snacks</h2>
+            <div class="product-list" data-list="Molletes y Snacks"></div>
+        </section>
+
+        <div class="empty-state" id="emptyState" style="display: none;">
+            No se encontraron productos con ese filtro.
         </div>
-
-        <div class="cta-box">
-            <div class="texto">
-                <div class="titulo"><span class="simbolo">◆</span> <span data-clave="mercado_cta_vendedor_titulo">¿Tienes un negocio?</span></div>
-                <div class="subtitulo" data-clave="mercado_cta_vendedor">
-                    Abre tu tienda en el Mercado y empieza a vender con cripto.
-                </div>
-            </div>
-            <a href="/features/mercado/vendedor/panel.html" class="btn-accion">
-                <span class="simbolo">✦</span> <span data-clave="mercado_abrir_tienda">Abrir mi tienda</span>
-            </a>
-        </div>
-
-        <div class="cta-box repartidor">
-            <div class="texto">
-                <div class="titulo"><span class="simbolo">✦</span> <span data-clave="mercado_cta_repartidor_titulo">¿Quieres ganar dinero?</span></div>
-                <div class="subtitulo" data-clave="mercado_cta_repartidor_desc">
-                    Regístrate como repartidor y empieza a ganar entregando pedidos en tu ciudad.
-                </div>
-            </div>
-            <button type="button" class="btn-accion" onclick="irARepartidor()" id="btnCtaRepartidor">
-                <span class="simbolo">✦</span> <span data-clave="mercado_cta_repartidor_btn">Registrarme como repartidor</span>
-            </button>
-        </div>
-
-        <footer class="footer">
-            <span><span class="brand">© Csariel's</span> · Sabor al Paladar · WEB3</span>
-            <span class="network-tag">⚡ Polygon</span>
-        </footer>
-
-    </div>
-
-    <div class="toast" id="toast" role="alert" aria-live="polite"></div>
-
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-    <script src="/features/shared/js/idiomas.js"></script>
+    </main>
 
     <script>
-    var CONFIG_LEGAL = {
-        nombre_comercial: 'Csariel\'s',
-        nombre_ecosistema: 'Csariel\'s Ecosystem',
-        slogan: 'Sabor al Paladar · Repostería Fina · Web3',
-        razon_social: '',
-        rfc: '',
-        email_contacto: '',
-        sitio_web: '',
-        pais_operacion: 'México',
-        ciudad_operacion: 'Puebla'
-    };
-
-    var supabaseUrl = 'https://zultnlogdoajehbswlih.supabase.co';
-    var supabaseKey = 'sb_publishable_S3jONAz3mRO4JKBRhUdI1A_-nsyVhKu';
-    var sb = window.supabaseClient || window.supabase.createClient(supabaseUrl, supabaseKey);
-    window.supabaseClient = sb;
-
-    var sessionUser = null;
-    var tiendasCache = [];
-    var categoriasCache = [];
-    var filtroCategoria = null;
-    var filtroBusqueda = '';
-    var estadoRepartidor = null;
-    var busquedaToken = 0;
-    var aplicandoTraduccion = false;
-
-    // Manejo de errores global
-    window.addEventListener('error', function (event) {
-        console.warn('Error capturado:', event.message);
-    });
-    window.addEventListener('unhandledrejection', function (event) {
-        console.warn('Promesa rechazada:', event.reason);
-    });
-
-    function showToast(mensaje, tipo) {
-        try {
-            var toastEl = document.getElementById('toast');
-            if (!toastEl) return;
-            toastEl.textContent = mensaje;
-            toastEl.className = 'toast show';
-            if (tipo === 'error') toastEl.classList.add('error');
-            clearTimeout(toastEl._timeout);
-            toastEl._timeout = setTimeout(function() { toastEl.classList.remove('show'); }, 3000);
-        } catch (e) { console.warn(e); }
-    }
-
-    function escapeHTML(texto) {
-        if (texto === null || texto === undefined) return '';
-        return String(texto).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-    }
-
-    function urlSegura(url) {
-        return (typeof url === 'string' && /^https:\/\/[^\s"'<>]+$/i.test(url)) ? url : null;
-    }
-
-    function formatearPrecio(n) { return '$' + parseFloat(n || 0).toFixed(2); }
-
-    function esIngles() {
-        try {
-            if (typeof window.obtenerCodigoIdiomaActual === 'function') {
-                return String(window.obtenerCodigoIdiomaActual() || '').toLowerCase().indexOf('en') === 0;
+        const MENU_ITEMS = [
+            {
+                id: 'promo-papas',
+                section: 'Promociones',
+                name: 'Orden de Papas a La Francesa',
+                desc: 'Papas crujientes recién preparadas con sazonador de la casa.',
+                price: 50.16,
+                oldPrice: 66.00,
+                discount: '24% OFF',
+                isPromoCard: true,
+                image: 'https://images.unsplash.com/photo-1573080496219-bb080dd4f877?auto=format&fit=crop&w=500&q=80'
+            },
+            {
+                id: 'promo-clasica',
+                section: 'Promociones',
+                name: 'Clásica',
+                desc: 'Carne con la receta de la casa, queso americano, lechuga fresca y aderezo.',
+                price: 60.52,
+                oldPrice: 89.00,
+                discount: '32% OFF',
+                isPromoCard: true,
+                image: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=500&q=80'
+            },
+            {
+                id: 'promo-hotdogs',
+                section: 'Promociones',
+                name: 'Hot Dogs',
+                desc: '2 piezas de hot dogs acompañados de cebolla, jitomate, chiles y papas.',
+                price: 58.80,
+                oldPrice: 84.00,
+                discount: '30% OFF',
+                isPromoCard: true,
+                image: 'https://images.unsplash.com/photo-1619740455993-9e612b1af08a?auto=format&fit=crop&w=500&q=80'
+            },
+            {
+                id: 'burg-clasica',
+                section: 'Hamburguesas',
+                name: 'Clásica',
+                desc: 'Carne con la receta de la casa, queso americano, lechuga fresca, jitomate y cebolla.',
+                price: 60.52,
+                oldPrice: 89.00,
+                discount: '32% OFF',
+                favoriteTag: '',
+                image: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=500&q=80'
+            },
+            {
+                id: 'burg-hawaiana',
+                section: 'Hamburguesas',
+                name: 'Hawaiana',
+                desc: 'Jamón ahumado, piña caramelizada a la plancha, queso americano y aderezo.',
+                price: 65.86,
+                oldPrice: 89.00,
+                discount: '26% OFF',
+                favoriteTag: '#1 en favoritos',
+                image: 'https://images.unsplash.com/photo-1550547660-d9450f859349?auto=format&fit=crop&w=500&q=80'
+            },
+            {
+                id: 'burg-combo',
+                section: 'Hamburguesas',
+                name: 'Hamburguesa / Papas',
+                desc: 'Combo para 1: Hawaiana + Orden de Papas a La Francesa.',
+                price: 99.20,
+                oldPrice: 155.00,
+                discount: '36% OFF',
+                favoriteTag: '',
+                image: 'https://images.unsplash.com/photo-1594212699903-ec8a3eca50f5?auto=format&fit=crop&w=500&q=80'
+            },
+            {
+                id: 'hd-dos-piezas',
+                section: 'Hot Dogs',
+                name: 'Hot Dogs',
+                desc: '2 piezas de hot dogs acompañados de cebolla, jitomate y papas a la francesa.',
+                price: 58.80,
+                oldPrice: 84.00,
+                discount: '30% OFF',
+                favoriteTag: '',
+                image: 'https://images.unsplash.com/photo-1619740455993-9e612b1af08a?auto=format&fit=crop&w=500&q=80'
+            },
+            {
+                id: 'hd-combo-jochos',
+                section: 'Hot Dogs',
+                name: 'Jochos Combo',
+                desc: 'Combo para 1: 2 Hot Dogs + Orden de Papas a La Francesa y chiles.',
+                price: 90.00,
+                oldPrice: 150.00,
+                discount: '40% OFF',
+                favoriteTag: '#1 en favoritos',
+                image: 'https://images.unsplash.com/photo-1612392062422-ef19b42f74df?auto=format&fit=crop&w=500&q=80'
+            },
+            {
+                id: 'snack-sincronizadas',
+                section: 'Molletes y Snacks',
+                name: 'Sincronizadas',
+                desc: 'Sincronizadas de jamón y queso manchego, acompañadas de salsa y crema.',
+                price: 59.20,
+                oldPrice: 74.00,
+                discount: '20% OFF',
+                favoriteTag: '',
+                image: 'https://images.unsplash.com/photo-1528735602780-2552fd46c7af?auto=format&fit=crop&w=500&q=80'
             }
-        } catch (e) {}
-        return false;
-    }
+        ];
 
-    function nombreCategoria(c) {
-        if (!c) return 'General';
-        if (esIngles() && c.nombre_en) return c.nombre_en;
-        return c.nombre;
-    }
+        const formatMXN = (val) => `MX$${Number(val).toFixed(2)}`;
 
-    function primeraFoto(fotos) {
-        var lista = Array.isArray(fotos) ? fotos : [];
-        for (var i = 0; i < lista.length; i++) {
-            var f = lista[i];
-            var u = typeof f === 'string' ? f : (f && typeof f.url === 'string' ? f.url : null);
-            if (urlSegura(u)) return u;
-        }
-        return null;
-    }
+        function renderMenu(filterCat = 'all', query = '') {
+            const q = query.trim().toLowerCase();
+            const promoGrid = document.getElementById('promoGrid');
+            promoGrid.innerHTML = '';
 
-    function tiendaEstaAbierta(tienda) {
-        if (!tienda || !tienda.horario_apertura || !tienda.horario_cierre) return null;
-        try {
-            var ahora = new Date();
-            var ahoraMin = ahora.getHours() * 60 + ahora.getMinutes();
-            var ap = String(tienda.horario_apertura).split(':');
-            var ci = String(tienda.horario_cierre).split(':');
-            var apMin = parseInt(ap[0], 10) * 60 + parseInt(ap[1] || 0, 10);
-            var ciMin = parseInt(ci[0], 10) * 60 + parseInt(ci[1] || 0, 10);
-            if (isNaN(apMin) || isNaN(ciMin)) return null;
-            if (ciMin < apMin) return ahoraMin >= apMin || ahoraMin <= ciMin;
-            return ahoraMin >= apMin && ahoraMin <= ciMin;
-        } catch (e) { return null; }
-    }
-
-    function infoEnvio(tienda) {
-        var envio = parseFloat(tienda && tienda.envio_mxn ? tienda.envio_mxn : 0);
-        if (envio > 0) return { tipo: 'app', texto: formatearPrecio(envio), clase: 'costo' };
-        return { tipo: 'efectivo', texto: 'A coordinar', clase: '' };
-    }
-
-    async function cargarUsuarioActual() {
-        try {
-            var result = await sb.auth.getSession();
-            var session = result && result.data ? result.data.session : null;
-            if (!session || !session.user) { sessionUser = null; return null; }
-            sessionUser = session.user;
-            var u = await sb.from('usuarios').select('nombre, handle, tokens').eq('id', session.user.id).maybeSingle();
-            if (!u.error && u.data) {
-                var badge = document.getElementById('tokenBadgeCantidad');
-                if (badge) badge.textContent = u.data.tokens || 0;
-            }
-            return u.data || null;
-        } catch (e) { return null; }
-    }
-
-    async function verificarEstadoRepartidor() {
-        if (!sessionUser) { estadoRepartidor = 'no_logueado'; return null; }
-        try {
-            var result = await sb.from('mercado_repartidores').select('id, estado_verificacion').eq('usuario_id', sessionUser.id).maybeSingle();
-            if (result.error) throw result.error;
-            if (!result.data) { estadoRepartidor = 'no_registrado'; return null; }
-            estadoRepartidor = result.data.estado_verificacion || 'pendiente_registro';
-            return result.data;
-        } catch (e) { estadoRepartidor = 'no_registrado'; return null; }
-    }
-
-    function actualizarBotonRepartidor() {
-        var btn = document.getElementById('btnSoyRepartidor');
-        var btnCta = document.getElementById('btnCtaRepartidor');
-        var txt = document.getElementById('txtBtnRepartidor');
-        if (!btn || !txt) return;
-        
-        if (estadoRepartidor === 'activo') {
-            txt.textContent = 'Mi panel';
-            btn.classList.add('verificado');
-            if (btnCta) btnCta.innerHTML = '<span class="simbolo" style="color:inherit;">✦</span> Ir a mi panel de repartidor';
-        } else if (estadoRepartidor === 'procesando' || estadoRepartidor === 'revision_manual') {
-            txt.textContent = 'Ver estado';
-            if (btnCta) btnCta.innerHTML = '<span class="simbolo" style="color:inherit;">✧</span> Ver estado de verificación';
-        } else if (estadoRepartidor === 'rechazado') {
-            txt.textContent = 'Reintentar registro';
-            if (btnCta) btnCta.innerHTML = '<span class="simbolo" style="color:inherit;">✶</span> Reintentar registro como repartidor';
-        } else {
-            txt.textContent = 'Ser repartidor';
-            if (btnCta) btnCta.innerHTML = '<span class="simbolo" style="color:inherit;">✦</span> <span data-clave="mercado_cta_repartidor_btn">Registrarme como repartidor</span>';
-        }
-    }
-
-    async function irARepartidor() {
-        if (!sessionUser) {
-            showToast('◆ Inicia sesión para ser repartidor', 'warning');
-            setTimeout(function () { window.location.href = '/'; }, 1500);
-            return;
-        }
-        await verificarEstadoRepartidor();
-        actualizarBotonRepartidor();
-        if (estadoRepartidor === 'activo') window.location.href = '/features/mercado/repartidor/panel.html';
-        else if (estadoRepartidor === 'procesando' || estadoRepartidor === 'revision_manual' || estadoRepartidor === 'rechazado') window.location.href = '/features/mercado/repartidor/estado-verificacion.html';
-        else window.location.href = '/features/mercado/repartidor/registro.html';
-    }
-
-    async function cargarCategorias() {
-        try {
-            var result = await sb.from('mercado_categorias').select('id, slug, nombre, nombre_en, icono, orden').eq('activa', true).order('orden', { ascending: true });
-            if (result.error) throw result.error;
-            categoriasCache = Array.isArray(result.data) ? result.data : [];
-            return categoriasCache;
-        } catch (e) { categoriasCache = []; return []; }
-    }
-
-    function renderCategorias() {
-        var scroll = document.getElementById('categoriasScroll');
-        if (!scroll) return;
-        var html = '<button type="button" class="cat-btn' + (!filtroCategoria ? ' active' : '') + '" onclick="filtrarCategoria(null, this)"><span class="simbolo">◈</span> <span data-clave="mercado_todas">Todas</span></button>';
-        categoriasCache.forEach(function (c) {
-            var catId = Number(c.id);
-            if (!catId || isNaN(catId)) return;
-            var icono = c.icono && c.icono.length <= 2 ? c.icono : '◆';
-            var activa = filtroCategoria === catId ? ' active' : '';
-            html += '<button type="button" class="cat-btn' + activa + '" onclick="filtrarCategoria(' + catId + ', this)"><span class="simbolo">' + escapeHTML(icono) + '</span> ' + escapeHTML(nombreCategoria(c)) + '</button>';
-        });
-        scroll.innerHTML = html;
-    }
-
-    async function cargarProductos(token) {
-        var seccion = document.getElementById('productosSeccion');
-        var grid = document.getElementById('productosGrid');
-        if (!seccion || !grid) return;
-        var q = filtroBusqueda.replace(/[%,()*]/g, ' ').trim();
-        if (!q) { seccion.hidden = true; grid.innerHTML = ''; return; }
-
-        try {
-            var query = sb.from('mercado_productos').select('id, tienda_id, categoria_id, nombre, precio_mxn, precio_promocion, stock, stock_ilimitado, fotos, destacado').eq('activo', true).ilike('nombre', '%' + q + '%').order('destacado', { ascending: false }).limit(24);
-            if (filtroCategoria) query = query.eq('categoria_id', filtroCategoria);
-            var res = await query;
-            if (res.error) throw res.error;
-            if (token !== busquedaToken) return;
-            var productos = Array.isArray(res.data) ? res.data : [];
-            var idsTienda = Array.from(new Set(productos.map(function (p) { return p.tienda_id; }).filter(Boolean)));
-            var tiendasMap = {};
-            if (idsTienda.length) {
-                var rt = await sb.from('mercado_tiendas').select('id, nombre_negocio, estado').in('id', idsTienda).eq('estado', 'activa');
-                if (rt.error) throw rt.error;
-                (rt.data || []).forEach(function (t) { tiendasMap[t.id] = t; });
-            }
-            if (token !== busquedaToken) return;
-            productos = productos.filter(function (p) { return tiendasMap[p.tienda_id]; });
-            if (!productos.length) { seccion.hidden = true; grid.innerHTML = ''; return; }
-
-            var html = '';
-            productos.forEach(function (p) {
-                var tienda = tiendasMap[p.tienda_id];
-                var foto = urlSegura(primeraFoto(p.fotos));
-                var precio = parseFloat(p.precio_mxn || 0);
-                var promo = p.precio_promocion !== null && p.precio_promocion !== undefined ? parseFloat(p.precio_promocion) : null;
-                var sinStock = !p.stock_ilimitado && Number(p.stock || 0) <= 0;
-                var fotoHTML = foto ? '<img src="' + escapeHTML(foto) + '" alt="" onerror="this.remove()" />' : '<span class="sin-foto" style="font-size:2rem;color:var(--gold);opacity:0.5;">◈</span>';
-                var precioHTML = (promo !== null && promo > 0 && promo < precio) ? '<s style="color:var(--text-muted);font-size:0.7rem;margin-right:6px;">' + formatearPrecio(precio) + '</s>' + formatearPrecio(promo) : formatearPrecio(precio);
-
-                html += '<a href="/features/mercado/tienda.html?id=' + Number(p.tienda_id) + '" style="text-decoration:none; color:inherit; display:block; background:var(--glass-bg); border:1px solid var(--glass-border); border-radius:var(--radius); overflow:hidden; transition:var(--transition);">' +
-                    '<div style="height:110px; background:var(--green-deep); display:flex; align-items:center; justify-content:center; overflow:hidden;">' + fotoHTML + '</div>' +
-                    '<div style="padding:10px 12px 12px;">' +
-                        '<div style="font-size:0.85rem; font-weight:600; margin-bottom:3px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">' + escapeHTML(p.nombre) + '</div>' +
-                        '<div style="font-size:0.65rem; color:var(--text-muted); margin-bottom:6px;">' + escapeHTML(tienda.nombre_negocio) + '</div>' +
-                        '<div style="font-family:Orbitron; font-size:0.85rem; color:var(--gold); font-weight:700;">' + precioHTML + '</div>' +
-                        '<div style="font-size:0.6rem; color:' + (sinStock ? 'var(--danger)' : 'var(--text-muted)') + '; margin-top:4px;">' + (sinStock ? 'Agotado' : (p.stock_ilimitado ? 'Disponible' : 'Stock: ' + Number(p.stock || 0))) + '</div>' +
-                    '</div>' +
-                '</a>';
+            document.querySelectorAll('.product-list').forEach((list) => {
+                list.innerHTML = '';
             });
-            grid.innerHTML = html;
-            seccion.hidden = false;
-        } catch (e) {
-            if (token === busquedaToken) { seccion.hidden = true; grid.innerHTML = ''; }
+
+            const filtered = MENU_ITEMS.filter((item) => {
+                const matchesCat = filterCat === 'all' || item.section === filterCat;
+                const matchesQuery =
+                    !q ||
+                    item.name.toLowerCase().includes(q) ||
+                    item.desc.toLowerCase().includes(q) ||
+                    item.section.toLowerCase().includes(q);
+                return matchesCat && matchesQuery;
+            });
+
+            filtered.forEach((item) => {
+                if (item.isPromoCard) {
+                    const card = document.createElement('article');
+                    card.className = 'promo-card';
+                    card.innerHTML = `
+                        <div class="promo-img-box">
+                            <img src="${item.image}" alt="${item.name}" loading="lazy">
+                            <button type="button" class="add-btn-floating" data-id="${item.id}" aria-label="Agregar ${item.name}">+</button>
+                        </div>
+                        <div class="promo-title">${item.name}</div>
+                        <div class="price-block">
+                            <span class="price-current">${formatMXN(item.price)}</span>
+                            <span class="price-old">${formatMXN(item.oldPrice)}</span>
+                            <span class="discount-pill">${item.discount}</span>
+                        </div>
+                    `;
+                    promoGrid.appendChild(card);
+                } else {
+                    const targetList = document.querySelector(`.product-list[data-list="${item.section}"]`);
+                    if (!targetList) return;
+                    const row = document.createElement('article');
+                    row.className = 'product-row';
+                    row.innerHTML = `
+                        <div class="product-info">
+                            <div class="product-name">${item.name}</div>
+                            <p class="product-desc">${item.desc}</p>
+                            ${item.favoriteTag ? `<div class="product-tag-fav">${item.favoriteTag}</div>` : ''}
+                            <div class="price-block">
+                                <span class="price-current">${formatMXN(item.price)}</span>
+                                <span class="price-old">${formatMXN(item.oldPrice)}</span>
+                                <span class="discount-pill">${item.discount}</span>
+                            </div>
+                        </div>
+                        <div class="product-thumb-wrap">
+                            <img src="${item.image}" alt="${item.name}" loading="lazy">
+                            <button type="button" class="add-btn-floating" data-id="${item.id}" aria-label="Agregar ${item.name}">+</button>
+                        </div>
+                    `;
+                    targetList.appendChild(row);
+                }
+            });
+
+            let visibleSections = 0;
+            document.querySelectorAll('.menu-section').forEach((sec) => {
+                const secName = sec.getAttribute('data-section');
+                const hasItems = filtered.some((i) => i.section === secName);
+                sec.style.display = hasItems ? 'block' : 'none';
+                if (hasItems) visibleSections++;
+            });
+
+            document.getElementById('emptyState').style.display = visibleSections === 0 ? 'block' : 'none';
         }
-    }
 
-    async function cargarTiendas(token) {
-        var grid = document.getElementById('tiendasGrid');
-        if (!grid) return;
-        // Spinner inicial moderno
-        grid.innerHTML = '<div class="loading-state"><div class="spinner"></div><p data-clave="mercado_cargando_tiendas">Cargando tiendas...</p></div>';
-
-        try {
-            var query = sb.from('mercado_tiendas').select('id, slug, nombre_negocio, descripcion, categoria_id, logo_url, portada_url, horario_apertura, horario_cierre, acepta_delivery, acepta_pickup, nivel, activa_hasta, estado, total_pedidos, calificacion_promedio, total_resenas, envio_mxn, created_at').eq('estado', 'activa').order('calificacion_promedio', { ascending: false }).order('total_pedidos', { ascending: false }).limit(60);
-
-            if (filtroCategoria) query = query.eq('categoria_id', filtroCategoria);
-
-            var result = await query;
-            if (result.error) throw result.error;
-            if (token !== undefined && token !== busquedaToken) return;
-
-            var lista = Array.isArray(result.data) ? result.data : [];
-            if (filtroBusqueda) {
-                var q = filtroBusqueda.toLowerCase();
-                lista = lista.filter(function (t) {
-                    return (t.nombre_negocio || '').toLowerCase().indexOf(q) !== -1 || (t.descripcion || '').toLowerCase().indexOf(q) !== -1;
-                });
-            }
-            tiendasCache = lista;
-            renderTiendas();
-        } catch (e) {
-            if (token !== undefined && token !== busquedaToken) return;
-            tiendasCache = [];
-            grid.innerHTML = '<div class="empty-state"><span class="icon">✶</span><h3>Error al cargar</h3><p>' + escapeHTML(e.message || 'No se pudieron cargar las tiendas. Revisa tu conexión.') + '</p><button class="btn-cta" onclick="window.location.reload()">Reintentar</button></div>';
-        }
-    }
-
-    async function cargarCatalogo() {
-        busquedaToken++;
-        var token = busquedaToken;
-        await Promise.allSettled([cargarTiendas(token), cargarProductos(token)]);
-    }
-
-    function renderTiendas() {
-        var grid = document.getElementById('tiendasGrid');
-        if (!grid) return;
-
-        if (!tiendasCache || tiendasCache.length === 0) {
-            grid.innerHTML = '<div class="empty-state"><span class="icon">◈</span><h3 data-clave="mercado_sin_tiendas">No hay tiendas por aquí</h3><p data-clave="mercado_sin_tiendas_desc">Prueba con otra categoría o búsqueda.</p><a href="/features/mercado/vendedor/panel.html" class="btn-cta"><span class="simbolo">✦</span> <span data-clave="mercado_se_el_primero">Sé el primero en abrir una tienda</span></a></div>';
-            return;
-        }
-
-        var html = '';
-        tiendasCache.forEach(function (t) {
-            var categoria = categoriasCache.find(function (c) { return c.id === t.categoria_id; }) || null;
-            var nivel = (t.nivel || 'basico').toLowerCase();
-            var abierta = tiendaEstaAbierta(t);
-            var envio = infoEnvio(t);
-            var rating = parseFloat(t.calificacion_promedio || 0);
-            var totalResenas = parseInt(t.total_resenas || 0, 10);
-            var portadaUrl = urlSegura(t.portada_url);
-            var logoUrl = urlSegura(t.logo_url);
-            var tiendaId = Number(t.id);
-
-            var portadaHTML = portadaUrl ? '<img src="' + escapeHTML(portadaUrl) + '" alt="" onerror="this.style.display=\'none\';" />' : '<span class="emoji-fallback">◈</span>';
-            var horarioHTML = abierta === true ? '<span class="badge-horario abierto">● Abierto</span>' : (abierta === false ? '<span class="badge-horario cerrado">○ Cerrado</span>' : '');
-            var logoHTML = logoUrl ? '<img src="' + escapeHTML(logoUrl) + '" alt="" onerror="this.style.display=\'none\';this.parentElement.textContent=\'◈\';" />' : '◈';
-            var nivelHTML = nivel === 'max' ? '<span class="badge-nivel max">✪ MAX</span>' : (nivel === 'pro' ? '<span class="badge-nivel pro">✦ PRO</span>' : '<span class="badge-nivel basico">● BÁSICO</span>');
-            
-            var chips = '';
-            if (t.acepta_delivery) chips += '<span class="chip delivery"><span class="simbolo">◆</span> Delivery</span>';
-            if (t.acepta_pickup) chips += '<span class="chip pickup"><span class="simbolo">◇</span> Recoger</span>';
-
-            var ratingHTML = totalResenas > 0 ? '<span class="rating"><span class="simbolo">★</span> ' + rating.toFixed(1) + ' <span style="opacity:0.6;">(' + totalResenas + ')</span></span>' : '<span class="rating sin-rating"><span class="simbolo">☆</span> Sin reseñas</span>';
-            var envioHTML = envio.tipo === 'app' ? '<span class="simbolo">◆</span> Envío: <span class="costo">' + escapeHTML(envio.texto) + '</span>' : '<span class="simbolo">◈</span> Envío a coordinar';
-            var catIcono = categoria && categoria.icono && categoria.icono.length <= 2 ? categoria.icono : '◈';
-
-            html += '<a href="/features/mercado/tienda.html?id=' + tiendaId + '" class="tienda-card">' +
-                '<div class="portada">' + portadaHTML + nivelHTML + horarioHTML + '</div>' +
-                '<div class="logo-wrap"><div class="logo">' + logoHTML + '</div></div>' +
-                '<div class="info">' +
-                    '<div class="nombre">' + escapeHTML(t.nombre_negocio) + '</div>' +
-                    '<div class="categoria"><span class="icono-cat">' + escapeHTML(catIcono) + '</span> ' + escapeHTML(categoria ? nombreCategoria(categoria) : 'General') + '</div>' +
-                    '<div class="meta-row">' + ratingHTML + '<span class="pedidos"><span class="simbolo">✩</span> ' + (parseInt(t.total_pedidos, 10) || 0) + '</span></div>' +
-                    (chips ? '<div class="chips">' + chips + '</div>' : '') +
-                    '<div class="envio-info">' + envioHTML + '</div>' +
-                '</div>' +
-            '</a>';
+        // Filtro por categorías
+        document.querySelectorAll('.cat-pill').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.cat-pill').forEach((b) => b.classList.remove('active'));
+                btn.classList.add('active');
+                renderMenu(btn.dataset.category, document.getElementById('searchInput').value);
+            });
         });
-        grid.innerHTML = html;
-    }
 
-    function filtrarCategoria(categoriaId, btn) {
-        var idNum = categoriaId === null || categoriaId === undefined ? null : Number(categoriaId);
-        filtroCategoria = (idNum && !isNaN(idNum)) ? idNum : null;
-        document.querySelectorAll('.cat-btn').forEach(function (b) { b.classList.remove('active'); });
-        if (btn) btn.classList.add('active');
-        cargarCatalogo();
-    }
+        // Buscador
+        const searchInput = document.getElementById('searchInput');
+        searchInput.addEventListener('input', () => {
+            const activeCat = document.querySelector('.cat-pill.active')?.dataset.category || 'all';
+            renderMenu(activeCat, searchInput.value);
+        });
 
-    function buscar() {
-        var input = document.getElementById('inputBusqueda');
-        if (!input) return;
-        filtroBusqueda = input.value.trim();
-        cargarCatalogo();
-    }
+        document.getElementById('clearSearchBtn').addEventListener('click', () => {
+            searchInput.value = '';
+            searchInput.focus();
+            const activeCat = document.querySelector('.cat-pill.active')?.dataset.category || 'all';
+            renderMenu(activeCat, '');
+        });
 
-    function verTokens() { window.location.href = '/features/perfil/perfil.html'; }
+        // Switch entrega vs recolección
+        document.querySelectorAll('.mode-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.mode-btn').forEach((b) => b.classList.remove('active'));
+                btn.classList.add('active');
+                const isPickup = btn.dataset.mode === 'pickup';
+                document.getElementById('etaLabel').textContent = isPickup ? '10 - 15 min' : '15 - 25 min';
+                document.getElementById('feeLabel').textContent = isPickup ? 'Sin costo de envío' : 'MX$11.00';
+            });
+        });
 
-    document.addEventListener('DOMContentLoaded', async function () {
-        await cargarUsuarioActual();
-        if (sessionUser) {
-            await verificarEstadoRepartidor();
-            actualizarBotonRepartidor();
+        // Ir a promociones
+        document.getElementById('jumpPromosBtn').addEventListener('click', () => {
+            document.getElementById('sec-promociones').scrollIntoView({ behavior: 'smooth' });
+        });
+
+        // Favorito y compartir tienda
+        let isFav = false;
+        document.getElementById('favStoreBtn').addEventListener('click', (e) => {
+            isFav = !isFav;
+            e.currentTarget.textContent = isFav ? '♥' : '♡';
+        });
+
+        document.getElementById('shareStoreBtn').addEventListener('click', async () => {
+            if (navigator.share) {
+                try {
+                    await navigator.share({
+                        title: 'Hamburguesas Del Flaco · Csariel\'s Mercado',
+                        url: window.location.href
+                    });
+                } catch (_) {}
+            }
+        });
+
+        // Agregar al carrito en localStorage sin romper rutas existentes
+        document.addEventListener('click', (e) => {
+            const addBtn = e.target.closest('.add-btn-floating');
+            if (!addBtn) return;
+            const item = MENU_ITEMS.find((p) => p.id === addBtn.dataset.id);
+            if (!item) return;
+
+            const cart = JSON.parse(localStorage.getItem('csariels_cart') || '[]');
+            const existing = cart.find((c) => c.id === item.id);
+            if (existing) {
+                existing.qty += 1;
+            } else {
+                cart.push({ ...item, qty: 1 });
+            }
+            localStorage.setItem('csariels_cart', JSON.stringify(cart));
+        });
+
+        // Carga inicial de balance ES.TOKS desde localStorage si existe
+        const storedTokens = localStorage.getItem('csariels_estoks');
+        if (storedTokens) {
+            document.getElementById('tokenBalance').textContent = `${storedTokens} ES.TOKS`;
         }
-        await cargarCategorias();
-        renderCategorias();
-        await cargarCatalogo();
-    });
 
-    window.verTokens = verTokens;
-    window.showToast = showToast;
-    window.filtrarCategoria = filtrarCategoria;
-    window.buscar = buscar;
-    window.cargarTiendas = cargarCatalogo;
-    window.irARepartidor = irARepartidor;
+        renderMenu();
     </script>
 </body>
 </html>
