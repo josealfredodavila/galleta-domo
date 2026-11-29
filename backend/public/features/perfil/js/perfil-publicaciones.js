@@ -1,6 +1,6 @@
 // ================================================================
 // PERFIL · PUBLICACIONES
-// v15.5 — back seguro sincronizado con cierre de visor,
+// v15.6 — back seguro sincronizado con cierre de visor,
 //          play/pausa sutil y playbackRate sin pausas accidentales
 // Ruta: backend/public/features/perfil/js/perfil-publicaciones.js
 // ================================================================
@@ -1355,5 +1355,5 @@ window.pubAbrirVisor = pubAbrirVisor;
 window.pubCerrarVisor = pubCerrarVisor;
 
 // ================================================================
-// FIN · PERFIL PUBLICACIONES v15.5
+// FIN · PERFIL PUBLICACIONES v15.6
 // ================================================================
