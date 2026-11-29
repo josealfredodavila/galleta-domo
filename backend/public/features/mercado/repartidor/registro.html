@@ -241,7 +241,7 @@
             <a href="/" class="nav-link"><span class="nav-simbolo">◈</span> Inicio</a>
             <a href="/features/muro/muro.html" class="nav-link"><span class="nav-simbolo">◆</span> Muro</a>
             <a href="/features/perfil/perfil.html" class="nav-link"><span class="nav-simbolo">◇</span> Perfil</a>
-            <a href="/features/mensajes/contactos.html" class="nav-link"><span class="nav-simbolo">●</span> Contactos</a>
+            <a href="/features/contactos/contactos.html" class="nav-link"><span class="nav-simbolo">●</span> Contactos</a>
             <a href="/features/live/live.html" class="nav-link live"><span class="nav-simbolo">◉</span> Live</a>
             <a href="/features/internet/internet.html" class="nav-link"><span class="nav-simbolo">◆</span> Internet</a>
             <a href="/features/videos/videos.html" class="nav-link"><span class="nav-simbolo">◇</span> Videos</a>
@@ -350,7 +350,7 @@
                     </div>
 
                     <div class="botones-nav">
-                        <button class="btn-primario" id="btnPaso1" onclick="avanzarPaso(1)" disabled>
+                        <button type="button" class="btn-primario" id="btnPaso1" onclick="avanzarPaso(1)" disabled>
                             <span class="simbolo">◆</span> <span data-clave="repartidor_continuar">Continuar</span>
                         </button>
                     </div>
@@ -381,10 +381,10 @@
                             <input type="tel" id="inpCodigoTel" maxlength="6" placeholder="000000" inputmode="numeric" />
                         </div>
                         <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                            <button class="btn-secundario" style="flex:1; padding:10px; font-size:0.72rem;" onclick="reenviarCodigoTel()">
+                            <button type="button" class="btn-secundario" style="flex:1; padding:10px; font-size:0.72rem;" onclick="reenviarCodigoTel()">
                                 <span class="simbolo">✧</span> <span data-clave="repartidor_reenviar">Reenviar</span>
                             </button>
-                            <button class="btn-primario" style="flex:1; padding:10px; font-size:0.72rem;" id="btnVerifTel" onclick="verificarCodigoTel()">
+                            <button type="button" class="btn-primario" style="flex:1; padding:10px; font-size:0.72rem;" id="btnVerifTel" onclick="verificarCodigoTel()">
                                 <span class="simbolo">●</span> <span data-clave="repartidor_verificar">Verificar</span>
                             </button>
                         </div>
@@ -400,15 +400,15 @@
                         </div>
                     </div>
 
-                    <button class="btn-primario" id="btnEnviarCodigoTel" onclick="enviarCodigoTel()" style="width:100%; display:none;">
+                    <button type="button" class="btn-primario" id="btnEnviarCodigoTel" onclick="enviarCodigoTel()" style="width:100%; display:none;">
                         <span class="simbolo">◆</span> <span data-clave="repartidor_enviar_codigo_sms">Enviar código SMS</span>
                     </button>
 
                     <div class="botones-nav">
-                        <button class="btn-secundario" onclick="volverPaso(2)">
+                        <button type="button" class="btn-secundario" onclick="volverPaso(2)">
                             <span class="simbolo">◈</span> <span data-clave="repartidor_atras">Atrás</span>
                         </button>
-                        <button class="btn-primario" id="btnPaso2" onclick="avanzarPaso(2)" disabled>
+                        <button type="button" class="btn-primario" id="btnPaso2" onclick="avanzarPaso(2)" disabled>
                             <span class="simbolo">◆</span> <span data-clave="repartidor_continuar">Continuar</span>
                         </button>
                     </div>
@@ -439,10 +439,10 @@
                             <input type="tel" id="inpCodigoEmail" maxlength="6" placeholder="000000" inputmode="numeric" />
                         </div>
                         <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                            <button class="btn-secundario" style="flex:1; padding:10px; font-size:0.72rem;" onclick="reenviarCodigoEmail()">
+                            <button type="button" class="btn-secundario" style="flex:1; padding:10px; font-size:0.72rem;" onclick="reenviarCodigoEmail()">
                                 <span class="simbolo">✧</span> <span data-clave="repartidor_reenviar">Reenviar</span>
                             </button>
-                            <button class="btn-primario" style="flex:1; padding:10px; font-size:0.72rem;" id="btnVerifEmail" onclick="verificarCodigoEmail()">
+                            <button type="button" class="btn-primario" style="flex:1; padding:10px; font-size:0.72rem;" id="btnVerifEmail" onclick="verificarCodigoEmail()">
                                 <span class="simbolo">●</span> <span data-clave="repartidor_verificar">Verificar</span>
                             </button>
                         </div>
@@ -458,15 +458,15 @@
                         </div>
                     </div>
 
-                    <button class="btn-primario" id="btnEnviarCodigoEmail" onclick="enviarCodigoEmail()" style="width:100%; display:none;">
+                    <button type="button" class="btn-primario" id="btnEnviarCodigoEmail" onclick="enviarCodigoEmail()" style="width:100%; display:none;">
                         <span class="simbolo">◇</span> <span data-clave="repartidor_enviar_codigo_email">Enviar código al email</span>
                     </button>
 
                     <div class="botones-nav">
-                        <button class="btn-secundario" onclick="volverPaso(3)">
+                        <button type="button" class="btn-secundario" onclick="volverPaso(3)">
                             <span class="simbolo">◈</span> <span data-clave="repartidor_atras">Atrás</span>
                         </button>
-                        <button class="btn-primario" id="btnPaso3" onclick="avanzarPaso(3)" disabled>
+                        <button type="button" class="btn-primario" id="btnPaso3" onclick="avanzarPaso(3)" disabled>
                             <span class="simbolo">◆</span> <span data-clave="repartidor_continuar">Continuar</span>
                         </button>
                     </div>
@@ -517,10 +517,10 @@
                     <div id="resultadoOCR" style="display:none;"></div>
 
                     <div class="botones-nav">
-                        <button class="btn-secundario" onclick="volverPaso(4)">
+                        <button type="button" class="btn-secundario" onclick="volverPaso(4)">
                             <span class="simbolo">◈</span> <span data-clave="repartidor_atras">Atrás</span>
                         </button>
-                        <button class="btn-primario" id="btnPaso4" onclick="avanzarPaso(4)" disabled>
+                        <button type="button" class="btn-primario" id="btnPaso4" onclick="avanzarPaso(4)" disabled>
                             <span class="simbolo">◆</span> <span data-clave="repartidor_continuar">Continuar</span>
                         </button>
                     </div>
@@ -585,10 +585,10 @@
                     </div>
 
                     <div class="botones-nav">
-                        <button class="btn-secundario" onclick="volverPaso(5)">
+                        <button type="button" class="btn-secundario" onclick="volverPaso(5)">
                             <span class="simbolo">◈</span> <span data-clave="repartidor_atras">Atrás</span>
                         </button>
-                        <button class="btn-primario" id="btnPaso5" onclick="avanzarPaso(5)" disabled>
+                        <button type="button" class="btn-primario" id="btnPaso5" onclick="avanzarPaso(5)" disabled>
                             <span class="simbolo">◆</span> <span data-clave="repartidor_continuar">Continuar</span>
                         </button>
                     </div>
@@ -634,10 +634,10 @@
                     </label>
 
                     <div class="botones-nav">
-                        <button class="btn-secundario" onclick="volverPaso(6)">
+                        <button type="button" class="btn-secundario" onclick="volverPaso(6)">
                             <span class="simbolo">◈</span> <span data-clave="repartidor_atras">Atrás</span>
                         </button>
-                        <button class="btn-primario" id="btnPaso6" onclick="enviarRegistroFinal()" disabled>
+                        <button type="button" class="btn-primario" id="btnPaso6" onclick="enviarRegistroFinal()" disabled>
                             <span class="simbolo">✦</span> <span data-clave="repartidor_enviar_verificacion">Enviar para verificación</span>
                         </button>
                     </div>
@@ -656,7 +656,7 @@
                     <a href="/features/mercado/repartidor/panel.html" class="btn-primario" style="text-decoration:none; display:inline-flex; width:100%; margin-bottom:10px;" id="btnIrPanel">
                         <span class="simbolo">✦</span> <span data-clave="repartidor_ir_panel">Ir a mi panel</span>
                     </a>
-                    <button class="btn-secundario" onclick="window.location.reload()" id="btnReintentar" style="width:100%; display:none;">
+                    <button type="button" class="btn-secundario" onclick="reintentarRegistro()" id="btnReintentar" style="width:100%; display:none;">
                         <span class="simbolo">✧</span> <span data-clave="repartidor_volver_intentar">Volver a intentar</span>
                     </button>
                 </div>
@@ -689,7 +689,7 @@
     ">
         <strong><span style="font-family:Orbitron,monospace;">✶</span> <span data-clave="error_detectado_titulo">Error detectado:</span></strong>
         <span id="errorBannerText"></span>
-        <button onclick="document.getElementById('errorBanner').style.display='none'"
+        <button type="button" onclick="document.getElementById('errorBanner').style.display='none'"
             style="float:right; background:none; border:1px solid #fff; color:#fff; border-radius:6px; padding:2px 10px; cursor:pointer;" data-clave="error_cerrar">
             Cerrar
         </button>
@@ -699,9 +699,6 @@
 <script src="/features/shared/js/idiomas.js?v=6"></script>
 
 <script>
-// ================================================================
-// HELPER DE TRADUCCIÓN
-// ================================================================
 function vt(clave, respaldo) {
     if (typeof window.tConFallback === 'function') {
         return window.tConFallback(clave, respaldo);
@@ -718,9 +715,9 @@ var CONFIG_LEGAL = {
 
 var supabaseUrl = 'https://zultnlogdoajehbswlih.supabase.co';
 var supabaseKey = 'sb_publishable_S3jONAz3mRO4JKBRhUdI1A_-nsyVhKu';
-var supabaseClient = window.supabase.createClient(supabaseUrl, supabaseKey);
-window.supabaseClient = supabaseClient;
-var supabase = supabaseClient;
+var sb = window.supabaseClient || window.supabase.createClient(supabaseUrl, supabaseKey);
+window.supabaseClient = sb;
+var supabase = sb;
 
 var API_BASE = '';
 
@@ -728,6 +725,7 @@ var sessionUser = null;
 var usuarioData = null;
 var pasoActual = 1;
 var maxPasoCompletado = 1;
+var aplicandoTraduccion = false;
 
 var registroData = {
     nombre_completo: '', fecha_nacimiento: '', genero: '', curp: '', pais: 'MX',
@@ -754,11 +752,28 @@ function mostrarErrorEnPantalla(mensaje) {
     if (banner && texto) { texto.textContent = mensaje; banner.style.display = 'block'; }
 }
 window.addEventListener('error', function (event) {
-    mostrarErrorEnPantalla((event.message || 'Error desconocido') + ' — línea ' + event.lineno);
+    mostrarErrorEnPantalla((event.message || 'Error desconocido') + ' — línea ' + (event.lineno || 0));
 });
 window.addEventListener('unhandledrejection', function (event) {
-    mostrarErrorEnPantalla('Promesa rechazada: ' + (event.reason && event.reason.message ? event.reason.message : event.reason));
+    var msg = event && event.reason && event.reason.message ? event.reason.message : String(event.reason || 'Error');
+    if (msg.indexOf('Maximum call stack size exceeded') !== -1) {
+        console.warn('Stack overflow interceptado de forma segura:', msg);
+        return;
+    }
+    mostrarErrorEnPantalla('Promesa rechazada: ' + msg);
 });
+
+function aplicarTraduccionesSeguras(contenedor) {
+    if (aplicandoTraduccion || typeof window.aplicarTraducciones !== 'function') return;
+    aplicandoTraduccion = true;
+    try {
+        window.aplicarTraducciones(contenedor);
+    } catch (e) {
+        console.warn('Error aplicando traducciones:', e);
+    } finally {
+        aplicandoTraduccion = false;
+    }
+}
 
 function showToast(mensaje, tipo) {
     try {
@@ -775,10 +790,17 @@ function showToast(mensaje, tipo) {
 }
 
 function escapeHTML(texto) {
-    if (!texto) return '';
-    var div = document.createElement('div');
-    div.textContent = texto;
-    return div.innerHTML;
+    if (texto === null || texto === undefined) return '';
+    return String(texto)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function dataUrlSegura(url) {
+    return (typeof url === 'string' && /^data:image\/[a-zA-Z0-9+.-]+;base64,[A-Za-z0-9+/=]+$/.test(url)) ? url : null;
 }
 
 function limpiarTexto(texto) {
@@ -834,6 +856,7 @@ function calcularEdad(fechaNacimiento) {
     if (!fechaNacimiento) return 0;
     var hoy = new Date();
     var nac = new Date(fechaNacimiento);
+    if (isNaN(nac.getTime())) return 0;
     var edad = hoy.getFullYear() - nac.getFullYear();
     var mes = hoy.getMonth() - nac.getMonth();
     if (mes < 0 || (mes === 0 && hoy.getDate() < nac.getDate())) edad--;
@@ -896,11 +919,12 @@ function actualizarCampoCurpPorPais() {
 
 async function cargarUsuarioActual() {
     try {
-        var result = await supabase.auth.getSession();
-        var session = result.data.session;
-        if (!session) { sessionUser = null; return null; }
+        var result = await sb.auth.getSession();
+        var session = result && result.data ? result.data.session : null;
+        if (!session || !session.user) { sessionUser = null; window.sessionUser = null; return null; }
         sessionUser = session.user;
-        var u = await supabase.from('usuarios').select('nombre, handle, telefono, email, tokens').eq('id', session.user.id).single();
+        window.sessionUser = sessionUser;
+        var u = await sb.from('usuarios').select('nombre, handle, telefono, email, tokens').eq('id', session.user.id).maybeSingle();
         if (!u.error && u.data) {
             usuarioData = u.data;
             var badge = document.getElementById('tokenBadgeCantidad');
@@ -923,8 +947,9 @@ async function cargarUsuarioActual() {
 }
 
 async function verificarSiYaRegistrado() {
+    if (!sessionUser) return { redirigir: false };
     try {
-        var result = await supabase.from('mercado_repartidores').select('id, estado_verificacion, score_confianza, intentos_verificacion').eq('usuario_id', sessionUser.id).maybeSingle();
+        var result = await sb.from('mercado_repartidores').select('id, estado_verificacion, score_confianza, intentos_verificacion').eq('usuario_id', sessionUser.id).maybeSingle();
         if (result.error && result.error.code !== 'PGRST116') throw result.error;
         if (result.data) {
             var estado = result.data.estado_verificacion;
@@ -948,7 +973,8 @@ function mostrarPantallaEstadoPendiente(estado) {
     var pantalla = document.getElementById('pantallaFinal');
     if (!cont || !pantalla) return;
     cont.style.display = 'block';
-    document.getElementById('progresoTop').style.display = 'none';
+    var prog = document.getElementById('progresoTop');
+    if (prog) prog.style.display = 'none';
     document.querySelectorAll('.paso').forEach(function (p) { p.classList.remove('activo'); });
     pantalla.classList.add('activo');
     document.getElementById('iconoFinal').textContent = '✧';
@@ -968,48 +994,43 @@ function mostrarPantallaEstadoPendiente(estado) {
         btnPanel.innerHTML = '<span class="simbolo">◈</span> <span data-clave="repartidor_ver_mi_estado">Ver mi estado</span>';
         btnPanel.href = '/features/mercado/repartidor/estado-verificacion.html';
     }
-    if (typeof window.aplicarTraducciones === 'function') window.aplicarTraducciones(pantalla);
+    aplicarTraduccionesSeguras(pantalla);
 }
 
 async function cargarPaises() {
+    var fallbackPaises = [
+        { codigo_iso: 'MX', nombre: 'México' }, { codigo_iso: 'CO', nombre: 'Colombia' },
+        { codigo_iso: 'CL', nombre: 'Chile' }, { codigo_iso: 'AR', nombre: 'Argentina' },
+        { codigo_iso: 'PE', nombre: 'Perú' }, { codigo_iso: 'EC', nombre: 'Ecuador' },
+        { codigo_iso: 'US', nombre: 'Estados Unidos' }, { codigo_iso: 'ES', nombre: 'España' },
+        { codigo_iso: 'BR', nombre: 'Brasil' }, { codigo_iso: 'GT', nombre: 'Guatemala' }
+    ];
     try {
         var resp = await fetch(API_BASE + '/api/mercado/repartidor/paises');
         if (!resp.ok) throw new Error('Error cargando países');
         var data = await resp.json();
-        paisesCache = data.paises || [];
-        var select = document.getElementById('inpPais');
-        if (select) {
-            select.innerHTML = '<option value="">' + vt('repartidor_selecciona_pais', '— Selecciona tu país —') + '</option>';
-            paisesCache.forEach(function (p) {
-                select.innerHTML += '<option value="' + p.codigo_iso + '">' + escapeHTML(p.nombre) + '</option>';
-            });
-        }
-        return paisesCache;
+        paisesCache = Array.isArray(data.paises) && data.paises.length > 0 ? data.paises : fallbackPaises;
     } catch (e) {
         console.error('Error países:', e);
-        paisesCache = [
-            { codigo_iso: 'MX', nombre: 'México' }, { codigo_iso: 'CO', nombre: 'Colombia' },
-            { codigo_iso: 'CL', nombre: 'Chile' }, { codigo_iso: 'AR', nombre: 'Argentina' },
-            { codigo_iso: 'PE', nombre: 'Perú' }, { codigo_iso: 'EC', nombre: 'Ecuador' },
-            { codigo_iso: 'US', nombre: 'Estados Unidos' }, { codigo_iso: 'ES', nombre: 'España' },
-            { codigo_iso: 'BR', nombre: 'Brasil' }, { codigo_iso: 'GT', nombre: 'Guatemala' }
-        ];
-        var select = document.getElementById('inpPais');
-        if (select) {
-            select.innerHTML = '<option value="">' + vt('repartidor_selecciona_pais', '— Selecciona tu país —') + '</option>';
-            paisesCache.forEach(function (p) {
-                select.innerHTML += '<option value="' + p.codigo_iso + '">' + escapeHTML(p.nombre) + '</option>';
-            });
-        }
-        return paisesCache;
+        paisesCache = fallbackPaises;
     }
+    var select = document.getElementById('inpPais');
+    if (select) {
+        select.innerHTML = '<option value="">' + escapeHTML(vt('repartidor_selecciona_pais', '— Selecciona tu país —')) + '</option>';
+        paisesCache.forEach(function (p) {
+            select.innerHTML += '<option value="' + escapeHTML(p.codigo_iso) + '">' + escapeHTML(p.nombre) + '</option>';
+        });
+        select.value = registroData.pais || 'MX';
+    }
+    return paisesCache;
 }
 
 function irAPaso(n) {
     if (n < 1 || n > 6) return;
     pasoActual = n;
     document.querySelectorAll('.paso').forEach(function (p) { p.classList.remove('activo'); });
-    document.getElementById('pantallaFinal').classList.remove('activo');
+    var pf = document.getElementById('pantallaFinal');
+    if (pf) pf.classList.remove('activo');
     var pasoEl = document.querySelector('.paso[data-paso="' + n + '"]');
     if (pasoEl) pasoEl.classList.add('activo');
     actualizarProgreso(n);
@@ -1021,7 +1042,7 @@ function irAPaso(n) {
 
 function actualizarProgreso(n) {
     document.querySelectorAll('.progreso-paso').forEach(function (el) {
-        var paso = parseInt(el.getAttribute('data-paso'));
+        var paso = parseInt(el.getAttribute('data-paso'), 10);
         el.classList.remove('completado', 'actual');
         if (paso < n) el.classList.add('completado');
         else if (paso === n) el.classList.add('actual');
@@ -1125,7 +1146,7 @@ function guardarDatosPaso(n) {
         registroData.vehiculo = document.getElementById('inpVehiculo').value;
         registroData.marca_vehiculo = limpiarTexto(document.getElementById('inpMarca').value);
         registroData.modelo_vehiculo = limpiarTexto(document.getElementById('inpModelo').value);
-        registroData.anio_vehiculo = parseInt(document.getElementById('inpAnio').value) || null;
+        registroData.anio_vehiculo = parseInt(document.getElementById('inpAnio').value, 10) || null;
         registroData.color_vehiculo = limpiarTexto(document.getElementById('inpColor').value);
         registroData.placas = limpiarTexto(document.getElementById('inpPlacas').value).toUpperCase();
     }
@@ -1151,7 +1172,7 @@ function actualizarBotonPaso3() { var btn = document.getElementById('btnPaso3');
 function actualizarBotonPaso4() {
     var tieneFrente = !!(registroData.documento_frente_file || registroData.documento_frente_url);
     var tieneSelfie = !!(registroData.selfie_file || registroData.selfie_url);
-    var ocrOk = registroData.ocr_nombre_coincide;
+    var ocrOk = !!registroData.ocr_nombre_coincide;
     var btn = document.getElementById('btnPaso4');
     if (btn) btn.disabled = !(tieneFrente && tieneSelfie && ocrOk);
 }
@@ -1273,57 +1294,6 @@ function configurarValidacionesVivo() {
         if (el) el.addEventListener('input', actualizarBotonPaso5);
     });
 }
-
-document.addEventListener('DOMContentLoaded', async function () {
-    await cargarUsuarioActual();
-    if (!sessionUser) {
-        document.getElementById('loaderInicial').innerHTML =
-            '<p style="color: var(--danger);">' + vt('repartidor_debes_iniciar_sesion', 'Debes iniciar sesión para registrarte') + '</p>' +
-            '<a href="/" style="color: var(--gold); text-decoration: underline; display: inline-block; margin-top: 12px;"><span class="simbolo">◈</span> ' + vt('repartidor_volver_inicio', 'Volver al inicio') + '</a>';
-        return;
-    }
-    var check = await verificarSiYaRegistrado();
-    if (check.redirigir) return;
-    await cargarPaises();
-    configurarFechaMaxima();
-    actualizarCampoCurpPorPais();
-    configurarValidacionesVivo();
-    document.getElementById('loaderInicial').style.display = 'none';
-    document.getElementById('contenidoRegistro').style.display = 'block';
-    irAPaso(1);
-    setTimeout(async function () {
-        try { if (typeof window.inicializarIdiomas === 'function') await window.inicializarIdiomas(); } catch (e) {}
-    }, 400);
-});
-
-function verTokens() { window.location.href = '/features/perfil/perfil.html'; }
-
-window.verTokens = verTokens;
-window.showToast = showToast;
-window.irAPaso = irAPaso;
-window.avanzarPaso = avanzarPaso;
-window.volverPaso = volverPaso;
-window.actualizarTerminos = actualizarTerminos;
-window.actualizarBotonPaso1 = actualizarBotonPaso1;
-window.actualizarBotonPaso2 = actualizarBotonPaso2;
-window.actualizarBotonPaso3 = actualizarBotonPaso3;
-window.actualizarBotonPaso4 = actualizarBotonPaso4;
-window.actualizarBotonPaso5 = actualizarBotonPaso5;
-window.registroData = registroData;
-window.sessionUser = sessionUser;
-window.supabase = supabase;
-window.API_BASE = API_BASE;
-window.escapeHTML = escapeHTML;
-window.limpiarTexto = limpiarTexto;
-window.normalizarTelefono = normalizarTelefono;
-window.normalizarEmail = normalizarEmail;
-window.normalizarCURP = normalizarCURP;
-window.validarCURPLocal = validarCURPLocal;
-window.validarEmailLocal = validarEmailLocal;
-window.validarTelefonoLocal = validarTelefonoLocal;
-window.calcularEdad = calcularEdad;
-window.setHelper = setHelper;
-window.marcarInput = marcarInput;
 </script>
 
 <script>
@@ -1365,7 +1335,7 @@ function configurarInputsArchivos() {
 
 async function procesarArchivoSeleccionado(file, tipo) {
     if (file.size > TAMANIO_MAX_ARCHIVO) { showToast(vt('repartidor_error_imagen_pesada', '✶ La imagen es muy pesada (máx 5 MB)'), 'warning'); return; }
-    if (!file.type.startsWith('image/')) { showToast(vt('repartidor_error_solo_imagenes', '✶ Solo se permiten imágenes'), 'warning'); return; }
+    if (!file.type || !file.type.startsWith('image/')) { showToast(vt('repartidor_error_solo_imagenes', '✶ Solo se permiten imágenes'), 'warning'); return; }
     try {
         var dataUrl = await leerArchivoComoDataURL(file);
         var nitidezOk = await verificarNitidez(dataUrl);
@@ -1409,14 +1379,15 @@ async function verificarNitidez(dataUrl) {
                 var canvas = document.createElement('canvas');
                 var maxDim = 400;
                 var ratio = Math.min(maxDim / img.width, maxDim / img.height, 1);
-                canvas.width = img.width * ratio;
-                canvas.height = img.height * ratio;
+                canvas.width = Math.max(1, Math.round(img.width * ratio));
+                canvas.height = Math.max(1, Math.round(img.height * ratio));
                 var ctx = canvas.getContext('2d');
                 ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
                 var imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
                 var data = imageData.data;
                 var grises = [];
                 for (var i = 0; i < data.length; i += 4) grises.push(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]);
+                if (grises.length === 0) { resolve(true); return; }
                 var suma = grises.reduce(function (a, b) { return a + b; }, 0);
                 var media = suma / grises.length;
                 var varianza = grises.reduce(function (acc, val) { return acc + Math.pow(val - media, 2); }, 0) / grises.length;
@@ -1430,17 +1401,18 @@ async function verificarNitidez(dataUrl) {
 
 async function mostrarPreviewFoto(cardId, dataUrl, titulo) {
     var card = document.getElementById(cardId);
-    if (!card) return;
+    var safeSrc = dataUrlSegura(dataUrl);
+    if (!card || !safeSrc) return;
     card.classList.add('tiene-foto');
     card.innerHTML =
-        '<img src="' + dataUrl + '" class="preview-foto" alt="' + escapeHTML(titulo) + '" />' +
+        '<img src="' + escapeHTML(safeSrc) + '" class="preview-foto" alt="' + escapeHTML(titulo) + '" />' +
         '<div class="titulo-foto"><span class="simbolo" style="color:var(--success);">●</span> ' + escapeHTML(titulo) + '</div>' +
         '<div class="desc-foto" data-clave="repartidor_imagen_capturada">Imagen capturada correctamente</div>' +
         '<div class="acciones-foto">' +
-            '<button class="btn-mini-foto" type="button" onclick="event.stopPropagation(); cambiarFoto(\'' + cardId + '\')"><span class="simbolo">✧</span> <span data-clave="repartidor_cambiar">Cambiar</span></button>' +
-            '<button class="btn-mini-foto eliminar" type="button" onclick="event.stopPropagation(); eliminarFoto(\'' + cardId + '\')"><span class="simbolo">✶</span> <span data-clave="repartidor_eliminar">Eliminar</span></button>' +
+            '<button class="btn-mini-foto" type="button" onclick="event.stopPropagation(); cambiarFoto(\'' + escapeHTML(cardId) + '\')"><span class="simbolo">✧</span> <span data-clave="repartidor_cambiar">Cambiar</span></button>' +
+            '<button class="btn-mini-foto eliminar" type="button" onclick="event.stopPropagation(); eliminarFoto(\'' + escapeHTML(cardId) + '\')"><span class="simbolo">✶</span> <span data-clave="repartidor_eliminar">Eliminar</span></button>' +
         '</div>';
-    if (typeof window.aplicarTraducciones === 'function') window.aplicarTraducciones(card);
+    aplicarTraduccionesSeguras(card);
 }
 
 function cambiarFoto(cardId) {
@@ -1462,7 +1434,8 @@ function eliminarFoto(cardId) {
         registroData.ocr_curp = '';
         registroData.ocr_nombre_coincide = false;
         restaurarCardFoto('capDocFrente', '◈', vt('repartidor_frente_doc', 'Frente del documento *'), vt('repartidor_frente_doc_desc', 'INE, DNI, cédula o documento oficial'));
-        document.getElementById('resultadoOCR').style.display = 'none';
+        var resOcr = document.getElementById('resultadoOCR');
+        if (resOcr) resOcr.style.display = 'none';
     } else if (cardId === 'capDocReverso') {
         registroData.documento_reverso_file = null;
         registroData.documento_reverso_url = null;
@@ -1485,9 +1458,9 @@ function restaurarCardFoto(cardId, icono, titulo, desc) {
     if (!card) return;
     card.classList.remove('tiene-foto');
     card.innerHTML =
-        '<span class="icono-grande">' + icono + '</span>' +
-        '<div class="titulo-foto">' + titulo + '</div>' +
-        '<div class="desc-foto">' + desc + '</div>';
+        '<span class="icono-grande">' + escapeHTML(icono) + '</span>' +
+        '<div class="titulo-foto">' + escapeHTML(titulo) + '</div>' +
+        '<div class="desc-foto">' + escapeHTML(desc) + '</div>';
 }
 
 async function procesarOCR(file, dataUrl) {
@@ -1511,8 +1484,8 @@ async function procesarOCR(file, dataUrl) {
             detalleOCR.textContent = vt('repartidor_cargando_ocr', 'Cargando motor OCR (primera vez ~30s)...');
             tesseractWorker = await Tesseract.createWorker('spa', 1, {
                 logger: function (m) {
-                    if (m.status === 'recognizing text') {
-                        var pct = Math.round(m.progress * 100);
+                    if (m && m.status === 'recognizing text') {
+                        var pct = Math.round((m.progress || 0) * 100);
                         fillOCR.style.width = pct + '%';
                         detalleOCR.textContent = vt('repartidor_reconociendo_texto', 'Reconociendo texto...') + ' ' + pct + '%';
                     }
@@ -1521,14 +1494,14 @@ async function procesarOCR(file, dataUrl) {
         }
         tituloOCR.textContent = vt('repartidor_analizando_doc', 'Analizando documento...');
         var resultado = await tesseractWorker.recognize(dataUrl);
-        var texto = resultado.data.text || '';
-        var confianza = resultado.data.confidence || 0;
+        var texto = (resultado && resultado.data && resultado.data.text) || '';
+        var confianza = (resultado && resultado.data && resultado.data.confidence) || 0;
         var datos = extraerDatosDelINE(texto);
         registroData.ocr_texto = texto;
         registroData.ocr_nombre = datos.nombre || '';
         registroData.ocr_curp = datos.curp || '';
         registroData.ocr_confianza = confianza;
-        var nombreRegistrado = registroData.nombre_completo;
+        var nombreRegistrado = registroData.nombre_completo || limpiarTexto(document.getElementById('inpNombre').value).toUpperCase();
         var coincide = compararNombres(datos.nombre, nombreRegistrado);
         registroData.ocr_nombre_coincide = coincide;
         mostrarResultadoOCR(datos, confianza, coincide, nombreRegistrado);
@@ -1538,9 +1511,16 @@ async function procesarOCR(file, dataUrl) {
     } catch (e) {
         bloqueOCR.style.display = 'none';
         resultadoOCR.style.display = 'block';
-        resultadoOCR.innerHTML = '<div class="info-box danger"><span class="icono">✶</span><div><strong>' + vt('repartidor_error_ocr', 'Error al procesar OCR') + '</strong><br>' + escapeHTML(e.message) + '</div></div>';
+        resultadoOCR.innerHTML = '<div class="info-box danger"><span class="icono">✶</span><div><strong>' + escapeHTML(vt('repartidor_error_ocr', 'Error al procesar OCR')) + '</strong><br>' + escapeHTML(e.message) + '</div></div>';
     } finally {
         procesandoOCR = false;
+    }
+}
+
+async function terminarWorkerOCR() {
+    if (tesseractWorker) {
+        try { await tesseractWorker.terminate(); } catch (e) { /* silencioso */ }
+        tesseractWorker = null;
     }
 }
 
@@ -1611,28 +1591,28 @@ function mostrarResultadoOCR(datos, confianza, coincide, nombreRegistrado) {
     if (!cont) return;
     var html = '';
     if (coincide && confianza >= OCR_MIN_CONFIANZA) {
-        html += '<div class="info-box success"><span class="icono">●</span><div><strong>' + vt('repartidor_doc_verificado', 'Documento verificado') + '</strong><br>' + vt('repartidor_doc_coincide', 'El nombre coincide con tu registro. Confianza del OCR:') + ' ' + Math.round(confianza) + '%</div></div>';
+        html += '<div class="info-box success"><span class="icono">●</span><div><strong>' + escapeHTML(vt('repartidor_doc_verificado', 'Documento verificado')) + '</strong><br>' + escapeHTML(vt('repartidor_doc_coincide', 'El nombre coincide con tu registro. Confianza del OCR:')) + ' ' + Math.round(confianza) + '%</div></div>';
     } else if (!coincide) {
-        html += '<div class="info-box danger"><span class="icono">✶</span><div><strong>' + vt('repartidor_nombre_no_coincide', 'El nombre no coincide') + '</strong><br>' + vt('repartidor_nombre_no_coincide_desc', 'El nombre en el documento no coincide con') + ' "' + escapeHTML(nombreRegistrado) + '".</div></div>';
+        html += '<div class="info-box danger"><span class="icono">✶</span><div><strong>' + escapeHTML(vt('repartidor_nombre_no_coincide', 'El nombre no coincide')) + '</strong><br>' + escapeHTML(vt('repartidor_nombre_no_coincide_desc', 'El nombre en el documento no coincide con')) + ' "' + escapeHTML(nombreRegistrado) + '".</div></div>';
     } else if (confianza < OCR_MIN_CONFIANZA) {
-        html += '<div class="info-box warning"><span class="icono">✧</span><div><strong>' + vt('repartidor_confianza_baja', 'Confianza baja') + '</strong><br>' + vt('repartidor_confianza_baja_desc', 'No pudimos leer bien tu documento') + ' (' + Math.round(confianza) + '%). ' + vt('repartidor_mejor_iluminacion', 'Intenta con mejor iluminación.') + '</div></div>';
+        html += '<div class="info-box warning"><span class="icono">✧</span><div><strong>' + escapeHTML(vt('repartidor_confianza_baja', 'Confianza baja')) + '</strong><br>' + escapeHTML(vt('repartidor_confianza_baja_desc', 'No pudimos leer bien tu documento')) + ' (' + Math.round(confianza) + '%). ' + escapeHTML(vt('repartidor_mejor_iluminacion', 'Intenta con mejor iluminación.')) + '</div></div>';
     }
     html += '<div style="background: rgba(0,0,0,0.3); border-radius: 12px; padding: 12px; margin-top: 10px; font-size: 0.7rem;">';
-    html += '<div style="color: var(--text-muted); margin-bottom: 6px;"><span class="simbolo" style="font-family:Orbitron,monospace; color:var(--gold);">◈</span> ' + vt('repartidor_texto_detectado', 'Texto detectado:') + '</div>';
-    if (datos.nombre) html += '<div style="margin-bottom: 4px;"><strong style="color: var(--gold);">' + vt('repartidor_nombre', 'Nombre') + ':</strong> ' + escapeHTML(datos.nombre) + '</div>';
-    if (datos.curp) html += '<div style="margin-bottom: 4px;"><strong style="color: var(--gold);">' + vt('repartidor_curp', 'CURP') + ':</strong> ' + escapeHTML(datos.curp) + '</div>';
-    if (!datos.nombre && !datos.curp) html += '<div style="color: var(--warning);">' + vt('repartidor_sin_datos_legibles', 'No se detectaron datos legibles. Intenta con mejor luz.') + '</div>';
-    html += '<div style="margin-top: 8px; color: var(--text-muted); font-size: 0.65rem;">' + vt('repartidor_confianza_ocr', 'Confianza OCR:') + ' ' + Math.round(confianza) + '%</div>';
+    html += '<div style="color: var(--text-muted); margin-bottom: 6px;"><span class="simbolo" style="font-family:Orbitron,monospace; color:var(--gold);">◈</span> ' + escapeHTML(vt('repartidor_texto_detectado', 'Texto detectado:')) + '</div>';
+    if (datos.nombre) html += '<div style="margin-bottom: 4px;"><strong style="color: var(--gold);">' + escapeHTML(vt('repartidor_nombre', 'Nombre')) + ':</strong> ' + escapeHTML(datos.nombre) + '</div>';
+    if (datos.curp) html += '<div style="margin-bottom: 4px;"><strong style="color: var(--gold);">' + escapeHTML(vt('repartidor_curp', 'CURP')) + ':</strong> ' + escapeHTML(datos.curp) + '</div>';
+    if (!datos.nombre && !datos.curp) html += '<div style="color: var(--warning);">' + escapeHTML(vt('repartidor_sin_datos_legibles', 'No se detectaron datos legibles. Intenta con mejor luz.')) + '</div>';
+    html += '<div style="margin-top: 8px; color: var(--text-muted); font-size: 0.65rem;">' + escapeHTML(vt('repartidor_confianza_ocr', 'Confianza OCR:')) + ' ' + Math.round(confianza) + '%</div>';
     html += '</div>';
     cont.innerHTML = html;
 }
 
 async function subirDocumentoASupabase(file, tipo) {
-    if (!file) return null;
-    var ext = (file.name.split('.').pop() || 'jpg').toLowerCase();
+    if (!file || !sessionUser) return null;
+    var ext = (file.name && file.name.indexOf('.') !== -1 ? file.name.split('.').pop() : 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
     var timestamp = Date.now();
     var nombre = 'mercado_docs/' + sessionUser.id + '/' + tipo + '_' + timestamp + '.' + ext;
-    var upload = await supabase.storage.from('mercado_docs').upload(nombre, file, { cacheControl: '3600', upsert: false, contentType: file.type });
+    var upload = await sb.storage.from('mercado_docs').upload(nombre, file, { cacheControl: '3600', upsert: false, contentType: file.type });
     if (upload.error) throw new Error('Error subiendo ' + tipo + ': ' + upload.error.message);
     return nombre;
 }
@@ -1645,29 +1625,25 @@ async function subirTodosLosDocumentos() {
     if (registroData.foto_vehiculo_file) resultados.foto_vehiculo_url = await subirDocumentoASupabase(registroData.foto_vehiculo_file, 'vehiculo');
     return resultados;
 }
-
-document.addEventListener('DOMContentLoaded', function () { configurarInputsArchivos(); });
-
-window.abrirCamara = abrirCamara;
-window.cambiarFoto = cambiarFoto;
-window.eliminarFoto = eliminarFoto;
-window.procesarOCR = procesarOCR;
-window.subirTodosLosDocumentos = subirTodosLosDocumentos;
-window.leerArchivoComoDataURL = leerArchivoComoDataURL;
 </script>
 
 <script>
+async function obtenerTokenSesion() {
+    var res = await sb.auth.getSession();
+    var sess = res && res.data ? res.data.session : null;
+    if (!sess || !sess.access_token) throw new Error('Sin sesión activa');
+    return sess.access_token;
+}
+
 async function validarCURPBackend(curp) {
     try {
-        var session = await supabase.auth.getSession();
-        var token = session.data.session ? session.data.session.access_token : null;
-        if (!token) throw new Error('Sin sesión activa');
+        var token = await obtenerTokenSesion();
         var resp = await fetch(API_BASE + '/api/mercado/repartidor/validar-curp', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
             body: JSON.stringify({ curp: curp })
         });
-        var data = await resp.json();
+        var data = await resp.json().catch(function () { return {}; });
         if (!resp.ok) throw new Error(data.error || 'Error validando CURP');
         return data;
     } catch (e) {
@@ -1677,9 +1653,7 @@ async function validarCURPBackend(curp) {
 }
 
 async function guardarDatosBasicosRepartidor() {
-    var session = await supabase.auth.getSession();
-    var token = session.data.session ? session.data.session.access_token : null;
-    if (!token) throw new Error('Sin sesión activa');
+    var token = await obtenerTokenSesion();
     var payload = {
         nombre_completo: registroData.nombre_completo,
         fecha_nacimiento: registroData.fecha_nacimiento,
@@ -1702,15 +1676,13 @@ async function guardarDatosBasicosRepartidor() {
         headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
         body: JSON.stringify(payload)
     });
-    var data = await resp.json();
+    var data = await resp.json().catch(function () { return {}; });
     if (!resp.ok) throw new Error(data.error || 'Error guardando datos');
     return data;
 }
 
 async function guardarDocumentosBackend(urls) {
-    var session = await supabase.auth.getSession();
-    var token = session.data.session ? session.data.session.access_token : null;
-    if (!token) throw new Error('Sin sesión activa');
+    var token = await obtenerTokenSesion();
     var payload = {
         documento_frente_url: urls.documento_frente_url,
         documento_reverso_url: urls.documento_reverso_url,
@@ -1726,43 +1698,42 @@ async function guardarDocumentosBackend(urls) {
         headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
         body: JSON.stringify(payload)
     });
-    var data = await resp.json();
+    var data = await resp.json().catch(function () { return {}; });
     if (!resp.ok) throw new Error(data.error || 'Error guardando documentos');
     return data;
 }
 
 async function actualizarFlagsVerificacion() {
+    if (!sessionUser) throw new Error('Sin sesión activa');
     var update = {
-        telefono_verificado: registroData.telefono_verificado || false,
-        email_verificado: registroData.email_verificado || false,
+        telefono_verificado: !!registroData.telefono_verificado,
+        email_verificado: !!registroData.email_verificado,
         curp_valida: registroData.curp ? validarCURPLocal(registroData.curp) : true,
-        ocr_nombre_coincide: registroData.ocr_nombre_coincide || false,
+        ocr_nombre_coincide: !!registroData.ocr_nombre_coincide,
         face_match_score: registroData.face_match_score || null,
         vehiculo_verificado: (registroData.vehiculo === 'pie') ? true : !!registroData.foto_vehiculo_file,
-        terminos_aceptados: (registroData.terminos_servicio && registroData.terminos_privacidad && registroData.terminos_conducta && registroData.terminos_ubicacion),
+        terminos_aceptados: !!(registroData.terminos_servicio && registroData.terminos_privacidad && registroData.terminos_conducta && registroData.terminos_ubicacion),
         terminos_aceptados_en: new Date().toISOString(),
         terminos_version: 'v1.0',
-        acepta_terminos_servicio: registroData.terminos_servicio,
-        acepta_politica_privacidad: registroData.terminos_privacidad,
-        acepta_codigo_conducta: registroData.terminos_conducta,
-        acepta_uso_ubicacion: registroData.terminos_ubicacion,
+        acepta_terminos_servicio: !!registroData.terminos_servicio,
+        acepta_politica_privacidad: !!registroData.terminos_privacidad,
+        acepta_codigo_conducta: !!registroData.terminos_conducta,
+        acepta_uso_ubicacion: !!registroData.terminos_ubicacion,
         updated_at: new Date().toISOString()
     };
-    var result = await supabase.from('mercado_repartidores').update(update).eq('usuario_id', sessionUser.id);
+    var result = await sb.from('mercado_repartidores').update(update).eq('usuario_id', sessionUser.id);
     if (result.error) throw result.error;
     return { ok: true };
 }
 
 async function procesarVerificacionBackend() {
-    var session = await supabase.auth.getSession();
-    var token = session.data.session ? session.data.session.access_token : null;
-    if (!token) throw new Error('Sin sesión activa');
+    var token = await obtenerTokenSesion();
     var resp = await fetch(API_BASE + '/api/mercado/repartidor/procesar-verificacion', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
         body: JSON.stringify({})
     });
-    var data = await resp.json();
+    var data = await resp.json().catch(function () { return {}; });
     if (!resp.ok) throw new Error(data.error || 'Error procesando verificación');
     return data;
 }
@@ -1789,7 +1760,7 @@ function actualizarChecklistFinal(paso, estado) {
     var texto = textos[paso] || paso;
     var icono = iconos[estado] || '◈';
     item.className = 'item-check ' + (estado === 'ok' ? 'ok' : (estado === 'active' ? 'pending' : ''));
-    item.innerHTML = '<span class="check-icon">' + icono + '</span><span>' + texto + '</span>';
+    item.innerHTML = '<span class="check-icon">' + escapeHTML(icono) + '</span><span>' + escapeHTML(texto) + '</span>';
 }
 
 async function enviarRegistroFinal() {
@@ -1803,11 +1774,13 @@ async function enviarRegistroFinal() {
     registroData.terminos_ubicacion = document.getElementById('chkTermUbicacion').checked;
 
     var btn = document.getElementById('btnPaso6');
-    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="simbolo">◈</span> ' + vt('repartidor_procesando_btn', 'Procesando...'); }
+    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="simbolo">◈</span> ' + escapeHTML(vt('repartidor_procesando_btn', 'Procesando...')); }
 
     document.querySelectorAll('.paso').forEach(function (p) { p.classList.remove('activo'); });
-    document.getElementById('progresoTop').style.display = 'none';
-    document.getElementById('pantallaFinal').classList.add('activo');
+    var prog = document.getElementById('progresoTop');
+    if (prog) prog.style.display = 'none';
+    var pf = document.getElementById('pantallaFinal');
+    if (pf) pf.classList.add('activo');
 
     document.getElementById('iconoFinal').textContent = '✧';
     document.getElementById('tituloFinal').removeAttribute('data-clave');
@@ -1867,7 +1840,7 @@ async function enviarRegistroFinal() {
         mostrarResultadoFinal({ estado: 'error', score: 0, motivo_rechazo: e.message || vt('repartidor_error_desconocido', 'Error desconocido') });
     } finally {
         enviandoRegistro = false;
-        if (btn) { btn.disabled = false; btn.innerHTML = '<span class="simbolo">✦</span> ' + vt('repartidor_enviar_verificacion', 'Enviar para verificación'); }
+        if (btn) { btn.disabled = false; btn.innerHTML = '<span class="simbolo">✦</span> ' + escapeHTML(vt('repartidor_enviar_verificacion', 'Enviar para verificación')); }
     }
 }
 
@@ -1903,21 +1876,21 @@ function mostrarResultadoFinal(resultado) {
     } else if (estado === 'rechazado') {
         icono.textContent = '✶';
         titulo.textContent = vt('repartidor_rechazado_titulo', 'Verificación rechazada');
-        desc.innerHTML = '<strong>' + vt('repartidor_motivo', 'Motivo:') + '</strong> ' + escapeHTML(resultado.motivo_rechazo || vt('repartidor_no_cumple', 'No cumple con los requisitos')) + '<br><br>' + vt('repartidor_puedes_reintentar', 'Puedes intentar de nuevo corrigiendo lo indicado.');
+        desc.innerHTML = '<strong>' + escapeHTML(vt('repartidor_motivo', 'Motivo:')) + '</strong> ' + escapeHTML(resultado.motivo_rechazo || vt('repartidor_no_cumple', 'No cumple con los requisitos')) + '<br><br>' + escapeHTML(vt('repartidor_puedes_reintentar', 'Puedes intentar de nuevo corrigiendo lo indicado.'));
         btnPanel.style.display = 'none';
         btnReintentar.innerHTML = '<span class="simbolo">✧</span> <span data-clave="repartidor_volver_intentar">Volver a intentar</span>';
         btnReintentar.style.display = 'inline-block';
     } else {
         icono.textContent = '◈';
         titulo.textContent = vt('repartidor_error_procesar', 'Error al procesar');
-        desc.innerHTML = '<strong>' + vt('repartidor_detalle', 'Detalle:') + '</strong> ' + escapeHTML(resultado.motivo_rechazo || vt('repartidor_error_desconocido', 'Error desconocido')) + '<br><br>' + vt('repartidor_revisa_conexion', 'Revisa tu conexión e intenta de nuevo.');
+        desc.innerHTML = '<strong>' + escapeHTML(vt('repartidor_detalle', 'Detalle:')) + '</strong> ' + escapeHTML(resultado.motivo_rechazo || vt('repartidor_error_desconocido', 'Error desconocido')) + '<br><br>' + escapeHTML(vt('repartidor_revisa_conexion', 'Revisa tu conexión e intenta de nuevo.'));
         btnPanel.style.display = 'none';
         btnReintentar.innerHTML = '<span class="simbolo">✧</span> <span data-clave="repartidor_reintentar">Reintentar</span>';
         btnReintentar.style.display = 'inline-block';
     }
 
     botones.style.display = 'block';
-    if (typeof window.aplicarTraducciones === 'function') window.aplicarTraducciones(botones);
+    aplicarTraduccionesSeguras(botones);
 }
 
 function mostrarConfetti() {
@@ -1945,20 +1918,18 @@ function mostrarConfetti() {
             document.head.appendChild(style);
         }
         setTimeout(function () { container.remove(); }, 6000);
-    } catch (e) {}
+    } catch (e) { /* silencioso */ }
 }
 
 async function reintentarRegistro() {
     try {
-        var session = await supabase.auth.getSession();
-        var token = session.data.session ? session.data.session.access_token : null;
-        if (!token) throw new Error('Sin sesión activa');
+        var token = await obtenerTokenSesion();
         var resp = await fetch(API_BASE + '/api/mercado/repartidor/reintentar', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
             body: JSON.stringify({})
         });
-        var data = await resp.json();
+        var data = await resp.json().catch(function () { return {}; });
         if (!resp.ok) throw new Error(data.error || 'Error al reintentar');
         showToast(vt('repartidor_puedes_intentar_toast', '● Puedes volver a intentar'), 'success');
         setTimeout(function () { window.location.reload(); }, 1200);
@@ -1967,20 +1938,6 @@ async function reintentarRegistro() {
         showToast('✶ ' + e.message, 'error');
     }
 }
-
-document.addEventListener('DOMContentLoaded', function () {
-    var btnReintentar = document.getElementById('btnReintentar');
-    if (btnReintentar) btnReintentar.onclick = reintentarRegistro;
-});
-
-window.enviarRegistroFinal = enviarRegistroFinal;
-window.validarCURPBackend = validarCURPBackend;
-window.guardarDatosBasicosRepartidor = guardarDatosBasicosRepartidor;
-window.guardarDocumentosBackend = guardarDocumentosBackend;
-window.actualizarFlagsVerificacion = actualizarFlagsVerificacion;
-window.procesarVerificacionBackend = procesarVerificacionBackend;
-window.mostrarResultadoFinal = mostrarResultadoFinal;
-window.reintentarRegistro = reintentarRegistro;
 </script>
 
 <script>
@@ -2024,11 +1981,10 @@ async function enviarCodigoTel() {
 
 function enviarCodigoTelSimulado(telefono) {
     var btn = document.getElementById('btnEnviarCodigoTel');
-    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="simbolo">◈</span> ' + vt('repartidor_enviando', 'Enviando...'); }
+    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="simbolo">◈</span> ' + escapeHTML(vt('repartidor_enviando', 'Enviando...')); }
     telefonoCodigoActual = generarCodigo();
     telefonoCodigoExpira = Date.now() + (CODIGO_EXPIRACION_SEG * 1000);
     telefonoRateLimit = Date.now() + (RATE_LIMIT_SEG * 1000);
-    console.log('◆ CÓDIGO SMS (simulado):', telefonoCodigoActual);
     setTimeout(function () {
         var bloque = document.getElementById('bloqueTel');
         if (bloque) {
@@ -2036,8 +1992,8 @@ function enviarCodigoTelSimulado(telefono) {
             document.getElementById('telDestino').removeAttribute('data-clave');
             document.getElementById('telDestino').textContent = vt('repartidor_codigo_enviado_a', 'Código enviado a') + ' ' + telefono;
         }
-        var btn = document.getElementById('btnEnviarCodigoTel');
-        if (btn) btn.style.display = 'none';
+        var btnEl = document.getElementById('btnEnviarCodigoTel');
+        if (btnEl) { btnEl.disabled = false; btnEl.style.display = 'none'; }
         if (window.location.hostname === 'localhost' || window.location.hostname.includes('127.0.0.1')) {
             showToast(vt('repartidor_codigo_dev', '◆ Código (dev):') + ' ' + telefonoCodigoActual, 'success');
         } else {
@@ -2073,7 +2029,7 @@ async function verificarCodigoTel() {
     if (intentosTelFallidos >= MAX_INTENTOS) { showToast(vt('repartidor_error_demasiados_intentos', '✶ Demasiados intentos. Espera 5 minutos'), 'error'); return; }
 
     var btn = document.getElementById('btnVerifTel');
-    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="simbolo">◈</span> ' + vt('repartidor_verificando', 'Verificando...'); }
+    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="simbolo">◈</span> ' + escapeHTML(vt('repartidor_verificando', 'Verificando...')); }
 
     try {
         var verificado = false;
@@ -2098,7 +2054,7 @@ async function verificarCodigoTel() {
         showToast('✶ ' + e.message, 'error');
         var inp = document.getElementById('inpCodigoTel');
         if (inp) { inp.value = ''; inp.focus(); }
-        if (btn) { btn.disabled = false; btn.innerHTML = '<span class="simbolo">●</span> ' + vt('repartidor_verificar', 'Verificar'); }
+        if (btn) { btn.disabled = false; btn.innerHTML = '<span class="simbolo">●</span> ' + escapeHTML(vt('repartidor_verificar', 'Verificar')); }
     }
 }
 
@@ -2125,7 +2081,7 @@ async function enviarCodigoEmail() {
     }
     registroData.email = email;
     var btn = document.getElementById('btnEnviarCodigoEmail');
-    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="simbolo">◈</span> ' + vt('repartidor_enviando', 'Enviando...'); }
+    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="simbolo">◈</span> ' + escapeHTML(vt('repartidor_enviando', 'Enviando...')); }
 
     try {
         emailCodigoActual = generarCodigo();
@@ -2140,7 +2096,7 @@ async function enviarCodigoEmail() {
             document.getElementById('emailDestino').textContent = vt('repartidor_codigo_enviado_a', 'Código enviado a') + ' ' + email;
         }
         var btnEnv = document.getElementById('btnEnviarCodigoEmail');
-        if (btnEnv) btnEnv.style.display = 'none';
+        if (btnEnv) { btnEnv.disabled = false; btnEnv.style.display = 'none'; }
         if (window.location.hostname === 'localhost' || window.location.hostname.includes('127.0.0.1')) {
             showToast(vt('repartidor_codigo_dev', '✦ Código (dev):') + ' ' + emailCodigoActual, 'success');
         } else {
@@ -2151,15 +2107,15 @@ async function enviarCodigoEmail() {
     } catch (e) {
         console.error('Error enviando email:', e);
         showToast('✶ ' + e.message, 'error');
-        var btnEnv = document.getElementById('btnEnviarCodigoEmail');
-        if (btnEnv) { btnEnv.disabled = false; btnEnv.innerHTML = '<span class="simbolo">◇</span> ' + vt('repartidor_enviar_codigo_email', 'Enviar código al email'); }
+        var btnEnv2 = document.getElementById('btnEnviarCodigoEmail');
+        if (btnEnv2) { btnEnv2.disabled = false; btnEnv2.innerHTML = '<span class="simbolo">◇</span> ' + escapeHTML(vt('repartidor_enviar_codigo_email', 'Enviar código al email')); }
     }
 }
 
 async function enviarEmailVerificacion(email, codigo) {
     try {
-        var session = await supabase.auth.getSession();
-        var token = session.data.session ? session.data.session.access_token : null;
+        var sessionRes = await sb.auth.getSession();
+        var token = sessionRes && sessionRes.data && sessionRes.data.session ? sessionRes.data.session.access_token : null;
         if (token) {
             var resp = await fetch(API_BASE + '/api/mercado/repartidor/enviar-codigo-email', {
                 method: 'POST',
@@ -2183,7 +2139,7 @@ async function verificarCodigoEmail() {
     if (intentosEmailFallidos >= MAX_INTENTOS) { showToast(vt('repartidor_error_demasiados_intentos', '✶ Demasiados intentos. Espera 5 minutos'), 'error'); return; }
 
     var btn = document.getElementById('btnVerifEmail');
-    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="simbolo">◈</span> ' + vt('repartidor_verificando', 'Verificando...'); }
+    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="simbolo">◈</span> ' + escapeHTML(vt('repartidor_verificando', 'Verificando...')); }
 
     try {
         var verificado = (codigo === emailCodigoActual);
@@ -2195,14 +2151,14 @@ async function verificarCodigoEmail() {
                     var parsed = JSON.parse(stored);
                     if (parsed.codigo === codigo && parsed.expira > Date.now()) verificado = true;
                 }
-            } catch (eLS) {}
+            } catch (eLS) { /* silencioso */ }
         }
         if (!verificado) { intentosEmailFallidos++; throw new Error(vt('repartidor_error_codigo_incorrecto', 'Código incorrecto. Intento') + ' ' + intentosEmailFallidos + ' ' + vt('repartidor_de', 'de') + ' ' + MAX_INTENTOS); }
         if (Date.now() > emailCodigoExpira) throw new Error(vt('repartidor_error_codigo_expirado', 'El código ha expirado. Reenvía uno nuevo.'));
 
         registroData.email_verificado = true;
         registroData.email = normalizarEmail(document.getElementById('inpEmail').value);
-        try { localStorage.removeItem('verif_email_' + registroData.email); } catch (eLS) {}
+        try { localStorage.removeItem('verif_email_' + registroData.email); } catch (eLS) { /* silencioso */ }
 
         document.getElementById('bloqueEmail').style.display = 'none';
         var bloqueOk = document.getElementById('bloqueEmailOk');
@@ -2215,7 +2171,7 @@ async function verificarCodigoEmail() {
         showToast('✶ ' + e.message, 'error');
         var inp = document.getElementById('inpCodigoEmail');
         if (inp) { inp.value = ''; inp.focus(); }
-        if (btn) { btn.disabled = false; btn.innerHTML = '<span class="simbolo">●</span> ' + vt('repartidor_verificar', 'Verificar'); }
+        if (btn) { btn.disabled = false; btn.innerHTML = '<span class="simbolo">●</span> ' + escapeHTML(vt('repartidor_verificar', 'Verificar')); }
     }
 }
 
@@ -2252,7 +2208,7 @@ function configurarInputsCodigo() {
 async function verificarEstadoPrevio() {
     if (!sessionUser) return;
     try {
-        var result = await supabase.from('mercado_repartidores').select('telefono_verificado, email_verificado, telefono, email').eq('usuario_id', sessionUser.id).maybeSingle();
+        var result = await sb.from('mercado_repartidores').select('telefono_verificado, email_verificado, telefono, email').eq('usuario_id', sessionUser.id).maybeSingle();
         if (result.data) {
             if (result.data.telefono_verificado) {
                 registroData.telefono_verificado = true;
@@ -2280,11 +2236,67 @@ async function verificarEstadoPrevio() {
     } catch (e) { console.error('Error verificando estado previo:', e); }
 }
 
+function verTokens() { window.location.href = '/features/perfil/perfil.html'; }
+
 document.addEventListener('DOMContentLoaded', async function () {
+    configurarInputsArchivos();
     configurarInputsCodigo();
-    if (sessionUser) await verificarEstadoPrevio();
+
+    await cargarUsuarioActual();
+    if (!sessionUser) {
+        document.getElementById('loaderInicial').innerHTML =
+            '<p style="color: var(--danger);">' + escapeHTML(vt('repartidor_debes_iniciar_sesion', 'Debes iniciar sesión para registrarte')) + '</p>' +
+            '<a href="/" style="color: var(--gold); text-decoration: underline; display: inline-block; margin-top: 12px;"><span class="simbolo">◈</span> ' + escapeHTML(vt('repartidor_volver_inicio', 'Volver al inicio')) + '</a>';
+        return;
+    }
+
+    var check = await verificarSiYaRegistrado();
+    if (check.redirigir) return;
+
+    await cargarPaises();
+    configurarFechaMaxima();
+    actualizarCampoCurpPorPais();
+    configurarValidacionesVivo();
+    await verificarEstadoPrevio();
+
+    document.getElementById('loaderInicial').style.display = 'none';
+    document.getElementById('contenidoRegistro').style.display = 'block';
+    irAPaso(1);
+
+    setTimeout(async function () {
+        try { if (typeof window.inicializarIdiomas === 'function') await window.inicializarIdiomas(); } catch (e) { /* silencioso */ }
+    }, 400);
 });
 
+window.addEventListener('beforeunload', function () {
+    terminarWorkerOCR();
+});
+
+window.verTokens = verTokens;
+window.showToast = showToast;
+window.irAPaso = irAPaso;
+window.avanzarPaso = avanzarPaso;
+window.volverPaso = volverPaso;
+window.actualizarTerminos = actualizarTerminos;
+window.actualizarBotonPaso1 = actualizarBotonPaso1;
+window.actualizarBotonPaso2 = actualizarBotonPaso2;
+window.actualizarBotonPaso3 = actualizarBotonPaso3;
+window.actualizarBotonPaso4 = actualizarBotonPaso4;
+window.actualizarBotonPaso5 = actualizarBotonPaso5;
+window.abrirCamara = abrirCamara;
+window.cambiarFoto = cambiarFoto;
+window.eliminarFoto = eliminarFoto;
+window.procesarOCR = procesarOCR;
+window.subirTodosLosDocumentos = subirTodosLosDocumentos;
+window.leerArchivoComoDataURL = leerArchivoComoDataURL;
+window.enviarRegistroFinal = enviarRegistroFinal;
+window.validarCURPBackend = validarCURPBackend;
+window.guardarDatosBasicosRepartidor = guardarDatosBasicosRepartidor;
+window.guardarDocumentosBackend = guardarDocumentosBackend;
+window.actualizarFlagsVerificacion = actualizarFlagsVerificacion;
+window.procesarVerificacionBackend = procesarVerificacionBackend;
+window.mostrarResultadoFinal = mostrarResultadoFinal;
+window.reintentarRegistro = reintentarRegistro;
 window.enviarCodigoTel = enviarCodigoTel;
 window.verificarCodigoTel = verificarCodigoTel;
 window.reenviarCodigoTel = reenviarCodigoTel;
