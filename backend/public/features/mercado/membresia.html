@@ -2,7 +2,7 @@
      MERCADO - CSARIEL'S ECOSYSTEM
      Membresías del Mercado · Pago con NOWPayments
      Ruta: /features/mercado/membresia.html
-     Esquema: mercado_membresias_pagos
+     Esquema: mercado_membresias_pagos, mercado_tiendas, mercado_configuracion
      Requiere: tener tienda creada (nivel + activa_hasta en tienda)
      ================================================================ -->
 <!DOCTYPE html>
@@ -753,7 +753,7 @@
             <a href="/" class="nav-link">⌂ Inicio</a>
             <a href="/features/muro/muro.html" class="nav-link">◇ Muro</a>
             <a href="/features/perfil/perfil.html" class="nav-link">◆ Perfil</a>
-            <a href="/features/mensajes/contactos.html" class="nav-link">◈ Contactos</a>
+            <a href="/features/contactos/contactos.html" class="nav-link">◈ Contactos</a>
             <a href="/features/live/live.html" class="nav-link live">◉ Live</a>
             <a href="/features/internet/internet.html" class="nav-link">◈ Internet</a>
             <a href="/features/videos/videos.html" class="nav-link">🎬 Videos</a>
@@ -772,14 +772,14 @@
             </div>
         </div>
 
-        <div class="config-legal">
+        <div class="config-legal" id="configLegalBox">
             <h3>◈ Configuración legal</h3>
             <div class="legal-grid">
                 <div class="legal-item"><strong>Plataforma</strong><span>Csariel's Ecosystem</span></div>
-                <div class="legal-item"><strong>Comisión vendedor</strong><span>7% sobre producto</span></div>
-                <div class="legal-item"><strong>Comisión cripto</strong><span>+0.5% adicional</span></div>
-                <div class="legal-item"><strong>Servicio comprador</strong><span>$5 MXN fijos</span></div>
-                <div class="legal-item"><strong>Retiro mínimo externo</strong><span>$500 MXN</span></div>
+                <div class="legal-item"><strong>Comisión vendedor</strong><span id="cfgComisionVendedor">7% sobre producto</span></div>
+                <div class="legal-item"><strong>Comisión cripto</strong><span id="cfgComisionCripto">+0.5% adicional</span></div>
+                <div class="legal-item"><strong>Servicio comprador</strong><span id="cfgComisionComprador">$5 MXN fijos</span></div>
+                <div class="legal-item"><strong>Retiro mínimo externo</strong><span id="cfgRetiroMinimo">$500 MXN</span></div>
                 <div class="legal-item"><strong>Retiro interno</strong><span>Sin mínimo</span></div>
                 <div class="legal-item"><strong>Blockchain</strong><span>Polygon</span></div>
                 <div class="legal-item"><strong>País</strong><span>México 🇲🇽</span></div>
@@ -801,7 +801,7 @@
 
     <div class="modal-overlay" id="modalPago">
         <div class="modal">
-            <button class="close-btn" onclick="cerrarModalPago()" id="btnCerrarModal" style="display:none;">×</button>
+            <button type="button" class="close-btn" onclick="cerrarModalPago()" id="btnCerrarModal" style="display:none;">×</button>
             <div id="modalPagoContenido"></div>
         </div>
     </div>
@@ -815,7 +815,7 @@
     ">
         <strong>⚠️ Error detectado:</strong>
         <span id="errorBannerText"></span>
-        <button onclick="document.getElementById('errorBanner').style.display='none'"
+        <button type="button" onclick="document.getElementById('errorBanner').style.display='none'"
             style="float:right; background:none; border:1px solid #fff; color:#fff; border-radius:6px; padding:2px 10px; cursor:pointer;">
             Cerrar
         </button>
@@ -823,13 +823,11 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script src="/features/shared/js/idiomas.js"></script>
-</body>
-</html><script>
+<script>
 var supabaseUrl = 'https://zultnlogdoajehbswlih.supabase.co';
 var supabaseKey = 'sb_publishable_S3jONAz3mRO4JKBRhUdI1A_-nsyVhKu';
-var supabaseClient = window.supabase.createClient(supabaseUrl, supabaseKey);
-window.supabaseClient = supabaseClient;
-var supabase = supabaseClient;
+var sb = window.supabaseClient || window.supabase.createClient(supabaseUrl, supabaseKey);
+window.supabaseClient = sb;
 
 var API_BASE = '';
 var TIPO_CAMBIO_MXN_USD = 17.5;
@@ -841,6 +839,7 @@ var pagoActual = null;
 var pollingPagoTimer = null;
 var metodoPagoElegido = 'usdttrc20';
 var pagoEnCurso = null;
+var aplicandoTraduccion = false;
 
 var PLANES = {
     basico: {
@@ -917,11 +916,28 @@ function mostrarErrorEnPantalla(mensaje) {
     if (banner && texto) { texto.textContent = mensaje; banner.style.display = 'block'; }
 }
 window.addEventListener('error', function (event) {
-    mostrarErrorEnPantalla((event.message || 'Error desconocido') + ' — línea ' + event.lineno);
+    mostrarErrorEnPantalla((event.message || 'Error desconocido') + ' — línea ' + (event.lineno || 0));
 });
 window.addEventListener('unhandledrejection', function (event) {
-    mostrarErrorEnPantalla('Promesa rechazada: ' + (event.reason && event.reason.message ? event.reason.message : event.reason));
+    var msg = event && event.reason && event.reason.message ? event.reason.message : String(event.reason || 'Error');
+    if (msg.indexOf('Maximum call stack size exceeded') !== -1) {
+        console.warn('Stack overflow interceptado de forma segura:', msg);
+        return;
+    }
+    mostrarErrorEnPantalla('Promesa rechazada: ' + msg);
 });
+
+function aplicarTraduccionesSeguras(contenedor) {
+    if (aplicandoTraduccion || typeof window.aplicarTraducciones !== 'function') return;
+    aplicandoTraduccion = true;
+    try {
+        window.aplicarTraducciones(contenedor);
+    } catch (e) {
+        console.warn('Error aplicando traducciones:', e);
+    } finally {
+        aplicandoTraduccion = false;
+    }
+}
 
 function showToast(mensaje, tipo) {
     try {
@@ -938,10 +954,13 @@ function showToast(mensaje, tipo) {
 }
 
 function escapeHTML(texto) {
-    if (!texto) return '';
-    var div = document.createElement('div');
-    div.textContent = texto;
-    return div.innerHTML;
+    if (texto === null || texto === undefined) return '';
+    return String(texto)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
 }
 
 function formatearPrecio(n) {
@@ -952,12 +971,14 @@ function formatearFecha(fecha) {
     if (!fecha) return '—';
     try {
         var d = new Date(fecha);
+        if (isNaN(d.getTime())) return '—';
         return d.toLocaleDateString('es-MX', { day: '2-digit', month: 'short', year: 'numeric' });
     } catch (e) { return '—'; }
 }
 
 function mxnAUsd(mxn) {
-    return (parseFloat(mxn) / TIPO_CAMBIO_MXN_USD).toFixed(2);
+    var tc = TIPO_CAMBIO_MXN_USD > 0 ? TIPO_CAMBIO_MXN_USD : 17.5;
+    return (parseFloat(mxn || 0) / tc).toFixed(2);
 }
 
 function diasRestantes(fecha_fin) {
@@ -973,17 +994,54 @@ function membresiaActiva() {
     } catch (e) { return false; }
 }
 
+async function cargarConfiguracionMercado() {
+    try {
+        var res = await sb
+            .from('mercado_configuracion')
+            .select('clave, valor');
+        if (res.error || !Array.isArray(res.data)) return;
+
+        var mapa = {};
+        res.data.forEach(function (row) {
+            if (row && row.clave) mapa[row.clave] = row.valor;
+        });
+
+        if (mapa.tipo_cambio_mxn_usd && isFinite(parseFloat(mapa.tipo_cambio_mxn_usd)) && parseFloat(mapa.tipo_cambio_mxn_usd) > 0) {
+            TIPO_CAMBIO_MXN_USD = parseFloat(mapa.tipo_cambio_mxn_usd);
+        }
+
+        var elVend = document.getElementById('cfgComisionVendedor');
+        if (elVend && mapa.comision_vendedor_pct) {
+            elVend.textContent = parseFloat(mapa.comision_vendedor_pct) + '% sobre producto';
+        }
+        var elCripto = document.getElementById('cfgComisionCripto');
+        if (elCripto && mapa.comision_cripto_pct) {
+            elCripto.textContent = '+' + parseFloat(mapa.comision_cripto_pct) + '% adicional';
+        }
+        var elComp = document.getElementById('cfgComisionComprador');
+        if (elComp && mapa.comision_comprador_mxn) {
+            elComp.textContent = '$' + parseFloat(mapa.comision_comprador_mxn) + ' MXN fijos';
+        }
+        var elRet = document.getElementById('cfgRetiroMinimo');
+        if (elRet && mapa.retiro_minimo_mxn) {
+            elRet.textContent = '$' + parseFloat(mapa.retiro_minimo_mxn) + ' MXN';
+        }
+    } catch (e) {
+        console.warn('Error cargando configuracion mercado:', e);
+    }
+}
+
 async function cargarUsuarioActual() {
     try {
-        var result = await supabase.auth.getSession();
-        var session = result.data.session;
-        if (!session) { sessionUser = null; return null; }
+        var result = await sb.auth.getSession();
+        var session = result && result.data ? result.data.session : null;
+        if (!session || !session.user) { sessionUser = null; return null; }
         sessionUser = session.user;
-        var u = await supabase
+        var u = await sb
             .from('usuarios')
             .select('nombre, handle, tokens')
             .eq('id', session.user.id)
-            .single();
+            .maybeSingle();
         if (!u.error && u.data) {
             var badge = document.getElementById('tokenBadgeCantidad');
             if (badge) badge.textContent = u.data.tokens || 0;
@@ -993,11 +1051,14 @@ async function cargarUsuarioActual() {
 }
 
 async function cargarTienda() {
+    if (!sessionUser) { tiendaActual = null; return null; }
     try {
-        var result = await supabase
+        var result = await sb
             .from('mercado_tiendas')
             .select('id, nombre_negocio, slug, nivel, activa_hasta, estado')
             .eq('usuario_id', sessionUser.id)
+            .order('created_at', { ascending: true })
+            .limit(1)
             .maybeSingle();
 
         if (result.error && result.error.code !== 'PGRST116') throw result.error;
@@ -1011,8 +1072,9 @@ async function cargarTienda() {
 }
 
 async function cargarPagoEnCurso() {
+    if (!tiendaActual) { pagoEnCurso = null; return null; }
     try {
-        var result = await supabase
+        var result = await sb
             .from('mercado_membresias_pagos')
             .select('*')
             .eq('tienda_id', tiendaActual.id)
@@ -1023,12 +1085,8 @@ async function cargarPagoEnCurso() {
 
         if (result.error && result.error.code !== 'PGRST116') throw result.error;
 
-        if (result.data) {
-            pagoEnCurso = result.data;
-            return pagoEnCurso;
-        }
-        pagoEnCurso = null;
-        return null;
+        pagoEnCurso = result.data || null;
+        return pagoEnCurso;
     } catch (e) {
         console.error('Error pago en curso:', e);
         pagoEnCurso = null;
@@ -1049,7 +1107,7 @@ function renderPrincipal() {
                 '🏪 <span data-clave="membresia_crear_tienda">Crear mi tienda</span>' +
             '</a>' +
         '</div>';
-        if (typeof window.aplicarTraducciones === 'function') window.aplicarTraducciones(cont);
+        aplicarTraduccionesSeguras(cont);
         return;
     }
 
@@ -1071,7 +1129,7 @@ function renderPrincipal() {
         '</div>' +
     '</div>';
 
-    var planActual = (tiendaActual.nivel || 'basico').toLowerCase();
+    var planActual = String(tiendaActual.nivel || 'basico').toLowerCase();
     var activa = membresiaActiva();
     var dias = diasRestantes(tiendaActual.activa_hasta);
 
@@ -1079,7 +1137,7 @@ function renderPrincipal() {
         '<div class="info-tienda">' +
             '<div class="nombre-tienda">' +
                 '🏪 ' + escapeHTML(tiendaActual.nombre_negocio) +
-                '<span class="badge-nivel ' + planActual + '">' + planActual.toUpperCase() + '</span>' +
+                '<span class="badge-nivel ' + escapeHTML(planActual) + '">' + escapeHTML(planActual.toUpperCase()) + '</span>' +
             '</div>' +
             '<div class="detalle-tienda">' +
                 (activa
@@ -1093,13 +1151,14 @@ function renderPrincipal() {
     '</div>';
 
     if (pagoEnCurso) {
+        var etiquetaPlan = escapeHTML(pagoEnCurso.plan_nombre || pagoEnCurso.plan_slug || '');
         html += '<div class="pago-resumen" style="background:rgba(247,212,74,0.08); border:1px solid rgba(247,212,74,0.3); margin-bottom:20px;">' +
             '<div style="font-family:Orbitron,monospace; font-size:0.85rem; color:var(--warning); margin-bottom:8px;">⏳ Tienes un pago en curso</div>' +
             '<div style="font-size:0.75rem; color:var(--text-secondary); margin-bottom:12px;">' +
-                'Plan: <strong style="color:var(--gold)">' + (pagoEnCurso.plan_nombre || pagoEnCurso.plan_slug) + '</strong> · ' +
+                'Plan: <strong style="color:var(--gold)">' + etiquetaPlan + '</strong> · ' +
                 'Estado: <strong>' + escapeHTML(pagoEnCurso.estado) + '</strong>' +
             '</div>' +
-            '<button class="btn-primario" onclick="reanudarPago()" style="font-size:0.75rem; padding:10px;">' +
+            '<button type="button" class="btn-primario" onclick="reanudarPago()" style="font-size:0.75rem; padding:10px;">' +
                 '🔄 Continuar con el pago' +
             '</button>' +
         '</div>';
@@ -1117,30 +1176,30 @@ function renderPrincipal() {
         if (esActual) clases += ' actual';
 
         html += '<div class="' + clases + '">' +
-            '<div class="plan-nombre">' + plan.icono + ' ' + plan.nombre + '</div>' +
-            '<div class="plan-desc">' + plan.descripcion + '</div>' +
+            '<div class="plan-nombre">' + plan.icono + ' ' + escapeHTML(plan.nombre) + '</div>' +
+            '<div class="plan-desc">' + escapeHTML(plan.descripcion) + '</div>' +
 
             '<div class="precio-box">' +
-                '<div class="precio"><span class="moneda">$</span>' + plan.precio_mxn + '</div>' +
-                '<div class="periodo">MXN / ' + plan.duracion_dias + ' días</div>' +
+                '<div class="precio"><span class="moneda">$</span>' + Number(plan.precio_mxn) + '</div>' +
+                '<div class="periodo">MXN / ' + Number(plan.duracion_dias) + ' días</div>' +
                 '<div class="precio-usd">≈ $' + mxnAUsd(plan.precio_mxn) + ' USD</div>' +
             '</div>' +
 
             '<ul class="features">';
         plan.features.forEach(function (f) {
-            html += '<li>' + f + '</li>';
+            html += '<li>' + escapeHTML(f) + '</li>';
         });
         plan.no_incluye.forEach(function (f) {
-            html += '<li class="no-incluye">' + f + '</li>';
+            html += '<li class="no-incluye">' + escapeHTML(f) + '</li>';
         });
         html += '</ul>';
 
         if (esActual) {
-            html += '<button class="btn-comprar actual" disabled>✓ Plan actual</button>';
+            html += '<button type="button" class="btn-comprar actual" disabled>✓ Plan actual</button>';
         } else if (esActualVencida) {
-            html += '<button class="btn-comprar" onclick="abrirModalPago(\'' + key + '\')">🔄 Renovar ahora</button>';
+            html += '<button type="button" class="btn-comprar" onclick="abrirModalPago(\'' + key + '\')">🔄 Renovar ahora</button>';
         } else {
-            html += '<button class="btn-comprar" onclick="abrirModalPago(\'' + key + '\')">💳 Pagar con cripto</button>';
+            html += '<button type="button" class="btn-comprar" onclick="abrirModalPago(\'' + key + '\')">💳 Pagar con cripto</button>';
         }
 
         html += '</div>';
@@ -1178,7 +1237,7 @@ function renderPrincipal() {
 
     cont.innerHTML = html;
 
-    if (typeof window.aplicarTraducciones === 'function') window.aplicarTraducciones(cont);
+    aplicarTraduccionesSeguras(cont);
 }
 
 function abrirModalPago(planKey) {
@@ -1198,25 +1257,27 @@ function abrirModalPago(planKey) {
     metodoPagoElegido = 'usdttrc20';
     pagoActual = null;
 
-    document.getElementById('btnCerrarModal').style.display = 'none';
-    document.getElementById('modalPago').classList.add('show');
+    var btnCerrar = document.getElementById('btnCerrarModal');
+    if (btnCerrar) btnCerrar.style.display = 'none';
+    var modal = document.getElementById('modalPago');
+    if (modal) modal.classList.add('show');
 
     renderSeleccionMetodo();
 }
 
 function renderSeleccionMetodo() {
     var cont = document.getElementById('modalPagoContenido');
-    if (!cont) return;
+    if (!cont || !planSeleccionado) return;
 
     var plan = planSeleccionado;
 
     var html = '' +
         '<h2>💳 Pagar membresía</h2>' +
-        '<div class="subtitulo">' + plan.icono + ' Plan ' + plan.nombre + '</div>' +
+        '<div class="subtitulo">' + plan.icono + ' Plan ' + escapeHTML(plan.nombre) + '</div>' +
 
         '<div class="pago-resumen">' +
-            '<div class="fila"><span>Plan ' + plan.nombre + '</span><span>' + formatearPrecio(plan.precio_mxn) + ' MXN</span></div>' +
-            '<div class="fila"><span>Duración</span><span>' + plan.duracion_dias + ' días</span></div>' +
+            '<div class="fila"><span>Plan ' + escapeHTML(plan.nombre) + '</span><span>' + formatearPrecio(plan.precio_mxn) + ' MXN</span></div>' +
+            '<div class="fila"><span>Duración</span><span>' + Number(plan.duracion_dias) + ' días</span></div>' +
             '<div class="fila total"><span>Total</span><span>$' + mxnAUsd(plan.precio_mxn) + ' USD</span></div>' +
         '</div>' +
 
@@ -1226,20 +1287,20 @@ function renderSeleccionMetodo() {
 
     CRIPTOS.forEach(function (c) {
         var activo = c.id === metodoPagoElegido ? ' activo' : '';
-        html += '<button class="metodo-btn' + activo + '" data-cripto="' + c.id + '" onclick="elegirMetodo(\'' + c.id + '\')">' +
+        html += '<button type="button" class="metodo-btn' + activo + '" data-cripto="' + escapeHTML(c.id) + '" onclick="elegirMetodo(\'' + escapeHTML(c.id) + '\')">' +
             '<span class="emoji">' + c.emoji + '</span>' +
-            '<span>' + c.nombre + '</span>' +
+            '<span>' + escapeHTML(c.nombre) + '</span>' +
         '</button>';
     });
 
     html += '</div>' +
 
-        '<button class="btn-primario" id="btnCrearPago" onclick="crearPago()">' +
+        '<button type="button" class="btn-primario" id="btnCrearPago" onclick="crearPago()">' +
             '💎 Generar dirección de pago' +
         '</button>' +
 
         '<div style="text-align:center;margin-top:12px;">' +
-            '<button class="btn-secundario" onclick="cerrarModalPago()">Cancelar</button>' +
+            '<button type="button" class="btn-secundario" onclick="cerrarModalPago()">Cancelar</button>' +
         '</div>';
 
     cont.innerHTML = html;
@@ -1253,19 +1314,25 @@ function elegirMetodo(cripto) {
 }
 
 async function crearPago() {
+    if (!planSeleccionado || !tiendaActual) return;
+
     var btn = document.getElementById('btnCrearPago');
     if (btn) { btn.disabled = true; btn.innerHTML = '⏳ Generando...'; }
 
     var cont = document.getElementById('modalPagoContenido');
-    cont.innerHTML = '<div class="estado-pago">' +
-        '<div class="spinner-pago"></div>' +
-        '<div class="titulo-pago esperando">Generando dirección de pago...</div>' +
-        '<div class="detalle-pago">Conectando con NOWPayments...</div>' +
-    '</div>';
+    if (cont) {
+        cont.innerHTML = '<div class="estado-pago">' +
+            '<div class="spinner-pago"></div>' +
+            '<div class="titulo-pago esperando">Generando dirección de pago...</div>' +
+            '<div class="detalle-pago">Conectando con NOWPayments...</div>' +
+        '</div>';
+    }
 
     try {
-        var session = await supabase.auth.getSession();
-        var token = session.data.session.access_token;
+        var sessionRes = await sb.auth.getSession();
+        var session = sessionRes && sessionRes.data ? sessionRes.data.session : null;
+        var token = session ? session.access_token : null;
+        if (!token) throw new Error('Sesión expirada. Inicia sesión nuevamente.');
 
         var resp = await fetch(API_BASE + '/api/mercado/crear-pago-membresia', {
             method: 'POST',
@@ -1283,7 +1350,7 @@ async function crearPago() {
             })
         });
 
-        var data = await resp.json();
+        var data = await resp.json().catch(function () { return {}; });
 
         if (!resp.ok) {
             throw new Error(data.error || 'No se pudo generar el pago');
@@ -1295,13 +1362,16 @@ async function crearPago() {
 
     } catch (e) {
         console.error('Error creando pago:', e);
-        cont.innerHTML = '<div class="estado-pago">' +
-            '<span class="icono-grande">❌</span>' +
-            '<div class="titulo-pago error">Error al generar pago</div>' +
-            '<div class="detalle-pago">' + escapeHTML(e.message) + '</div>' +
-            '<button class="btn-primario" onclick="renderSeleccionMetodo()">Reintentar</button>' +
-        '</div>';
-        document.getElementById('btnCerrarModal').style.display = 'block';
+        if (cont) {
+            cont.innerHTML = '<div class="estado-pago">' +
+                '<span class="icono-grande">❌</span>' +
+                '<div class="titulo-pago error">Error al generar pago</div>' +
+                '<div class="detalle-pago">' + escapeHTML(e.message) + '</div>' +
+                '<button type="button" class="btn-primario" onclick="renderSeleccionMetodo()">Reintentar</button>' +
+            '</div>';
+        }
+        var btnCerrar = document.getElementById('btnCerrarModal');
+        if (btnCerrar) btnCerrar.style.display = 'block';
     }
 }
 
@@ -1309,29 +1379,33 @@ function renderInstruccionesPago() {
     var cont = document.getElementById('modalPagoContenido');
     if (!cont || !pagoActual) return;
 
-    document.getElementById('btnCerrarModal').style.display = 'block';
+    var btnCerrar = document.getElementById('btnCerrarModal');
+    if (btnCerrar) btnCerrar.style.display = 'block';
 
-    var criptoInfo = CRIPTOS.find(function (c) { return c.id === pagoActual.pay_currency; }) || { emoji: '💎', nombre: pagoActual.pay_currency };
+    var moneda = String(pagoActual.pay_currency || '').toLowerCase();
+    var criptoInfo = CRIPTOS.find(function (c) { return c.id === moneda; }) || { emoji: '💎', nombre: moneda };
+    var nombrePlan = planSeleccionado ? planSeleccionado.nombre : (pagoActual.plan_nombre || pagoActual.plan_slug || '');
+    var iconoPlan = planSeleccionado ? planSeleccionado.icono : '◈';
 
     cont.innerHTML = '' +
         '<h2>💎 Envía el pago</h2>' +
-        '<div class="subtitulo">' + planSeleccionado.icono + ' Plan ' + planSeleccionado.nombre + '</div>' +
+        '<div class="subtitulo">' + iconoPlan + ' Plan ' + escapeHTML(nombrePlan) + '</div>' +
 
         '<div class="estado-pago">' +
             '<span class="icono-grande">' + criptoInfo.emoji + '</span>' +
             '<div class="titulo-pago esperando">Esperando tu pago...</div>' +
-            '<div class="detalle-pago">Envía exactamente <strong style="color:var(--gold)">' + pagoActual.pay_amount + ' ' + pagoActual.pay_currency.toUpperCase() + '</strong> a la dirección de abajo.</div>' +
+            '<div class="detalle-pago">Envía exactamente <strong style="color:var(--gold)">' + escapeHTML(pagoActual.pay_amount) + ' ' + escapeHTML(moneda.toUpperCase()) + '</strong> a la dirección de abajo.</div>' +
         '</div>' +
 
         '<div class="crypto-box">' +
             '<div class="lbl">Monto a enviar</div>' +
-            '<div class="valor">' + pagoActual.pay_amount + ' ' + pagoActual.pay_currency.toUpperCase() + '</div>' +
+            '<div class="valor">' + escapeHTML(pagoActual.pay_amount) + ' ' + escapeHTML(moneda.toUpperCase()) + '</div>' +
         '</div>' +
 
         '<div class="crypto-box">' +
             '<div class="lbl">Dirección de pago</div>' +
             '<div class="valor" id="direccionPago">' + escapeHTML(pagoActual.pay_address) + '</div>' +
-            '<button class="copy-btn" onclick="copiarDireccion()">📋 Copiar dirección</button>' +
+            '<button type="button" class="copy-btn" onclick="copiarDireccion()">📋 Copiar dirección</button>' +
         '</div>' +
 
         '<div class="crypto-box" style="border-color:var(--cyan);">' +
@@ -1343,20 +1417,24 @@ function renderInstruccionesPago() {
             '⏳ Se verificará automáticamente cada 15 segundos.<br>No cierres esta ventana hasta confirmar tu pago.' +
         '</div>' +
 
-        '<button class="btn-secundario" onclick="verificarPagoManual()">🔄 Ya pagué, verificar ahora</button>';
+        '<button type="button" class="btn-secundario" onclick="verificarPagoManual()">🔄 Ya pagué, verificar ahora</button>';
 
-    try {
-        navigator.clipboard.writeText(pagoActual.pay_address);
-        showToast('📋 Dirección copiada', 'success');
-    } catch (e) { /* silencioso */ }
+    if (pagoActual.pay_address && navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(pagoActual.pay_address).then(function () {
+            showToast('📋 Dirección copiada', 'success');
+        }).catch(function () { /* silencioso */ });
+    }
 }
 
 function copiarDireccion() {
-    if (!pagoActual) return;
-    try {
-        navigator.clipboard.writeText(pagoActual.pay_address);
-        showToast('📋 Dirección copiada', 'success');
-    } catch (e) {
+    if (!pagoActual || !pagoActual.pay_address) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(pagoActual.pay_address).then(function () {
+            showToast('📋 Dirección copiada', 'success');
+        }).catch(function () {
+            showToast('No se pudo copiar', 'warning');
+        });
+    } else {
         showToast('No se pudo copiar', 'warning');
     }
 }
@@ -1378,25 +1456,29 @@ function detenerPollingPago() {
 
 async function verificarEstadoPago(pagoId, silencioso) {
     try {
-        var session = await supabase.auth.getSession();
-        var token = session.data.session.access_token;
+        var sessionRes = await sb.auth.getSession();
+        var session = sessionRes && sessionRes.data ? sessionRes.data.session : null;
+        var token = session ? session.access_token : null;
+        if (!token) throw new Error('Sesión expirada');
 
-        var resp = await fetch(API_BASE + '/api/mercado/estado-pago/' + pagoId, {
+        var resp = await fetch(API_BASE + '/api/mercado/estado-pago/' + encodeURIComponent(pagoId), {
             headers: { 'Authorization': 'Bearer ' + token }
         });
 
-        var data = await resp.json();
+        var data = await resp.json().catch(function () { return {}; });
         if (!resp.ok) throw new Error(data.error || 'No se pudo verificar');
 
         var estado = data.estado;
 
         if (estado === 'pagada') {
             detenerPollingPago();
+            pagoEnCurso = null;
             renderPagoExitoso();
             await cargarTienda();
             renderPrincipal();
         } else if (estado === 'fallida' || estado === 'cancelada' || estado === 'expirada') {
             detenerPollingPago();
+            pagoEnCurso = null;
             renderPagoFallido();
         } else if (!silencioso) {
             showToast('⏳ Aún no hemos recibido tu pago', 'warning');
@@ -1409,7 +1491,7 @@ async function verificarEstadoPago(pagoId, silencioso) {
 }
 
 function verificarPagoManual() {
-    if (!pagoActual) return;
+    if (!pagoActual || !pagoActual.pago_id) return;
     verificarEstadoPago(pagoActual.pago_id, false);
 }
 
@@ -1417,13 +1499,15 @@ function renderPagoExitoso() {
     var cont = document.getElementById('modalPagoContenido');
     if (!cont) return;
 
+    var nombre = planSeleccionado ? planSeleccionado.nombre : '';
+
     cont.innerHTML = '' +
         '<div class="estado-pago">' +
             '<span class="icono-grande">🎉</span>' +
             '<div class="titulo-pago exito">¡Pago confirmado!</div>' +
-            '<div class="detalle-pago">Tu membresía <strong style="color:var(--gold)">' + (planSeleccionado ? planSeleccionado.nombre : '') + '</strong> está activa.<br>Ya puedes seguir vendiendo en el Mercado.</div>' +
+            '<div class="detalle-pago">Tu membresía <strong style="color:var(--gold)">' + escapeHTML(nombre) + '</strong> está activa.<br>Ya puedes seguir vendiendo en el Mercado.</div>' +
             '<a href="/features/mercado/vendedor/panel.html" class="btn-primario" style="text-decoration:none;display:inline-flex;width:100%;margin-bottom:10px;">🏪 Ir a mi tienda</a>' +
-            '<button class="btn-secundario" onclick="cerrarModalPago()">Cerrar</button>' +
+            '<button type="button" class="btn-secundario" onclick="cerrarModalPago()">Cerrar</button>' +
         '</div>';
 }
 
@@ -1436,14 +1520,14 @@ function renderPagoFallido() {
             '<span class="icono-grande">❌</span>' +
             '<div class="titulo-pago error">Pago no completado</div>' +
             '<div class="detalle-pago">El pago no se recibió a tiempo o fue rechazado.<br>Puedes intentarlo de nuevo con otra cripto.</div>' +
-            '<button class="btn-primario" onclick="renderSeleccionMetodo()">🔄 Intentar de nuevo</button>' +
+            '<button type="button" class="btn-primario" onclick="renderSeleccionMetodo()">🔄 Intentar de nuevo</button>' +
         '</div>';
 }
 
 function reanudarPago() {
     if (!pagoEnCurso) return;
 
-    var planKey = pagoEnCurso.plan_slug;
+    var planKey = String(pagoEnCurso.plan_slug || '').toLowerCase();
     if (!PLANES[planKey]) {
         showToast('⚠️ Plan no reconocido', 'warning');
         return;
@@ -1459,15 +1543,18 @@ function reanudarPago() {
         estado: pagoEnCurso.estado
     };
 
-    document.getElementById('btnCerrarModal').style.display = 'block';
-    document.getElementById('modalPago').classList.add('show');
+    var btnCerrar = document.getElementById('btnCerrarModal');
+    if (btnCerrar) btnCerrar.style.display = 'block';
+    var modal = document.getElementById('modalPago');
+    if (modal) modal.classList.add('show');
     renderInstruccionesPago();
     iniciarPollingPago();
 }
 
 function cerrarModalPago() {
     detenerPollingPago();
-    document.getElementById('modalPago').classList.remove('show');
+    var modal = document.getElementById('modalPago');
+    if (modal) modal.classList.remove('show');
     pagoActual = null;
     planSeleccionado = null;
 }
@@ -1478,6 +1565,7 @@ document.addEventListener('DOMContentLoaded', async function () {
     var anio = document.getElementById('anioActual');
     if (anio) anio.textContent = new Date().getFullYear();
 
+    await cargarConfiguracionMercado();
     await cargarUsuarioActual();
 
     if (!sessionUser) {
@@ -1496,8 +1584,10 @@ document.addEventListener('DOMContentLoaded', async function () {
     try {
         var params = new URLSearchParams(window.location.search);
         if (params.get('pago') === 'exitoso') {
-            setTimeout(function () {
-                cargarTienda().then(renderPrincipal);
+            setTimeout(async function () {
+                await cargarTienda();
+                await cargarPagoEnCurso();
+                renderPrincipal();
                 showToast('✓ Verificando tu pago...', 'success');
             }, 2000);
         }
@@ -1517,6 +1607,10 @@ document.addEventListener('click', function (e) {
     if (e.target === modal && !pagoActual) cerrarModalPago();
 });
 
+window.addEventListener('beforeunload', function () {
+    detenerPollingPago();
+});
+
 window.verTokens = verTokens;
 window.showToast = showToast;
 window.abrirModalPago = abrirModalPago;
@@ -1528,3 +1622,5 @@ window.cerrarModalPago = cerrarModalPago;
 window.renderSeleccionMetodo = renderSeleccionMetodo;
 window.reanudarPago = reanudarPago;
 </script>
+</body>
+</html>
