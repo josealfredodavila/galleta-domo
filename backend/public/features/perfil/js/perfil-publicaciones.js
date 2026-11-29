@@ -1,8 +1,7 @@
 // ================================================================
 // PERFIL · PUBLICACIONES
-// v15.7 — botón de pausa individual, pausa manual persistente,
-//          controles localizados dentro del reproductor,
-//          back seguro y playbackRate sin pausas accidentales
+// v15.5 — back seguro sincronizado con cierre de visor,
+//          play/pausa sutil y playbackRate sin pausas accidentales
 // Ruta: backend/public/features/perfil/js/perfil-publicaciones.js
 // ================================================================
 
@@ -16,7 +15,10 @@ if (typeof window.archivosSeleccionados === 'undefined') {
 }
 
 var archivosSeleccionados = window.archivosSeleccionados;
+
 var pubPreviewObjectUrls = {};
+
+// Candado contra dobles envíos concurrentes de publicaciones.
 var pubPublicandoEnCurso = false;
 
 // ================================================================
@@ -41,7 +43,9 @@ function pubToastSeguro(mensaje, tipo, duracion) {
                 window.showToast(mensaje, tipo || 'info');
             }
         }
-    } catch (e) {}
+    } catch (e) {
+        // Silencioso: el toast es cosmético.
+    }
 }
 
 // ================================================================
@@ -108,6 +112,7 @@ function pubCodigoIdioma() {
     return 'es-MX';
 }
 
+// Única función de ruta de perfil del autor (la usan el feed y el menú).
 function pubUrlPerfilAutor(handle, usuarioId, miId) {
     if (miId && usuarioId && String(usuarioId) === String(miId)) {
         return PUB_RUTA_PERFIL_PROPIO;
@@ -189,7 +194,9 @@ function pubHayCapaActiva() {
 }
 
 function pubManejarPopstate() {
-    if (!pubHayCapaActiva()) return;
+    if (!pubHayCapaActiva()) {
+        return;
+    }
 
     var capa = pubCapasHistorial.pop();
 
@@ -216,7 +223,7 @@ function pubCapaVisor() {
 }
 
 // ================================================================
-// ESTILOS DE CONTROLES
+// ESTILOS SUTILES PARA CONTROLES (sin tocar clases/IDs)
 // ================================================================
 
 (function pubInyectarEstilosControlesSutiles() {
@@ -224,13 +231,9 @@ function pubCapaVisor() {
         if (document.getElementById('pubEstilosControlesSutiles')) return;
 
         var style = document.createElement('style');
-        style.id = 'pubEstilosControlesSutiles';
 
+        style.id = 'pubEstilosControlesSutiles';
         style.textContent = [
-            '.pub-media-container {',
-            '  position: relative !important;',
-            '  overflow: hidden;',
-            '}',
             '.pub-media-container .pub-btn-play,',
             '.pub-media-container .pub-play-toggle,',
             '.pub-media-container .play-btn,',
@@ -273,43 +276,6 @@ function pubCapaVisor() {
             '.pub-media-container [data-velocidad].activo {',
             '  background: rgba(255,255,255,.18) !important;',
             '}',
-            '.pub-media-container .pub-pausa-individual {',
-            '  position: absolute !important;',
-            '  right: 10px !important;',
-            '  bottom: 10px !important;',
-            '  z-index: 20 !important;',
-            '  display: flex !important;',
-            '  align-items: center !important;',
-            '  justify-content: center !important;',
-            '  width: 38px !important;',
-            '  height: 38px !important;',
-            '  min-width: 38px !important;',
-            '  min-height: 38px !important;',
-            '  padding: 0 !important;',
-            '  margin: 0 !important;',
-            '  border: 1px solid rgba(255,255,255,.25) !important;',
-            '  border-radius: 50% !important;',
-            '  background: rgba(0,0,0,.48) !important;',
-            '  background-image: none !important;',
-            '  color: #fff !important;',
-            '  font-size: 17px !important;',
-            '  font-weight: 700 !important;',
-            '  line-height: 1 !important;',
-            '  box-shadow: none !important;',
-            '  cursor: pointer !important;',
-            '  opacity: .82;',
-            '  -webkit-tap-highlight-color: transparent;',
-            '  touch-action: manipulation;',
-            '  transition: opacity .18s ease, transform .18s ease, background .18s ease;',
-            '}',
-            '.pub-media-container .pub-pausa-individual:active {',
-            '  opacity: 1;',
-            '  transform: scale(.92);',
-            '}',
-            '.pub-media-container .pub-pausa-individual:focus-visible {',
-            '  outline: 2px solid #D4AF37 !important;',
-            '  outline-offset: 3px;',
-            '}',
             '.visor-media-global .play-btn,',
             '.visor-media-global .play-pause,',
             '.visor-media-global .pub-btn-play,',
@@ -338,7 +304,9 @@ function pubCapaVisor() {
         var head = document.head || document.documentElement;
         if (head) head.appendChild(style);
 
-    } catch (e) {}
+    } catch (e) {
+        // Silencioso: es un realce cosmético.
+    }
 })();
 
 // ================================================================
@@ -351,11 +319,7 @@ var pubMotorVideo = {
 };
 
 function pubEsVideoDelVisor(video) {
-    return Boolean(
-        window.VisorMediaGlobal &&
-        typeof window.VisorMediaGlobal.contieneVideo === 'function' &&
-        window.VisorMediaGlobal.contieneVideo(video)
-    );
+    return Boolean(window.VisorMediaGlobal && typeof window.VisorMediaGlobal.contieneVideo === 'function' && window.VisorMediaGlobal.contieneVideo(video));
 }
 
 function pubEsVideoFlotante(video) {
@@ -363,11 +327,7 @@ function pubEsVideoFlotante(video) {
 }
 
 function pubVisorEstaAbierto() {
-    return Boolean(
-        window.VisorMediaGlobal &&
-        typeof window.VisorMediaGlobal.estaAbierto === 'function' &&
-        window.VisorMediaGlobal.estaAbierto()
-    );
+    return Boolean(window.VisorMediaGlobal && typeof window.VisorMediaGlobal.estaAbierto === 'function' && window.VisorMediaGlobal.estaAbierto());
 }
 
 function pubReproducirVideo(video) {
@@ -405,84 +365,6 @@ function pubLimpiarVideoActivo(video) {
     }
 }
 
-// ================================================================
-// PAUSA INDIVIDUAL Y PERSISTENTE
-// ================================================================
-
-function pubActualizarBotonPausa(video) {
-    if (!video || !video.isConnected) return;
-
-    var boton = video.__pubBotonPausa;
-
-    if (!boton || !boton.isConnected) return;
-
-    var pausado = video.paused;
-
-    boton.textContent = pausado ? '▶' : 'Ⅱ';
-    boton.setAttribute('aria-label', pausado ? 'Reanudar video' : 'Pausar video');
-    boton.setAttribute('title', pausado ? 'Reanudar' : 'Pausar');
-    boton.setAttribute('aria-pressed', pausado ? 'true' : 'false');
-}
-
-function pubCrearBotonPausa(video, contenedor) {
-    if (!video || !contenedor) return null;
-
-    if (video.__pubBotonPausa && video.__pubBotonPausa.isConnected) {
-        return video.__pubBotonPausa;
-    }
-
-    var boton = document.createElement('button');
-
-    boton.type = 'button';
-    boton.className = 'pub-pausa-individual';
-    boton.textContent = 'Ⅱ';
-    boton.setAttribute('aria-label', 'Pausar video');
-    boton.setAttribute('title', 'Pausar');
-    boton.setAttribute('aria-pressed', 'false');
-
-    boton.addEventListener('click', function (event) {
-        event.preventDefault();
-        event.stopPropagation();
-
-        if (!video.isConnected) return;
-
-        if (video.paused) {
-            video.__pubPausaManual = false;
-            pubReproducirVideo(video);
-        } else {
-            video.__pubPausaManual = true;
-
-            try {
-                video.pause();
-            } catch (e) {}
-        }
-
-        pubActualizarBotonPausa(video);
-    });
-
-    video.addEventListener('play', function () {
-        pubActualizarBotonPausa(video);
-    });
-
-    video.addEventListener('pause', function () {
-        pubActualizarBotonPausa(video);
-    });
-
-    video.addEventListener('ended', function () {
-        video.__pubPausaManual = false;
-        pubActualizarBotonPausa(video);
-    });
-
-    video.__pubBotonPausa = boton;
-    video.__pubPausaManual = false;
-
-    contenedor.appendChild(boton);
-
-    pubActualizarBotonPausa(video);
-
-    return boton;
-}
-
 function pubPausarOtrosVideos(videoActual) {
     var anterior = pubMotorVideo.videoActivo;
 
@@ -502,9 +384,7 @@ function pubPausarOtrosVideos(videoActual) {
 
 function pubPausarTodosLosVideosDelFeed(excepto) {
     try {
-        var videos = document.querySelectorAll(
-            '#misPublicacionesList video, .pub-media-container video'
-        );
+        var videos = document.querySelectorAll('#misPublicacionesList video, .pub-media-container video');
 
         for (var i = 0; i < videos.length; i++) {
             var v = videos[i];
@@ -528,9 +408,7 @@ function pubPausarTodosLosVideosDelFeed(excepto) {
 // ================================================================
 
 function pubAbrirVisor(indice, postId, esDueno) {
-    var lista = Array.isArray(window.listaMultimediaPerfil)
-        ? window.listaMultimediaPerfil
-        : [];
+    var lista = Array.isArray(window.listaMultimediaPerfil) ? window.listaMultimediaPerfil : [];
 
     if (!lista[indice] || !window.VisorMediaGlobal) return;
 
@@ -544,16 +422,11 @@ function pubAbrirVisor(indice, postId, esDueno) {
         items: lista,
         indice: indice,
         playbackRate: pubMotorVideo.velocidadRecordada || 1,
-
         onEliminar: function (item) {
             eliminarMiPublicacion(item.postId || postId, null);
         },
-
         onOcultar: function (item) {
-            var card = document.querySelector(
-                '.publicacion-card[data-id="' + item.postId + '"]'
-            );
-
+            var card = document.querySelector('.publicacion-card[data-id="' + item.postId + '"]');
             if (card) card.remove();
         }
     });
@@ -561,11 +434,7 @@ function pubAbrirVisor(indice, postId, esDueno) {
 
 function pubCerrarVisor() {
     pubLimpiarCapasPorTipo('visor');
-
-    if (
-        window.VisorMediaGlobal &&
-        typeof window.VisorMediaGlobal.cerrar === 'function'
-    ) {
+    if (window.VisorMediaGlobal && typeof window.VisorMediaGlobal.cerrar === 'function') {
         window.VisorMediaGlobal.cerrar();
     }
 }
@@ -832,7 +701,6 @@ function pubRevocarUrlPreview(tipo) {
         try {
             URL.revokeObjectURL(pubPreviewObjectUrls[tipo]);
         } catch (e) {}
-
         pubPreviewObjectUrls[tipo] = null;
     }
 }
@@ -1071,16 +939,13 @@ if (typeof IntersectionObserver !== 'undefined') {
             }
 
             if (pubVisorEstaAbierto()) return;
+
             if (pubEsVideoDelVisor(video)) return;
+
             if (pubEsVideoFlotante(video)) return;
 
             if (entry.isIntersecting && entry.intersectionRatio >= 0.5) {
                 var autoPlayPref = pubPrefAutoReproducir();
-
-                // La pausa manual siempre tiene prioridad sobre el autoplay.
-                if (video.__pubPausaManual === true) {
-                    return;
-                }
 
                 if (autoPlayPref !== 'false') {
                     video.muted = true;
@@ -1174,11 +1039,7 @@ async function cargarMisPublicaciones(forzarRefresco) {
             var nombreReal = p.usuario_nombre || 'Explorador';
             var handleSeguro = p.usuario_handle || '';
 
-            var urlAutor = pubUrlPerfilAutor(
-                p.usuario_handle,
-                p.usuario_id,
-                miId
-            );
+            var urlAutor = pubUrlPerfilAutor(p.usuario_handle, p.usuario_id, miId);
 
             var esDueno = String(p.usuario_id) === String(miId);
 
@@ -1192,28 +1053,20 @@ async function cargarMisPublicaciones(forzarRefresco) {
 
             var avatarBox = document.createElement(urlAutor ? 'a' : 'div');
 
-            avatarBox.className = 'avatar' + (
-                urlAutor ? ' pub-autor-avatar-enlace' : ''
-            );
+            avatarBox.className = 'avatar' + (urlAutor ? ' pub-autor-avatar-enlace' : '');
 
             if (urlAutor) {
                 avatarBox.href = urlAutor;
             }
 
-            avatarBox.appendChild(
-                pubCrearAvatar(p.usuario_nombre, p.usuario_avatar_url)
-            );
+            avatarBox.appendChild(pubCrearAvatar(p.usuario_nombre, p.usuario_avatar_url));
 
             header.appendChild(avatarBox);
 
             var headerMeta = document.createElement('div');
 
             var nombreBloque = document.createElement(urlAutor ? 'a' : 'div');
-
-            nombreBloque.className = urlAutor
-                ? 'pub-autor-enlace'
-                : 'nombre';
-
+            nombreBloque.className = urlAutor ? 'pub-autor-enlace' : 'nombre';
             nombreBloque.setAttribute('data-no-traducir', '1');
 
             if (urlAutor) {
@@ -1221,30 +1074,21 @@ async function cargarMisPublicaciones(forzarRefresco) {
             }
 
             var spanNombre = document.createElement('span');
-
-            spanNombre.className = urlAutor
-                ? 'nombre'
-                : 'pub-autor-nombre';
-
+            spanNombre.className = urlAutor ? 'nombre' : 'pub-autor-nombre';
             spanNombre.setAttribute('data-no-traducir', '1');
             spanNombre.textContent = nombreReal;
-
             nombreBloque.appendChild(spanNombre);
 
             if (handleSeguro) {
                 var spanHandle = document.createElement('span');
-
                 spanHandle.className = 'pub-autor-handle web3-handle';
                 spanHandle.textContent = '@' + handleSeguro;
-
                 nombreBloque.appendChild(spanHandle);
             }
 
             var fechaDiv = document.createElement('div');
-
             fechaDiv.className = 'fecha';
             fechaDiv.setAttribute('data-no-traducir', '1');
-
             fechaDiv.textContent = p.created_at
                 ? new Date(p.created_at).toLocaleString(pubCodigoIdioma())
                 : '';
@@ -1291,7 +1135,6 @@ async function cargarMisPublicaciones(forzarRefresco) {
                     wrapMedia.className = 'pub-media-wrap';
 
                     var mediaContainer = document.createElement('div');
-
                     mediaContainer.className = 'pub-media-container';
 
                     var mediaEl;
@@ -1306,13 +1149,8 @@ async function cargarMisPublicaciones(forzarRefresco) {
 
                         mediaEl.setAttribute('playsinline', '');
 
-                        mediaEl.__pubPausaManual = false;
-
                         try {
-                            if (
-                                pubMotorVideo.velocidadRecordada &&
-                                pubMotorVideo.velocidadRecordada !== 1
-                            ) {
+                            if (pubMotorVideo.velocidadRecordada && pubMotorVideo.velocidadRecordada !== 1) {
                                 mediaEl.playbackRate = pubMotorVideo.velocidadRecordada;
                             }
                         } catch (e) {}
@@ -1320,9 +1158,6 @@ async function cargarMisPublicaciones(forzarRefresco) {
                         var autoplayInicial = pubPrefAutoReproducir();
 
                         mediaEl.muted = autoplayInicial !== 'false';
-
-                        // Botón individual: ocupa únicamente su propio espacio.
-                        pubCrearBotonPausa(mediaEl, mediaContainer);
 
                         if (videoObserverPerfil) {
                             videoObserverPerfil.observe(mediaEl);
@@ -1334,13 +1169,7 @@ async function cargarMisPublicaciones(forzarRefresco) {
                             try {
                                 if (mediaEl.ended) return;
 
-                                // Nunca reanudar automáticamente una pausa manual.
-                                if (mediaEl.__pubPausaManual === true) return;
-
-                                if (
-                                    mediaEl.paused &&
-                                    pubMotorVideo.videoActivo === mediaEl
-                                ) {
+                                if (mediaEl.paused && pubMotorVideo.videoActivo === mediaEl) {
                                     pubReproducirVideo(mediaEl);
                                 }
                             } catch (e) {}
@@ -1349,10 +1178,7 @@ async function cargarMisPublicaciones(forzarRefresco) {
                         mediaEl.addEventListener('play', function () {
                             pubPausarOtrosVideos(mediaEl);
 
-                            if (
-                                pubEsVideoDelVisor(mediaEl) ||
-                                pubEsVideoFlotante(mediaEl)
-                            ) {
+                            if (pubEsVideoDelVisor(mediaEl) || pubEsVideoFlotante(mediaEl)) {
                                 return;
                             }
 
@@ -1372,11 +1198,7 @@ async function cargarMisPublicaciones(forzarRefresco) {
                             setTimeout(function () {
                                 if (!video.isConnected) return;
 
-                                if (
-                                    video.paused &&
-                                    !video.ended &&
-                                    pubMotorVideo.videoActivo === video
-                                ) {
+                                if (video.paused && !video.ended && pubMotorVideo.videoActivo === video) {
                                     pubLimpiarVideoActivo(video);
                                 }
                             }, 120);
@@ -1419,6 +1241,23 @@ async function cargarMisPublicaciones(forzarRefresco) {
             }
 
             card.appendChild(contenido);
+
+            var stats = document.createElement('div');
+            stats.className = 'stats';
+
+            var btnEliminar = document.createElement('button');
+
+            btnEliminar.className = 'btn-accion-pub danger';
+            btnEliminar.textContent = 'Eliminar';
+
+            btnEliminar.addEventListener('click', function (ev) {
+                ev.stopPropagation();
+                eliminarMiPublicacion(p.id, ev);
+            });
+
+            stats.appendChild(btnEliminar);
+
+            card.appendChild(stats);
 
             container.appendChild(card);
         });
@@ -1533,5 +1372,5 @@ window.pubAbrirVisor = pubAbrirVisor;
 window.pubCerrarVisor = pubCerrarVisor;
 
 // ================================================================
-// FIN · PERFIL PUBLICACIONES v15.7
+// FIN · PERFIL PUBLICACIONES v15.5
 // ================================================================
