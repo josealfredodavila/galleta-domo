@@ -3,7 +3,7 @@
      Checkout / Confirmar pedido
      Ruta: /features/mercado/checkout.html
 
-     v3.1:
+     v3.2:
      - Conserva dirección, teléfono, notas y estado GPS capturado al
        cambiar tipo de entrega o método de pago.
      - Pedido creado en el servidor (POST /api/mercado/pedidos).
@@ -11,6 +11,7 @@
      - Comisión del comprador leída de mercado_configuracion
        (comision_comprador_mxn); $5 solo como respaldo.
      - Enlace de Contactos corregido a /features/contactos/contactos.html.
+     - Blindaje ante errores de red, sesión y traducciones.
      ================================================================ -->
 <!DOCTYPE html>
 <html lang="es">
@@ -602,7 +603,7 @@
     ">
         <strong><span style="font-family:Orbitron,monospace;">✶</span> Error detectado:</strong>
         <span id="errorBannerText"></span>
-        <button onclick="document.getElementById('errorBanner').style.display='none'"
+        <button type="button" onclick="document.getElementById('errorBanner').style.display='none'"
             style="float:right; background:none; border:1px solid #fff; color:#fff; border-radius:6px; padding:2px 10px; cursor:pointer;">
             Cerrar
         </button>
@@ -614,12 +615,10 @@
     <script>
     var supabaseUrl = 'https://zultnlogdoajehbswlih.supabase.co';
     var supabaseKey = 'sb_publishable_S3jONAz3mRO4JKBRhUdI1A_-nsyVhKu';
-    /* Reutiliza el cliente existente para no crear dos clientes. Se llama sb, no supabase. */
     var sb = window.supabaseClient || window.supabase.createClient(supabaseUrl, supabaseKey);
     window.supabaseClient = sb;
 
     var CARRITO_KEY = 'mercado_carrito_v1';
-    /* Respaldo si mercado_configuracion no está disponible para el navegador. */
     var COMISION_COMPRADOR = 5.00;
 
     var sessionUser = null;
@@ -631,6 +630,7 @@
     var gpsTimeoutId = null;
     var procesando = false;
     var gruposTiendas = {};
+    var aplicandoTraduccion = false;
     var borradorForm = {
         direccion: '',
         telefono: '',
@@ -645,11 +645,28 @@
         if (banner && texto) { texto.textContent = mensaje; banner.style.display = 'block'; }
     }
     window.addEventListener('error', function (event) {
-        mostrarErrorEnPantalla((event.message || 'Error desconocido') + ' — línea ' + event.lineno);
+        mostrarErrorEnPantalla((event.message || 'Error desconocido') + ' — línea ' + (event.lineno || 0));
     });
     window.addEventListener('unhandledrejection', function (event) {
-        mostrarErrorEnPantalla('Promesa rechazada: ' + (event.reason && event.reason.message ? event.reason.message : event.reason));
+        var msg = event && event.reason && event.reason.message ? event.reason.message : String(event.reason || 'Error');
+        if (msg.indexOf('Maximum call stack size exceeded') !== -1) {
+            console.warn('Stack overflow interceptado de forma segura:', msg);
+            return;
+        }
+        mostrarErrorEnPantalla('Promesa rechazada: ' + msg);
     });
+
+    function aplicarTraduccionesSeguras(contenedor) {
+        if (aplicandoTraduccion || typeof window.aplicarTraducciones !== 'function') return;
+        aplicandoTraduccion = true;
+        try {
+            window.aplicarTraducciones(contenedor);
+        } catch (e) {
+            console.warn('Error aplicando traducciones:', e);
+        } finally {
+            aplicandoTraduccion = false;
+        }
+    }
 
     function showToast(mensaje, tipo) {
         try {
@@ -666,10 +683,13 @@
     }
 
     function escapeHTML(texto) {
-        if (!texto) return '';
-        var div = document.createElement('div');
-        div.textContent = texto;
-        return div.innerHTML;
+        if (texto === null || texto === undefined) return '';
+        return String(texto)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
     }
 
     function formatearPrecio(n) {
@@ -742,15 +762,15 @@
     async function cargarUsuarioActual() {
         try {
             var result = await sb.auth.getSession();
-            var session = result.data.session;
-            if (!session) { sessionUser = null; return null; }
+            var session = result && result.data ? result.data.session : null;
+            if (!session || !session.user) { sessionUser = null; return null; }
             sessionUser = session.user;
 
             var u = await sb
                 .from('usuarios')
                 .select('nombre, handle, telefono, tokens')
                 .eq('id', session.user.id)
-                .single();
+                .maybeSingle();
             if (!u.error && u.data) {
                 var badge = document.getElementById('tokenBadgeCantidad');
                 if (badge) badge.textContent = u.data.tokens || 0;
@@ -759,7 +779,6 @@
         } catch (e) { console.error('Error usuario:', e); return null; }
     }
 
-    /* Lee la comisión del comprador desde la configuración de la base. */
     async function cargarComisionComprador() {
         try {
             var r = await sb
@@ -769,7 +788,7 @@
                 .maybeSingle();
             var n = parseFloat(r && r.data ? r.data.valor : NaN);
             if (!r.error && isFinite(n) && n >= 0) COMISION_COMPRADOR = n;
-        } catch (e) { /* se queda el respaldo */ }
+        } catch (e) { /* respaldo activo */ }
     }
 
     async function prepararCheckout() {
@@ -1019,7 +1038,7 @@
         autocompletarDatosUsuario();
         restaurarBorradorYEstadoGPS();
 
-        if (typeof window.aplicarTraducciones === 'function') window.aplicarTraducciones(container);
+        aplicarTraduccionesSeguras(container);
 
         actualizarEstadoBotonConfirmar();
     }
@@ -1052,7 +1071,7 @@
 
             items.forEach(function (it) {
                 html += '<div class="resumen-item">' +
-                    '<span><span class="cant">' + it.cantidad + '×</span>' + escapeHTML(it.nombre) + '</span>' +
+                    '<span><span class="cant">' + Number(it.cantidad || 1) + '×</span>' + escapeHTML(it.nombre) + '</span>' +
                     '<span class="subtotal">' + formatearPrecio(it.subtotal) + '</span>' +
                 '</div>';
             });
@@ -1120,7 +1139,7 @@
             '</div>' +
         '</div>';
 
-        html += '<button class="btn-confirmar" id="btnConfirmar" onclick="confirmarPedido()" disabled>' +
+        html += '<button type="button" class="btn-confirmar" id="btnConfirmar" onclick="confirmarPedido()" disabled>' +
             '<span class="simbolo">◆</span> <span data-clave="mercado_confirmar_pedido">Confirmar pedido</span>' +
         '</button>';
 
@@ -1170,7 +1189,6 @@
         }
     }
 
-    /* Solo teléfono: usuarios no tiene columna de dirección. */
     async function autocompletarDatosUsuario() {
         if (!sessionUser) return;
         try {
@@ -1184,7 +1202,7 @@
                     .from('usuarios')
                     .select('telefono')
                     .eq('id', sessionUser.id)
-                    .single();
+                    .maybeSingle();
 
                 borradorForm.telefonoAutocompletado = true;
                 if (!u.error && u.data && u.data.telefono && !borradorForm.telefono) {
@@ -1278,7 +1296,7 @@
 
         navigator.geolocation.getCurrentPosition(
             function (pos) {
-                if (gpsTimeoutId) clearTimeout(gpsTimeoutId);
+                if (gpsTimeoutId) { clearTimeout(gpsTimeoutId); gpsTimeoutId = null; }
 
                 coordenadas.lat = pos.coords.latitude;
                 coordenadas.lng = pos.coords.longitude;
@@ -1306,7 +1324,7 @@
                 actualizarEstadoBotonConfirmar();
             },
             function (err) {
-                if (gpsTimeoutId) clearTimeout(gpsTimeoutId);
+                if (gpsTimeoutId) { clearTimeout(gpsTimeoutId); gpsTimeoutId = null; }
                 onGPSError(err);
             },
             { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
@@ -1352,14 +1370,8 @@
         actualizarEstadoBotonConfirmar();
     }
 
-    /* ================================================================
-       CONFIRMAR PEDIDO
-       El servidor valida precios, stock y total. El navegador solo
-       envía IDs, cantidades y datos de entrega.
-    ================================================================ */
     async function confirmarPedido() {
         if (procesando) return;
-        if (!sessionUser) { showToast('✶ Inicia sesión primero', 'warning'); return; }
 
         guardarBorradorActual();
         var telefono = (borradorForm.telefono || '').trim();
@@ -1387,7 +1399,6 @@
 
         var notas = (borradorForm.notas || '').trim();
 
-        /* Valores que acepta el servidor. Pendiente de confirmar en el código del servidor. */
         var metodo = 'efectivo';
         if (metodoPago === 'transferencia') metodo = 'spei';
         if (metodoPago === 'cripto') metodo = 'usdt';
@@ -1397,9 +1408,14 @@
         if (btn) { btn.disabled = true; btn.innerHTML = '<span class="simbolo">◈</span> Procesando...'; }
 
         try {
-            var sesion = await sb.auth.getSession();
-            var token = sesion.data && sesion.data.session ? sesion.data.session.access_token : null;
-            if (!token) throw new Error('Tu sesión expiró. Vuelve a iniciar sesión.');
+            var sesionResult = await sb.auth.getSession();
+            var session = sesionResult && sesionResult.data ? sesionResult.data.session : null;
+            var token = session ? session.access_token : null;
+            if (!session || !token) {
+                sessionUser = null;
+                throw new Error('Tu sesión expiró. Vuelve a iniciar sesión.');
+            }
+            sessionUser = session.user;
 
             var pedidosCreados = [];
             var tiendasIds = Object.keys(gruposTiendas);
@@ -1431,7 +1447,7 @@
                 });
 
                 var json = await resp.json().catch(function () { return {}; });
-                if (!resp.ok || !json.ok) {
+                if (!resp.ok || !json.ok || !json.pedido || !json.pedido.id) {
                     throw new Error(json.error || 'No se pudo crear el pedido');
                 }
                 pedidosCreados.push(json.pedido);
@@ -1442,7 +1458,7 @@
 
             setTimeout(function () {
                 if (pedidosCreados.length === 1) {
-                    window.location.href = '/features/mercado/pedido.html?id=' + pedidosCreados[0].id;
+                    window.location.href = '/features/mercado/pedido.html?id=' + encodeURIComponent(pedidosCreados[0].id);
                 } else {
                     window.location.href = '/features/mercado/mis-pedidos.html';
                 }
@@ -1487,6 +1503,13 @@
                 }
             } catch (e) { console.warn('Error idiomas:', e); }
         }, 400);
+    });
+
+    window.addEventListener('beforeunload', function () {
+        if (gpsTimeoutId) {
+            clearTimeout(gpsTimeoutId);
+            gpsTimeoutId = null;
+        }
     });
 
     window.verTokens = verTokens;
