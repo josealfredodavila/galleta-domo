@@ -1,21 +1,25 @@
 /* ================================================================
-   VIDEO-CONTROL-GLOBAL.JS · Csariel's · v1.0
+   VIDEO-CONTROL-GLOBAL.JS · Csariel's · v1.1
    Control de reproducción compartido para todo el ecosistema.
+
+   CAMBIOS v1.1:
+   · montar() ya no exige que el video esté en el DOM. Antes, las
+     tarjetas del feed se montaban antes de insertarse en la página y
+     el control nunca aparecía.
+   · Sin otros cambios de comportamiento.
 
    Primera etapa (ligera):
    · Botón central transparente: reproduce o pausa.
    · Barra de progreso y tiempo.
    · Solo el botón central pausa o reproduce. Tocar el resto del
-     video solo muestra el control; no pausa ni cambia nada.
+     video solo muestra el control.
    · El botón se desvanece tras unos segundos reproduciendo y vuelve
      al tocar la pantalla del video.
-
-   Sin velocidad ni ventana flotante (PiP) en esta etapa.
 
    Uso:
      var ctrl = VideoControlGlobal.montar(videoEl, {
          contenedor: tarjetaOVisorEl,   // elemento que envuelve el video
-         onCambio: function (estado) {} // opcional: 'play' | 'pause' | 'ended'
+         onCambio: function (estado) {} // opcional: 'ended'
      });
      ctrl.destruir();                   // al quitar el video del DOM
 
@@ -26,7 +30,7 @@
 (function () {
     'use strict';
 
-    var VERSION = '1.0';
+    var VERSION = '1.1';
 
     if (window.VideoControlGlobal && window.VideoControlGlobal.version === VERSION) return;
 
@@ -52,7 +56,6 @@
         return m + ':' + (r < 10 ? '0' : '') + r;
     }
 
-    /* Crea el DOM del control y lo inserta junto al video. */
     function crearDom(contenedor) {
         var wrap = document.createElement('div');
         wrap.className = 'vcg-control';
@@ -66,19 +69,20 @@
         return wrap;
     }
 
-    /* Monta el control sobre un <video>. Devuelve un objeto para destruirlo. */
+    function noop() {
+        return { destruir: function () {}, mostrar: function () {}, ocultar: function () {} };
+    }
+
+    /* Monta el control sobre un <video>. No exige que el video esté
+       todavía en el DOM: el control se crea dentro del contenedor. */
     function montar(video, opciones) {
-        if (!video || !video.isConnected && !document.contains(video)) {
-            return { destruir: function () {}, mostrar: function () {}, ocultar: function () {} };
-        }
+        if (!video) return noop();
 
         asegurarCss();
 
         var opts = opciones || {};
         var contenedor = opts.contenedor || video.parentElement;
-        if (!contenedor) {
-            return { destruir: function () {}, mostrar: function () {}, ocultar: function () {} };
-        }
+        if (!contenedor) return noop();
 
         /* Evita montar dos veces sobre el mismo contenedor. */
         var previo = contenedor.querySelector(':scope > .vcg-control');
@@ -94,6 +98,12 @@
         var arrastrando = false;
         var ptrId = null;
         var destruido = false;
+        var listeners = [];
+
+        function on(el, ev, fn, opt) {
+            el.addEventListener(ev, fn, opt);
+            listeners.push([el, ev, fn, opt]);
+        }
 
         function estaReproduciendo() {
             return !video.paused && !video.ended;
@@ -151,12 +161,7 @@
             mostrar();
         }
 
-        /* Tocar el video (fuera del control) solo muestra el control. */
-        function alTocarVideo() {
-            mostrar();
-        }
-
-        /* Barra de progreso: buscar sin pausar. */
+        /* Buscar en la barra de progreso sin pausar. */
         function buscar(e) {
             var dur = video.duration;
             if (!isFinite(dur) || dur <= 0) return;
@@ -189,12 +194,6 @@
             mostrar();
         }
 
-        var listeners = [];
-        function on(el, ev, fn, opt) {
-            el.addEventListener(ev, fn, opt);
-            listeners.push([el, ev, fn, opt]);
-        }
-
         on(btnCentro, 'click', alTocarCentro);
         on(barra, 'pointerdown', alPresionarBarra);
         on(barra, 'pointermove', alMoverBarra);
@@ -213,12 +212,10 @@
         on(video, 'loadedmetadata', pintarProgreso);
         on(video, 'durationchange', pintarProgreso);
 
-        /* Tocar el video (no el control) muestra el control. */
+        /* Tocar el área del video (no el control) solo muestra el control. */
         on(contenedor, 'click', function (e) {
             if (wrap.contains(e.target)) return;
-            if (e.target === video || video.contains(e.target) || e.target.closest('.vcg-control') == null) {
-                alTocarVideo();
-            }
+            mostrar();
         });
 
         pintar();
