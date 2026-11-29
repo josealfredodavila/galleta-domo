@@ -1,5 +1,5 @@
 // ================================================================
-// CSARIEL'S · VIDEOS · NAVEGACIÓN DEL CARRUSEL (v2)
+// CSARIEL'S · VIDEOS · NAVEGACIÓN DEL CARRUSEL (v2.1)
 // ================================================================
 // Navegación y eventos del feed y de la cabecera.
 // - Observa qué tarjeta está visible y la activa (≥ 60 % visible),
@@ -9,6 +9,8 @@
 // - Cuenta la vista y precarga la siguiente.
 // - Avanza o retrocede entre videos (irAVideo).
 // - Enruta los toques del feed respetando controles y barra de tiempo.
+// - Menú ⋯ del video: menú propio dentro de #hojaMenu (copiar enlace y
+//   denunciar con los motivos de CONFIG.MOTIVOS_REPORTE).
 // - Conecta la cabecera: buscar, pestañas, publicar, grabar y perfil.
 // - Coordina pausa con cámara y visibilidad sin tocar pausa manual.
 // - Abre el video del enlace ?v=id cuando el feed ya cargó.
@@ -215,8 +217,6 @@
                 // Restaurar src si se había liberado.
                 if (!video.getAttribute('src') && dataSrc) {
                     video.setAttribute('src', dataSrc);
-                    // Sin load() explícito para no forzar descarga de vecinos
-                    // que no se van a reproducir; el navegador lo hace al necesitarlo.
                 }
             } else {
                 // Liberar memoria: pausar y quitar src conservando data-src y poster.
@@ -273,6 +273,107 @@
         if (contenedor) contenedor.scrollLeft = indice * contenedor.clientWidth;
         activarCard(card);
         return true;
+    }
+
+    /* ----------------------------------------------------------------
+       Menú ⋯ del video (propio, dentro de #hojaMenu)
+       ---------------------------------------------------------------- */
+
+    /* Crea un botón de opción del menú con estilo moderno. */
+    function crearOpcionMenu(texto, accion, peligro) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = texto;
+        b.style.cssText =
+            'display:block;width:100%;text-align:left;background:none;border:0;' +
+            'padding:14px 16px;font-size:.98rem;border-radius:12px;cursor:pointer;' +
+            'color:' + (peligro ? '#ff4d6d' : '#e7ecf3') + ';';
+        b.addEventListener('click', function (e) {
+            e.stopPropagation();
+            accion();
+        });
+        return b;
+    }
+
+    /* Escribe las opciones en #menuLista y abre la hoja. */
+    function pintarMenu(titulo, opciones) {
+        var lista = document.getElementById('menuLista');
+        var tit = document.getElementById('menuTitulo');
+        if (!lista) return;
+        if (tit) tit.textContent = titulo;
+        lista.innerHTML = '';
+        opciones.forEach(function (o) {
+            lista.appendChild(crearOpcionMenu(o.texto, o.accion, o.peligro));
+        });
+        VA.hojas.abrirHoja('hojaMenu');
+    }
+
+    /* Copia el enlace del video al portapapeles (o muestra el enlace). */
+    function copiarEnlaceVideo(videoId) {
+        var url = location.origin + CONFIG.RUTA_VIDEO_COMPARTIR + encodeURIComponent(videoId);
+        var copiado = false;
+        try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(url).then(function () {
+                    U.showToast('Enlace copiado', 'info');
+                }).catch(function () {
+                    U.showToast(url, 'info');
+                });
+                copiado = true;
+            }
+        } catch (_) {}
+        if (!copiado) U.showToast(url, 'info');
+    }
+
+    /* Muestra los motivos de denuncia y guarda la denuncia en videos_reportes. */
+    function mostrarMotivosDenuncia(videoId) {
+        var motivos = CONFIG.MOTIVOS_REPORTE || ['Otro'];
+        pintarMenu('Denunciar video', motivos.map(function (m) {
+            return {
+                texto: m,
+                accion: function () {
+                    enviarDenuncia(videoId, m);
+                }
+            };
+        }));
+    }
+
+    /* Inserta la denuncia en videos_reportes (requiere sesión). */
+    async function enviarDenuncia(videoId, motivo) {
+        if (!S.sessionUser) {
+            U.showToast('Inicia sesión para denunciar', 'error');
+            return;
+        }
+        try {
+            var sb = VA.cliente();
+            var r = await sb.from(CONFIG.TABLA_VIDEOS_REPORTES).insert({
+                usuario_id: S.sessionUser.id,
+                video_id: videoId,
+                motivo: motivo
+            });
+            if (r.error) throw r.error;
+            VA.hojas.cerrarHoja('hojaMenu');
+            U.showToast('Gracias, revisaremos la denuncia', 'info');
+        } catch (e) {
+            console.warn('[Videos] Error enviando denuncia:', e && e.message ? e.message : e);
+            U.showToast('No se pudo enviar la denuncia', 'error');
+        }
+    }
+
+    /* Menú principal del video: se abre con el ⋯ de la barra lateral. */
+    function abrirMenuVideo(videoId) {
+        if (!videoId) return;
+        pintarMenu('Opciones', [
+            {
+                texto: 'Copiar enlace',
+                accion: function () { copiarEnlaceVideo(videoId); }
+            },
+            {
+                texto: 'Denunciar video',
+                peligro: true,
+                accion: function () { mostrarMotivosDenuncia(videoId); }
+            }
+        ]);
     }
 
     /* ----------------------------------------------------------------
@@ -434,8 +535,8 @@
             if (acc) {
                 e.stopPropagation();
                 var cardAcc = acc.closest('.video-card');
-                if (acc.dataset.accion === 'menu' && VA.menu) {
-                    VA.menu.abrirMenuVideo(cardAcc.dataset.videoId);
+                if (acc.dataset.accion === 'menu' && cardAcc) {
+                    abrirMenuVideo(cardAcc.dataset.videoId);
                 }
                 return;
             }
@@ -574,6 +675,7 @@
         irAVideoPorId: irAVideoPorId,
         togglePlayCard: togglePlayCard,
         incrementarVista: incrementarVista,
+        abrirMenuVideo: abrirMenuVideo,
         // Auxiliares de entorno expuestos (útiles para otros módulos).
         pausarPorEntorno: pausarPorEntorno,
         reanudarPorEntorno: reanudarPorEntorno
