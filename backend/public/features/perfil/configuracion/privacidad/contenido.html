@@ -1,19 +1,21 @@
+
 <!DOCTYPE html>
 <html lang="es">
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#000000" />
-    <title>Contenido que ves · Sariel's</title>
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect x='10' y='10' width='80' height='80' rx='12' fill='%230F2D1A' stroke='%23D4AF37' stroke-width='4'/><text x='50' y='68' font-family='Orbitron, monospace' font-size='50' font-weight='900' fill='%23D4AF37' text-anchor='middle'>◈</text></svg>" />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Orbitron:wght@500;700&display=swap" rel="stylesheet">
+    <meta name="theme-color" content="#050810" />
+    <meta name="color-scheme" content="dark" />
+    <title>Contenido que ves · Csariel's</title>
 
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect x='10' y='10' width='80' height='80' rx='12' fill='%23050B14' stroke='%23D4AF37' stroke-width='4'/><text x='50' y='68' font-family='Orbitron, monospace' font-size='50' font-weight='900' fill='%23D4AF37' text-anchor='middle'>◈</text></svg>" />
+
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Orbitron:wght@500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="../../../shared/config-layout.css" />
 
-    <!-- ✅ CORRECCIÓN: Se agregó apariencia-global.js para que tome el color de acento -->
     <script src="/features/shared/js/apariencia-global.js"></script>
-
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+
     <script>
         (function () {
             'use strict';
@@ -41,9 +43,11 @@
             function irAlIndexConReturnTo() {
                 try {
                     var returnTo = window.location.pathname + window.location.search + window.location.hash;
+
                     if (esRutaInternaSegura(returnTo)) {
                         localStorage.setItem('wallet_returnTo', returnTo);
                     }
+
                     window.location.replace('/');
                 } catch (e) {
                     window.location.replace('/');
@@ -62,8 +66,6 @@
                     }
 
                     if (!window.supabaseClient) {
-                        // ✅ CORRECCIÓN APLICADA:
-                        // Se eliminó el fetch('/api/config/public') y se usan credenciales directas.
                         window.SupabaseSDK = window.supabase;
 
                         window.supabaseClient = window.SupabaseSDK.createClient(
@@ -107,198 +109,571 @@
     </script>
 
     <style>
+        :root {
+            color-scheme: dark;
+            --cs-bg: #050810;
+            --cs-bg-deep: #03050a;
+            --cs-surface: rgba(12, 19, 32, 0.88);
+            --cs-surface-soft: rgba(17, 27, 43, 0.72);
+            --cs-cyan: #00e5ff;
+            --cs-purple: #8b5cf6;
+            --cs-gold: #D4AF37;
+            --cs-text: #edf5ff;
+            --cs-muted: #8fa4bb;
+            --cs-border: rgba(0, 229, 255, 0.14);
+            --cs-gold-border: rgba(212, 175, 55, 0.2);
+            --cs-radius: 17px;
+            --cs-shadow: 0 18px 55px rgba(0, 0, 0, 0.42);
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        html {
+            min-height: 100%;
+            background: var(--cs-bg);
+            scroll-behavior: smooth;
+        }
+
         html:not(.auth-ready) body {
             visibility: hidden;
         }
+
         html.auth-ready body {
             visibility: visible;
         }
 
+        body.cfg-page {
+            min-height: 100vh;
+            margin: 0;
+            color: var(--cs-text);
+            font-family: 'Inter', sans-serif;
+            background:
+                radial-gradient(ellipse at 12% 0%, rgba(0, 229, 255, 0.085), transparent 36%),
+                radial-gradient(ellipse at 95% 16%, rgba(139, 92, 246, 0.10), transparent 34%),
+                radial-gradient(ellipse at 50% 100%, rgba(212, 175, 55, 0.045), transparent 40%),
+                linear-gradient(155deg, #080e19 0%, #050810 48%, #03050a 100%);
+            background-attachment: fixed;
+            -webkit-font-smoothing: antialiased;
+            text-rendering: optimizeLegibility;
+        }
+
+        body.cfg-page::before {
+            content: "";
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 0;
+            opacity: 0.13;
+            background-image:
+                linear-gradient(rgba(0, 229, 255, 0.035) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(0, 229, 255, 0.035) 1px, transparent 1px);
+            background-size: 42px 42px;
+            mask-image: linear-gradient(to bottom, black, transparent 80%);
+        }
+
+        body.cfg-page #cfgHeaderSlot,
+        body.cfg-page .cfg-content {
+            position: relative;
+            z-index: 1;
+        }
+
+        body.cfg-page .cfg-content {
+            width: min(100% - 30px, 760px);
+            margin: 0 auto;
+            padding: 26px 0 calc(48px + env(safe-area-inset-bottom));
+        }
+
+        body.cfg-page .cfg-section-title {
+            position: relative;
+            margin: 30px 0 13px;
+            padding-left: 13px;
+            color: #e8f5ff;
+            font-family: 'Orbitron', monospace;
+            font-size: 0.84rem;
+            font-weight: 700;
+            letter-spacing: 0.045em;
+            line-height: 1.5;
+        }
+
+        body.cfg-page .cfg-section-title::before {
+            content: "";
+            position: absolute;
+            left: 0;
+            top: 3px;
+            bottom: 3px;
+            width: 3px;
+            border-radius: 5px;
+            background: linear-gradient(180deg, var(--cs-cyan), var(--cs-purple));
+            box-shadow: 0 0 12px rgba(0, 229, 255, 0.35);
+        }
+
+        body.cfg-page .cfg-list {
+            overflow: hidden;
+            border: 1px solid var(--cs-border);
+            border-radius: var(--cs-radius);
+            background: linear-gradient(145deg, rgba(15, 25, 41, 0.88), rgba(7, 12, 22, 0.94));
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.2);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+        }
+
+        body.cfg-page .cfg-list > * {
+            border-color: rgba(143, 164, 187, 0.12);
+        }
+
+        body.cfg-page .cfg-list > *:not(:last-child) {
+            border-bottom: 1px solid rgba(143, 164, 187, 0.12);
+        }
+
+        body.cfg-page .cfg-list button,
+        body.cfg-page .cfg-list [role="button"],
+        body.cfg-page .cfg-list .cfg-item {
+            transition:
+                background 180ms ease,
+                border-color 180ms ease,
+                transform 180ms ease,
+                box-shadow 180ms ease;
+        }
+
+        body.cfg-page .cfg-list button:hover,
+        body.cfg-page .cfg-list [role="button"]:hover,
+        body.cfg-page .cfg-list .cfg-item:hover {
+            background-color: rgba(0, 229, 255, 0.055);
+        }
+
+        body.cfg-page .cfg-list button:active,
+        body.cfg-page .cfg-list [role="button"]:active,
+        body.cfg-page .cfg-list .cfg-item:active {
+            transform: scale(0.992);
+        }
+
+        body.cfg-page .cfg-list svg {
+            color: var(--cs-cyan);
+        }
+
+        body.cfg-page .cfg-list input[type="checkbox"],
+        body.cfg-page .cfg-list input[type="radio"] {
+            accent-color: var(--cs-cyan);
+        }
+
+        body.cfg-page .cfg-aviso {
+            margin-top: 24px;
+            padding: 15px 17px;
+            border: 1px solid rgba(0, 229, 255, 0.18);
+            border-radius: 14px;
+            background: linear-gradient(110deg, rgba(0, 229, 255, 0.075), rgba(139, 92, 246, 0.055));
+            color: #b8d1e4;
+            font-size: 0.82rem;
+            line-height: 1.6;
+        }
+
+        body.cfg-page .cfg-footer {
+            padding: 27px 8px 8px;
+            color: #71869b;
+            font-size: 0.76rem;
+            text-align: center;
+            letter-spacing: 0.025em;
+        }
+
+        body.cfg-page .cfg-footer strong {
+            color: var(--cs-gold);
+            font-family: 'Orbitron', monospace;
+            font-size: 0.8rem;
+            letter-spacing: 0.06em;
+        }
+
         /* ============================================================
-           MODAL DE TEMAS E IDIOMAS
+           MODAL DE TEMAS E IDIOMAS · WEB3
            ============================================================ */
+
         .sariels-modal-overlay {
             position: fixed;
             inset: 0;
-            background: rgba(5, 8, 15, 0.85);
-            backdrop-filter: blur(8px);
-            -webkit-backdrop-filter: blur(8px);
+            z-index: 9999;
             display: none;
             align-items: center;
             justify-content: center;
-            z-index: 9999;
-            padding: 20px;
+            padding: 18px;
+            padding-top: max(18px, env(safe-area-inset-top));
+            padding-bottom: max(18px, env(safe-area-inset-bottom));
+            background: rgba(2, 5, 12, 0.82);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            opacity: 0;
+            transition: opacity 200ms ease;
         }
+
         .sariels-modal-overlay.active {
             display: flex;
+            opacity: 1;
         }
+
         .sariels-modal {
-            background: rgba(15, 25, 20, 0.98);
-            border: 1px solid rgba(212, 175, 55, 0.25);
-            border-radius: 20px;
-            max-width: 480px;
-            width: 100%;
-            max-height: 85vh;
+            position: relative;
+            width: min(100%, 490px);
+            max-height: min(84vh, 760px);
             display: flex;
             flex-direction: column;
             overflow: hidden;
-            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+            border: 1px solid rgba(0, 229, 255, 0.23);
+            border-radius: 23px;
+            background:
+                radial-gradient(ellipse at 100% 0%, rgba(139, 92, 246, 0.13), transparent 42%),
+                linear-gradient(155deg, #101a2b 0%, #080e19 58%, #060a12 100%);
+            box-shadow:
+                0 30px 90px rgba(0, 0, 0, 0.65),
+                0 0 35px rgba(0, 229, 255, 0.07),
+                inset 0 1px 0 rgba(255, 255, 255, 0.045);
+            animation: sarielsModalEnter 220ms cubic-bezier(.2, .8, .2, 1);
         }
+
+        @keyframes sarielsModalEnter {
+            from {
+                opacity: 0;
+                transform: translateY(12px) scale(0.985);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0) scale(1);
+            }
+        }
+
         .sariels-modal-header {
-            padding: 20px 22px 14px;
-            border-bottom: 1px solid rgba(212, 175, 55, 0.15);
+            position: relative;
             display: flex;
-            justify-content: space-between;
             align-items: center;
-            gap: 12px;
+            justify-content: space-between;
+            gap: 14px;
+            padding: 21px 22px 17px;
+            border-bottom: 1px solid rgba(0, 229, 255, 0.13);
         }
+
+        .sariels-modal-header::before {
+            content: "";
+            position: absolute;
+            top: 0;
+            left: 22px;
+            width: 70px;
+            height: 2px;
+            border-radius: 2px;
+            background: linear-gradient(90deg, var(--cs-cyan), var(--cs-purple));
+            box-shadow: 0 0 13px rgba(0, 229, 255, 0.35);
+        }
+
         .sariels-modal-header h3 {
-            font-family: 'Orbitron', monospace;
-            color: #D4AF37;
-            font-size: 1rem;
-            letter-spacing: 0.5px;
             margin: 0;
+            color: var(--cs-text);
+            font-family: 'Orbitron', monospace;
+            font-size: 0.92rem;
+            font-weight: 700;
+            letter-spacing: 0.025em;
+            line-height: 1.5;
         }
+
         .sariels-modal-close {
-            background: transparent;
-            border: none;
-            color: #8aa8b8;
-            font-size: 1.5rem;
-            cursor: pointer;
-            padding: 0 8px;
+            display: grid;
+            place-items: center;
+            flex: 0 0 36px;
+            width: 36px;
+            height: 36px;
+            padding: 0;
+            border: 1px solid rgba(143, 164, 187, 0.18);
+            border-radius: 11px;
+            background: rgba(255, 255, 255, 0.035);
+            color: #9db4c9;
+            font-size: 1.45rem;
             line-height: 1;
+            cursor: pointer;
+            transition: 180ms ease;
         }
+
         .sariels-modal-close:hover {
-            color: #D4AF37;
+            border-color: rgba(0, 229, 255, 0.45);
+            background: rgba(0, 229, 255, 0.09);
+            color: var(--cs-cyan);
+            transform: rotate(90deg);
         }
+
         .sariels-modal-search {
-            padding: 12px 20px;
-            border-bottom: 1px solid rgba(212, 175, 55, 0.1);
+            padding: 15px 20px 12px;
+            border-bottom: 1px solid rgba(143, 164, 187, 0.10);
         }
+
         .sariels-modal-search input {
+            display: block;
             width: 100%;
-            padding: 10px 14px;
-            background: rgba(0, 0, 0, 0.35);
-            border: 1px solid rgba(212, 175, 55, 0.15);
-            border-radius: 10px;
-            color: #f0f4f8;
-            font-size: 0.85rem;
+            min-height: 44px;
+            padding: 11px 14px;
+            border: 1px solid rgba(143, 164, 187, 0.2);
+            border-radius: 12px;
             outline: none;
+            background: rgba(2, 6, 13, 0.66);
+            color: var(--cs-text);
             font-family: 'Inter', sans-serif;
+            font-size: 0.86rem;
+            transition: border-color 180ms ease, box-shadow 180ms ease;
         }
+
+        .sariels-modal-search input::placeholder {
+            color: #71869b;
+        }
+
         .sariels-modal-search input:focus {
-            border-color: #D4AF37;
+            border-color: rgba(0, 229, 255, 0.65);
+            box-shadow: 0 0 0 3px rgba(0, 229, 255, 0.09);
         }
+
         .sariels-modal-body {
-            padding: 14px 20px;
-            overflow-y: auto;
             flex: 1;
+            min-height: 130px;
+            padding: 13px 16px;
+            overflow-y: auto;
+            overscroll-behavior: contain;
+            scrollbar-width: thin;
+            scrollbar-color: rgba(0, 229, 255, 0.35) transparent;
         }
+
+        .sariels-modal-body::-webkit-scrollbar {
+            width: 5px;
+        }
+
+        .sariels-modal-body::-webkit-scrollbar-thumb {
+            border-radius: 5px;
+            background: rgba(0, 229, 255, 0.3);
+        }
+
         .sariels-tema-item {
             display: flex;
             align-items: center;
-            gap: 12px;
-            padding: 12px 14px;
-            margin-bottom: 6px;
-            background: rgba(0, 0, 0, 0.2);
-            border: 1px solid rgba(212, 175, 55, 0.1);
-            border-radius: 12px;
+            gap: 13px;
+            min-height: 51px;
+            margin-bottom: 7px;
+            padding: 11px 13px;
+            border: 1px solid rgba(143, 164, 187, 0.12);
+            border-radius: 13px;
+            background: rgba(255, 255, 255, 0.025);
             cursor: pointer;
-            transition: all 0.2s ease;
+            -webkit-tap-highlight-color: transparent;
+            transition:
+                background 170ms ease,
+                border-color 170ms ease,
+                transform 170ms ease,
+                box-shadow 170ms ease;
         }
+
+        .sariels-tema-item:last-child {
+            margin-bottom: 0;
+        }
+
         .sariels-tema-item:hover {
-            background: rgba(212, 175, 55, 0.08);
-            border-color: rgba(212, 175, 55, 0.25);
+            border-color: rgba(0, 229, 255, 0.3);
+            background: rgba(0, 229, 255, 0.055);
         }
+
+        .sariels-tema-item:active {
+            transform: scale(0.985);
+        }
+
         .sariels-tema-item.selected {
-            background: rgba(212, 175, 55, 0.15);
-            border-color: #D4AF37;
+            border-color: rgba(0, 229, 255, 0.58);
+            background: linear-gradient(100deg, rgba(0, 229, 255, 0.105), rgba(139, 92, 246, 0.075));
+            box-shadow: inset 0 0 0 1px rgba(0, 229, 255, 0.08);
         }
+
         .sariels-tema-nombre {
             flex: 1;
-            color: #f0f4f8;
-            font-size: 0.9rem;
-            font-weight: 500;
+            min-width: 0;
+            color: #e6f0fb;
+            font-size: 0.88rem;
+            font-weight: 600;
+            line-height: 1.45;
+            overflow-wrap: anywhere;
         }
+
         .sariels-tema-check {
-            width: 22px;
-            height: 22px;
-            border-radius: 50%;
-            border: 2px solid rgba(138, 168, 184, 0.5);
             display: flex;
             align-items: center;
             justify-content: center;
-            flex-shrink: 0;
-            transition: all 0.2s ease;
+            flex: 0 0 22px;
+            width: 22px;
+            height: 22px;
+            border: 1.5px solid rgba(143, 164, 187, 0.42);
+            border-radius: 7px;
             color: transparent;
-            font-size: 0.7rem;
-            font-weight: 700;
+            font-size: 0.75rem;
+            font-weight: 800;
+            transition: 170ms ease;
         }
-        .sariels-tema-item:hover .sariels-tema-check {
-            border-color: rgba(212, 175, 55, 0.6);
-        }
+
         .sariels-tema-item.selected .sariels-tema-check {
-            background: #D4AF37;
-            border-color: #D4AF37;
-            color: #05080f;
+            border-color: var(--cs-cyan);
+            background: var(--cs-cyan);
+            color: #031019;
+            box-shadow: 0 0 13px rgba(0, 229, 255, 0.23);
         }
+
         .sariels-modal-footer {
-            padding: 14px 20px 18px;
-            border-top: 1px solid rgba(212, 175, 55, 0.15);
             display: flex;
-            gap: 10px;
             align-items: center;
+            gap: 9px;
+            padding: 14px 18px max(17px, env(safe-area-inset-bottom));
+            border-top: 1px solid rgba(0, 229, 255, 0.13);
+            background: rgba(3, 7, 14, 0.42);
         }
+
         .sariels-modal-contador {
             flex: 1;
-            color: #8aa8b8;
-            font-size: 0.75rem;
-        }
-        .sariels-modal-btn-cancel {
-            background: transparent;
-            border: 1px solid rgba(212, 175, 55, 0.2);
-            color: #c0d8e8;
-            padding: 10px 20px;
-            border-radius: 30px;
-            font-size: 0.8rem;
-            cursor: pointer;
-            font-family: 'Inter', sans-serif;
+            min-width: 0;
+            color: #8fa4bb;
+            font-size: 0.76rem;
             font-weight: 600;
         }
-        .sariels-modal-btn-cancel:hover {
-            border-color: #D4AF37;
-            color: #D4AF37;
-        }
+
+        .sariels-modal-btn-cancel,
         .sariels-modal-btn-save {
-            background: linear-gradient(135deg, #D4AF37, #b8923a);
-            color: #05080f;
-            border: none;
-            padding: 10px 24px;
-            border-radius: 30px;
-            font-size: 0.8rem;
+            min-height: 41px;
+            padding: 10px 17px;
+            border-radius: 11px;
+            font-family: 'Inter', sans-serif;
+            font-size: 0.78rem;
             font-weight: 700;
             cursor: pointer;
+            transition:
+                transform 160ms ease,
+                filter 160ms ease,
+                border-color 160ms ease,
+                background 160ms ease;
+        }
+
+        .sariels-modal-btn-cancel {
+            border: 1px solid rgba(143, 164, 187, 0.22);
+            background: rgba(255, 255, 255, 0.025);
+            color: #c2d3e4;
+        }
+
+        .sariels-modal-btn-cancel:hover {
+            border-color: rgba(139, 92, 246, 0.65);
+            background: rgba(139, 92, 246, 0.09);
+            color: #d9c9ff;
+        }
+
+        .sariels-modal-btn-save {
+            min-width: 100px;
+            border: 1px solid rgba(0, 229, 255, 0.35);
+            background: linear-gradient(120deg, #00d9f5, #00a9d4);
+            color: #031019;
             font-family: 'Orbitron', monospace;
-            letter-spacing: 0.5px;
+            letter-spacing: 0.035em;
+            box-shadow: 0 5px 17px rgba(0, 194, 225, 0.16);
         }
+
+        .sariels-modal-btn-save:hover:not(:disabled) {
+            filter: brightness(1.12);
+            transform: translateY(-1px);
+            box-shadow: 0 7px 22px rgba(0, 194, 225, 0.24);
+        }
+
+        .sariels-modal-btn-cancel:active,
+        .sariels-modal-btn-save:active:not(:disabled) {
+            transform: scale(0.97);
+        }
+
         .sariels-modal-btn-save:disabled {
-            opacity: 0.5;
+            opacity: 0.48;
             cursor: not-allowed;
+            box-shadow: none;
         }
-        .sariels-modal-loading {
-            text-align: center;
-            padding: 40px 20px;
-            color: #8aa8b8;
-            font-size: 0.85rem;
-        }
+
+        .sariels-modal-loading,
         .sariels-modal-empty {
+            display: grid;
+            place-items: center;
+            min-height: 150px;
+            padding: 30px 20px;
+            color: #8fa4bb;
+            font-size: 0.84rem;
+            line-height: 1.6;
             text-align: center;
-            padding: 40px 20px;
-            color: #8aa8b8;
-            font-size: 0.85rem;
+        }
+
+        .sariels-modal-loading::before {
+            content: "";
+            width: 23px;
+            height: 23px;
+            margin-bottom: 13px;
+            border: 2px solid rgba(0, 229, 255, 0.18);
+            border-top-color: var(--cs-cyan);
+            border-radius: 50%;
+            animation: sarielsSpin 750ms linear infinite;
+        }
+
+        @keyframes sarielsSpin {
+            to { transform: rotate(360deg); }
+        }
+
+        @media (max-width: 520px) {
+            body.cfg-page .cfg-content {
+                width: min(100% - 22px, 760px);
+                padding-top: 18px;
+            }
+
+            body.cfg-page .cfg-section-title {
+                margin-top: 25px;
+                font-size: 0.78rem;
+            }
+
+            .sariels-modal-overlay {
+                align-items: flex-end;
+                padding: 10px;
+                padding-bottom: max(10px, env(safe-area-inset-bottom));
+            }
+
+            .sariels-modal {
+                width: 100%;
+                max-height: min(86vh, 760px);
+                border-radius: 21px;
+            }
+
+            .sariels-modal-header {
+                padding: 18px 17px 15px;
+            }
+
+            .sariels-modal-search {
+                padding: 12px 15px;
+            }
+
+            .sariels-modal-body {
+                padding: 11px 12px;
+            }
+
+            .sariels-modal-footer {
+                gap: 7px;
+                padding-right: 13px;
+                padding-left: 13px;
+            }
+
+            .sariels-modal-btn-cancel,
+            .sariels-modal-btn-save {
+                padding-right: 13px;
+                padding-left: 13px;
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            *,
+            *::before,
+            *::after {
+                scroll-behavior: auto !important;
+                animation-duration: 0.01ms !important;
+                animation-iteration-count: 1 !important;
+                transition-duration: 0.01ms !important;
+            }
         }
     </style>
 </head>
+
 <body class="cfg-page">
 
     <div id="cfgHeaderSlot"></div>
@@ -318,11 +693,12 @@
         <div class="cfg-list" id="seccionCalidad"></div>
 
         <div class="cfg-aviso">
-            ℹ️ Los cambios se sincronizan en todos tus dispositivos.
+            <span aria-hidden="true">◈</span>
+            Los cambios se sincronizan en todos tus dispositivos.
         </div>
 
         <div class="cfg-footer">
-            <strong>◈ Sariel's</strong> · Privacidad · Contenido que ves
+            <strong>◈ Csariel's</strong> · Privacidad · Contenido que ves
         </div>
     </main>
 
@@ -330,17 +706,26 @@
          MODAL DE TEMAS / IDIOMAS
          ============================================================ -->
     <div class="sariels-modal-overlay" id="sarielsModal">
-        <div class="sariels-modal">
+        <div class="sariels-modal" role="dialog" aria-modal="true" aria-labelledby="sarielsModalTitulo">
             <div class="sariels-modal-header">
                 <h3 id="sarielsModalTitulo">Temas que me interesan</h3>
                 <button class="sariels-modal-close" onclick="cerrarModalTemas()" aria-label="Cerrar">×</button>
             </div>
+
             <div class="sariels-modal-search">
-                <input type="text" id="sarielsModalSearch" placeholder="Buscar..." autocomplete="off" />
+                <input
+                    type="text"
+                    id="sarielsModalSearch"
+                    placeholder="Buscar..."
+                    autocomplete="off"
+                    aria-label="Buscar opciones"
+                />
             </div>
+
             <div class="sariels-modal-body" id="sarielsModalBody">
                 <div class="sariels-modal-loading">Cargando...</div>
             </div>
+
             <div class="sariels-modal-footer">
                 <span class="sariels-modal-contador" id="sarielsModalContador">0 seleccionados</span>
                 <button class="sariels-modal-btn-cancel" onclick="cerrarModalTemas()">Cancelar</button>
@@ -370,20 +755,25 @@
 
         async function esperarCliente() {
             const inicio = Date.now();
+
             while (Date.now() - inicio < 10000) {
                 if (window.supabaseClient) return window.supabaseClient;
                 await new Promise(r => setTimeout(r, 100));
             }
+
             return null;
         }
 
-        // Devuelve { client, session } o null si no hay sesión
+        // Devuelve { client, session } o null si no hay sesión.
         async function obtenerSesion() {
             const client = await esperarCliente();
             if (!client) return null;
+
             const r = await client.auth.getSession();
             const session = r && r.data ? r.data.session : null;
+
             if (!session) return null;
+
             return { client, session };
         }
 
@@ -393,6 +783,7 @@
             try {
                 const s = await obtenerSesion();
                 if (!s) return;
+
                 const { error } = await s.client
                     .from('usuarios_preferencias')
                     .upsert({
@@ -400,6 +791,7 @@
                         [columna]: valor,
                         updated_at: new Date().toISOString()
                     }, { onConflict: 'usuario_id' });
+
                 if (error) console.warn('Espejo usuarios_preferencias falló:', error);
             } catch (e) {
                 console.warn('Espejo usuarios_preferencias falló:', e);
@@ -481,11 +873,12 @@
 
         // ============================================================
         // TOGGLES
-        // cfgSetPref guarda en localStorage y en preferencias_usuario (nube).
+        // cfgSetPref guarda en localStorage y en preferencias_usuario.
         // Su resultado indica si llegó a la nube (ok: true).
         // ============================================================
         async function guardarToggle(clave, valor, msgOk, msgOff) {
             const resultado = await cfgSetPref(clave, valor);
+
             replicarEnUsuariosPreferencias(clave, valor);
 
             if (resultado && resultado.ok) {
@@ -524,7 +917,7 @@
         // MODAL DE TEMAS E IDIOMAS
         // ============================================================
         const modalEstado = {
-            tipo: null,          // 'interes' | 'bloqueado' | 'idioma'
+            tipo: null,
             items: [],
             seleccionados: new Set(),
             guardando: false
@@ -539,61 +932,84 @@
                 titulo: 'Temas que me interesan',
                 tabla: 'usuarios_temas_interes',
                 columna: 'tema_id',
-                opciones: (c) => c.from('temas').select('id, slug, nombre, emoji').eq('activo', true).order('orden', { ascending: true }),
+                opciones: (c) => c.from('temas')
+                    .select('id, slug, nombre, emoji')
+                    .eq('activo', true)
+                    .order('orden', { ascending: true }),
                 etiqueta: (o) => o.nombre || o.slug || ''
             },
+
             bloqueado: {
                 titulo: 'Temas que no me interesan',
                 tabla: 'usuarios_temas_bloqueados',
                 columna: 'tema_id',
-                opciones: (c) => c.from('temas').select('id, slug, nombre, emoji').eq('activo', true).order('orden', { ascending: true }),
+                opciones: (c) => c.from('temas')
+                    .select('id, slug, nombre, emoji')
+                    .eq('activo', true)
+                    .order('orden', { ascending: true }),
                 etiqueta: (o) => o.nombre || o.slug || ''
             },
+
             idioma: {
                 titulo: 'Idiomas del contenido',
                 tabla: 'usuarios_idiomas_contenido',
                 columna: 'idioma_id',
-                opciones: (c) => c.from('idiomas_sistema').select('id, codigo, nombre, nombre_nativo, bandera').eq('activo', true).order('nombre', { ascending: true }),
+                opciones: (c) => c.from('idiomas_sistema')
+                    .select('id, codigo, nombre, nombre_nativo, bandera')
+                    .eq('activo', true)
+                    .order('nombre', { ascending: true }),
                 etiqueta: (o) => o.nombre_nativo || o.nombre || o.codigo || ''
             }
         };
 
         async function abrirModalSeleccion(tipo) {
             const s = await obtenerSesion();
+
             if (!s) {
                 cfgToast('⚠️ Inicia sesión', 'warning');
                 return;
             }
 
             const cfg = CONFIG_MODAL[tipo];
+
             modalEstado.tipo = tipo;
             modalEstado.guardando = false;
             modalEstado.seleccionados = new Set();
             modalEstado.items = [];
 
             document.getElementById('sarielsModalTitulo').textContent = cfg.titulo;
-            document.getElementById('sarielsModalBody').innerHTML = '<div class="sariels-modal-loading">Cargando...</div>';
+            document.getElementById('sarielsModalBody').innerHTML =
+                '<div class="sariels-modal-loading">Cargando...</div>';
             document.getElementById('sarielsModalContador').textContent = '0 seleccionados';
             document.getElementById('sarielsModalSearch').value = '';
             document.getElementById('sarielsModal').classList.add('active');
 
             try {
                 const opc = await cfg.opciones(s.client);
+
                 if (opc.error) throw opc.error;
+
                 modalEstado.items = opc.data || [];
 
                 const sel = await s.client
                     .from(cfg.tabla)
                     .select(cfg.columna)
                     .eq('usuario_id', s.session.user.id);
+
                 if (sel.error) throw sel.error;
-                (sel.data || []).forEach(row => modalEstado.seleccionados.add(row[cfg.columna]));
+
+                (sel.data || []).forEach(row => {
+                    modalEstado.seleccionados.add(row[cfg.columna]);
+                });
 
                 renderListaOpciones();
             } catch (e) {
                 console.error('Error cargando opciones:', e);
+
                 document.getElementById('sarielsModalBody').innerHTML =
-                    '<div class="sariels-modal-empty">❌ Error al cargar: ' + escapeHtml(e.message || 'Desconocido') + '</div>';
+                    '<div class="sariels-modal-empty">❌ Error al cargar: ' +
+                    escapeHtml(e.message || 'Desconocido') +
+                    '</div>';
             }
         }
 
@@ -606,11 +1022,17 @@
         function renderListaOpciones() {
             const cfg = CONFIG_MODAL[modalEstado.tipo];
             const body = document.getElementById('sarielsModalBody');
-            const busqueda = (document.getElementById('sarielsModalSearch').value || '').toLowerCase().trim();
+            const busqueda = (
+                document.getElementById('sarielsModalSearch').value || ''
+            ).toLowerCase().trim();
 
             const filtrados = modalEstado.items.filter(o => {
                 if (!busqueda) return true;
-                const texto = (cfg.etiqueta(o) + ' ' + (o.slug || o.codigo || '')).toLowerCase();
+
+                const texto = (
+                    cfg.etiqueta(o) + ' ' + (o.slug || o.codigo || '')
+                ).toLowerCase();
+
                 return texto.indexOf(busqueda) !== -1;
             });
 
@@ -622,10 +1044,15 @@
 
             body.innerHTML = filtrados.map(o => {
                 const selected = modalEstado.seleccionados.has(o.id);
-                return '<div class="sariels-tema-item' + (selected ? ' selected' : '') + '" data-id="' + escapeHtml(o.id) + '">' +
-                    '<span class="sariels-tema-nombre">' + escapeHtml(cfg.etiqueta(o)) + '</span>' +
+
+                return '<div class="sariels-tema-item' +
+                    (selected ? ' selected' : '') +
+                    '" data-id="' + escapeHtml(o.id) + '">' +
+                    '<span class="sariels-tema-nombre">' +
+                    escapeHtml(cfg.etiqueta(o)) +
+                    '</span>' +
                     '<span class="sariels-tema-check">✓</span>' +
-                '</div>';
+                    '</div>';
             }).join('');
 
             body.querySelectorAll('.sariels-tema-item').forEach(el => {
@@ -643,17 +1070,20 @@
                 modalEstado.seleccionados.add(id);
                 el.classList.add('selected');
             }
+
             actualizarContador();
         }
 
         function actualizarContador() {
             const n = modalEstado.seleccionados.size;
+
             document.getElementById('sarielsModalContador').textContent =
                 n + ' seleccionado' + (n !== 1 ? 's' : '');
         }
 
         window.cerrarModalTemas = function () {
             document.getElementById('sarielsModal').classList.remove('active');
+
             modalEstado.items = [];
             modalEstado.seleccionados = new Set();
             modalEstado.tipo = null;
@@ -663,6 +1093,7 @@
             if (modalEstado.guardando || !modalEstado.tipo) return;
 
             const s = await obtenerSesion();
+
             if (!s) {
                 cfgToast('⚠️ Inicia sesión', 'warning');
                 return;
@@ -670,6 +1101,7 @@
 
             const cfg = CONFIG_MODAL[modalEstado.tipo];
             const btn = document.getElementById('sarielsModalBtnGuardar');
+
             modalEstado.guardando = true;
             btn.disabled = true;
             btn.textContent = '⏳';
@@ -679,15 +1111,19 @@
                     .from(cfg.tabla)
                     .delete()
                     .eq('usuario_id', s.session.user.id);
+
                 if (del.error) throw del.error;
 
                 const ids = Array.from(modalEstado.seleccionados);
+
                 if (ids.length > 0) {
                     const rows = ids.map(id => ({
                         usuario_id: s.session.user.id,
                         [cfg.columna]: id
                     }));
+
                     const ins = await s.client.from(cfg.tabla).insert(rows);
+
                     if (ins.error) throw ins.error;
                 }
 
@@ -703,20 +1139,28 @@
             }
         };
 
-        // Buscador y cierre del modal
+        // Buscador y cierre del modal.
         document.addEventListener('DOMContentLoaded', function () {
             const searchInput = document.getElementById('sarielsModalSearch');
-            if (searchInput) searchInput.addEventListener('input', renderListaOpciones);
+
+            if (searchInput) {
+                searchInput.addEventListener('input', renderListaOpciones);
+            }
 
             const overlay = document.getElementById('sarielsModal');
+
             if (overlay) {
                 overlay.addEventListener('click', function (e) {
-                    if (e.target === overlay) window.cerrarModalTemas();
+                    if (e.target === overlay) {
+                        window.cerrarModalTemas();
+                    }
                 });
             }
 
             document.addEventListener('keydown', function (e) {
-                if (e.key === 'Escape') window.cerrarModalTemas();
+                if (e.key === 'Escape') {
+                    window.cerrarModalTemas();
+                }
             });
         });
 
@@ -730,6 +1174,7 @@
         async function cargarSubtituloHandle() {
             try {
                 const s = await obtenerSesion();
+
                 if (!s) return;
 
                 const { data } = await s.client
@@ -740,14 +1185,17 @@
 
                 const handle = (data && data.handle) || 'usuario';
                 const subEl = document.querySelector('.cfg-header-subtitle');
-                if (subEl) subEl.textContent = '@' + handle;
+
+                if (subEl) {
+                    subEl.textContent = '@' + handle;
+                }
             } catch (e) {
                 console.warn('No se pudo cargar el handle:', e);
             }
         }
 
         window.addEventListener('DOMContentLoaded', async () => {
-            // Dibuja de inmediato con lo que haya en localStorage
+            // Dibuja de inmediato con lo que haya en localStorage.
             renderSecciones();
             cargarSubtituloHandle();
         });
