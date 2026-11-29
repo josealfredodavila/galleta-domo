@@ -272,7 +272,7 @@
             <a href="/" class="nav-link"><span class="nav-simbolo">◈</span> Inicio</a>
             <a href="/features/muro/muro.html" class="nav-link"><span class="nav-simbolo">◆</span> Muro</a>
             <a href="/features/perfil/perfil.html" class="nav-link"><span class="nav-simbolo">◇</span> Perfil</a>
-            <a href="/features/mensajes/contactos.html" class="nav-link"><span class="nav-simbolo">●</span> Contactos</a>
+            <a href="/features/contactos/contactos.html" class="nav-link"><span class="nav-simbolo">●</span> Contactos</a>
             <a href="/features/live/live.html" class="nav-link live"><span class="nav-simbolo">◉</span> Live</a>
             <a href="/features/internet/internet.html" class="nav-link"><span class="nav-simbolo">◆</span> Internet</a>
             <a href="/features/videos/videos.html" class="nav-link"><span class="nav-simbolo">◇</span> Videos</a>
@@ -371,8 +371,6 @@
 
         <div id="pantallaEstado" style="display:none;"></div>
 
-        <!-- ✅ CORRECCIÓN APLICADA: Se eliminó el bloque <footer> con los enlaces de Términos, Privacidad, Cookies, etc. -->
-
     </div>
 
     <div class="modal-overlay" id="modalDetalle">
@@ -399,12 +397,9 @@
     </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="/features/shared/js/idiomas.js?v=6"></script>
+<script src="/features/shared/js/idiomas.js"></script>
 
 <script>
-// ================================================================
-// HELPER DE TRADUCCIÓN
-// ================================================================
 function vt(clave, respaldo) {
     if (typeof window.tConFallback === 'function') {
         return window.tConFallback(clave, respaldo);
@@ -422,9 +417,9 @@ var CONFIG_LEGAL = {
 
 var supabaseUrl = 'https://zultnlogdoajehbswlih.supabase.co';
 var supabaseKey = 'sb_publishable_S3jONAz3mRO4JKBRhUdI1A_-nsyVhKu';
-var supabaseClient = window.supabase.createClient(supabaseUrl, supabaseKey);
-window.supabaseClient = supabaseClient;
-var supabase = supabaseClient;
+var sb = window.supabaseClient || window.supabase.createClient(supabaseUrl, supabaseKey);
+window.supabaseClient = sb;
+var supabase = sb;
 
 var GANANCIA_POR_ENTREGA_DEFAULT = 25.00;
 var GPS_INTERVALO_ACTIVO = 15000;
@@ -462,7 +457,12 @@ window.addEventListener('error', function (event) {
     mostrarErrorEnPantalla((event.message || 'Error desconocido') + ' — línea ' + event.lineno);
 });
 window.addEventListener('unhandledrejection', function (event) {
-    mostrarErrorEnPantalla('Promesa rechazada: ' + (event.reason && event.reason.message ? event.reason.message : event.reason));
+    var msg = event && event.reason && event.reason.message ? event.reason.message : String(event.reason || 'Error');
+    if (msg.indexOf('Maximum call stack size exceeded') !== -1) {
+        console.warn('Stack overflow prevenido:', msg);
+        return;
+    }
+    mostrarErrorEnPantalla('Promesa rechazada: ' + msg);
 });
 
 function showToast(mensaje, tipo) {
@@ -533,7 +533,7 @@ function distanciaMetros(lat1, lng1, lat2, lng2) {
 
 async function verificarEstadoVerificacion() {
     try {
-        var result = await supabase
+        var result = await sb
             .from('mercado_repartidores')
             .select('id, estado_verificacion, score_confianza, motivo_rechazo, intentos_verificacion')
             .eq('usuario_id', sessionUser.id)
@@ -560,14 +560,8 @@ async function verificarEstadoVerificacion() {
             return { verificado: false, estado: estado };
         }
 
-        if (estado === 'pendiente_registro') {
-            redirigirARegistro();
-            return { verificado: false, redirigido: true };
-        }
-
         redirigirARegistro();
         return { verificado: false, redirigido: true };
-
     } catch (e) {
         console.error('Error verificando estado:', e);
         mostrarErrorEnPantalla('Error verificando tu cuenta: ' + e.message);
@@ -604,8 +598,6 @@ function mostrarPantallaEnRevision(estado) {
                 '<span class="simbolo">◆</span> <span data-clave="repartidor_volver_mercado_btn">Volver al Mercado</span>' +
             '</a>' +
         '</div>';
-
-    if (typeof window.aplicarTraducciones === 'function') window.aplicarTraducciones(cont);
 }
 
 function mostrarPantallaRechazado(data) {
@@ -643,8 +635,6 @@ function mostrarPantallaRechazado(data) {
                 '</a>' +
             '</div>' +
         '</div>';
-
-    if (typeof window.aplicarTraducciones === 'function') window.aplicarTraducciones(cont);
 }
 
 async function reintentarRegistro() {
@@ -652,7 +642,7 @@ async function reintentarRegistro() {
     if (btn) { btn.disabled = true; btn.textContent = '...'; }
 
     try {
-        var session = await supabase.auth.getSession();
+        var session = await sb.auth.getSession();
         var token = session.data.session ? session.data.session.access_token : null;
 
         var resp = await fetch('/api/mercado/repartidor/reintentar', {
@@ -670,7 +660,6 @@ async function reintentarRegistro() {
         setTimeout(function () {
             window.location.href = '/features/mercado/repartidor/registro.html';
         }, 1200);
-
     } catch (e) {
         console.error('Error reintentando:', e);
         showToast('✶ ' + e.message, 'error');
@@ -680,11 +669,11 @@ async function reintentarRegistro() {
 
 async function cargarUsuarioActual() {
     try {
-        var result = await supabase.auth.getSession();
+        var result = await sb.auth.getSession();
         var session = result.data.session;
         if (!session) { sessionUser = null; return null; }
         sessionUser = session.user;
-        var u = await supabase
+        var u = await sb
             .from('usuarios')
             .select('nombre, handle, avatar_url, telefono, tokens')
             .eq('id', session.user.id)
@@ -699,7 +688,7 @@ async function cargarUsuarioActual() {
 
 async function cargarDatosRepartidor() {
     try {
-        var result = await supabase
+        var result = await sb
             .from('mercado_repartidores')
             .select('*')
             .eq('usuario_id', sessionUser.id)
@@ -722,7 +711,7 @@ async function toggleEstadoRepartidor() {
 
     try {
         if (repartidorData && repartidorData.id) {
-            var upd = await supabase
+            var upd = await sb
                 .from('mercado_repartidores')
                 .update({ disponible: disponible, updated_at: new Date().toISOString() })
                 .eq('id', repartidorData.id);
@@ -759,8 +748,6 @@ function actualizarToggleEstado() {
         toggle.classList.remove('online');
         txt.innerHTML = '<span class="simbolo">○</span> <span data-clave="repartidor_fuera_linea">Fuera de línea · Toca para activar</span>';
     }
-
-    if (typeof window.aplicarTraducciones === 'function') window.aplicarTraducciones(toggle);
 }
 
 function actualizarGanancias() {
@@ -908,7 +895,7 @@ async function enviarUbicacion() {
     }
 
     try {
-        var upd = await supabase
+        var upd = await sb
             .from('mercado_repartidores')
             .update({
                 latitud_actual: lat,
@@ -931,14 +918,6 @@ async function enviarUbicacion() {
     }
 }
 
-document.addEventListener('visibilitychange', function () {
-    if (document.hidden) {
-        if (gpsTimerEnvio) { clearInterval(gpsTimerEnvio); gpsTimerEnvio = null; }
-    } else {
-        if (disponible && gpsWatchId !== null && !gpsTimerEnvio) iniciarEnvioPeriodico();
-    }
-});
-
 async function cargarDisponibles(silencioso) {
     var container = document.getElementById('disponiblesContainer');
     if (!container) return;
@@ -953,13 +932,12 @@ async function cargarDisponibles(silencioso) {
             '<h3 data-clave="repartidor_offline_titulo">Estás fuera de línea</h3>' +
             '<p data-clave="repartidor_offline_desc">Actívate como disponible para ver pedidos.</p>' +
         '</div>';
-        if (typeof window.aplicarTraducciones === 'function') window.aplicarTraducciones(container);
         actualizarBadgeDisponibles(0);
         return;
     }
 
     try {
-        var result = await supabase
+        var result = await sb
             .from('mercado_pedidos')
             .select('*')
             .eq('estado', 'listo')
@@ -999,7 +977,7 @@ async function cargarMisEntregas(silencioso) {
     }
 
     try {
-        var result = await supabase
+        var result = await sb
             .from('mercado_pedidos')
             .select('*')
             .eq('repartidor_id', sessionUser.id)
@@ -1032,7 +1010,7 @@ async function cargarHistorial(silencioso) {
     }
 
     try {
-        var result = await supabase
+        var result = await sb
             .from('mercado_pedidos')
             .select('*')
             .eq('repartidor_id', sessionUser.id)
@@ -1067,7 +1045,7 @@ async function cargarDatosRelacionados(pedidos) {
     try {
         var promises = [];
         if (tiendaIds.length > 0) {
-            promises.push(supabase.from('mercado_tiendas')
+            promises.push(sb.from('mercado_tiendas')
                 .select('id, nombre_negocio, direccion, telefono, whatsapp, logo_url')
                 .in('id', tiendaIds)
                 .then(function (res) {
@@ -1075,7 +1053,7 @@ async function cargarDatosRelacionados(pedidos) {
                 }));
         }
         if (compradorIds.length > 0) {
-            promises.push(supabase.from('usuarios')
+            promises.push(sb.from('usuarios')
                 .select('id, nombre, handle, avatar_url, telefono')
                 .in('id', compradorIds)
                 .then(function (res) {
@@ -1083,11 +1061,12 @@ async function cargarDatosRelacionados(pedidos) {
                 }));
         }
         if (pedidoIds.length > 0) {
-            promises.push(supabase.from('mercado_pedido_items')
+            promises.push(sb.from('mercado_pedido_items')
                 .select('*')
                 .in('pedido_id', pedidoIds)
                 .then(function (res) {
                     if (!res.error && res.data) {
+                        itemsPorPedido = {};
                         res.data.forEach(function (it) {
                             if (!itemsPorPedido[it.pedido_id]) itemsPorPedido[it.pedido_id] = [];
                             itemsPorPedido[it.pedido_id].push(it);
@@ -1095,7 +1074,7 @@ async function cargarDatosRelacionados(pedidos) {
                     }
                 }));
         }
-        await Promise.all(promises);
+        await Promise.allSettled(promises);
     } catch (e) {
         console.error('Error datos relacionados:', e);
     }
@@ -1125,7 +1104,6 @@ function renderizarDisponibles() {
             '<h3 data-clave="repartidor_sin_disponibles">Sin pedidos disponibles</h3>' +
             '<p data-clave="repartidor_sin_disponibles_desc">Cuando un vendedor marque un pedido como listo, aparecerá aquí.</p>' +
         '</div>';
-        if (typeof window.aplicarTraducciones === 'function') window.aplicarTraducciones(container);
         return;
     }
 
@@ -1133,7 +1111,6 @@ function renderizarDisponibles() {
     pedidosDisponibles.forEach(function (p) { html += renderCardDisponible(p); });
     html += '</div>';
     container.innerHTML = html;
-    if (typeof window.aplicarTraducciones === 'function') window.aplicarTraducciones(container);
 }
 
 function renderCardDisponible(p) {
@@ -1216,7 +1193,6 @@ function renderizarMisEntregas() {
             '<h3 data-clave="repartidor_sin_mios">Sin entregas activas</h3>' +
             '<p data-clave="repartidor_sin_mios_desc">Cuando tomes un pedido aparecerá aquí.</p>' +
         '</div>';
-        if (typeof window.aplicarTraducciones === 'function') window.aplicarTraducciones(container);
         return;
     }
 
@@ -1224,7 +1200,6 @@ function renderizarMisEntregas() {
     misEntregas.forEach(function (p) { html += renderCardMia(p); });
     html += '</div>';
     container.innerHTML = html;
-    if (typeof window.aplicarTraducciones === 'function') window.aplicarTraducciones(container);
 }
 
 function renderCardMia(p) {
@@ -1319,7 +1294,6 @@ function renderizarHistorial() {
             '<h3 data-clave="repartidor_sin_historial">Sin historial</h3>' +
             '<p data-clave="repartidor_sin_historial_desc">Aquí verás tus entregas completadas.</p>' +
         '</div>';
-        if (typeof window.aplicarTraducciones === 'function') window.aplicarTraducciones(container);
         return;
     }
 
@@ -1349,7 +1323,6 @@ function renderizarHistorial() {
     });
     html += '</div>';
     container.innerHTML = html;
-    if (typeof window.aplicarTraducciones === 'function') window.aplicarTraducciones(container);
 }
 
 async function tomarPedido(pedidoId, btn) {
@@ -1360,7 +1333,7 @@ async function tomarPedido(pedidoId, btn) {
     if (btn) { btn.disabled = true; btn.innerHTML = '<span class="simbolo">◈</span> ...'; }
 
     try {
-        var result = await supabase
+        var result = await sb
             .from('mercado_pedidos')
             .update({
                 estado: 'asignado',
@@ -1394,7 +1367,7 @@ async function marcarEnCamino(pedidoId, btn) {
     if (btn) { btn.disabled = true; btn.innerHTML = '<span class="simbolo">◈</span> ...'; }
 
     try {
-        var result = await supabase
+        var result = await sb
             .from('mercado_pedidos')
             .update({
                 estado: 'en_camino',
@@ -1424,7 +1397,7 @@ async function marcarEntregado(pedidoId, btn) {
     try {
         var ganancia = gananciaRepartidor();
 
-        var result = await supabase
+        var result = await sb
             .from('mercado_pedidos')
             .update({
                 estado: 'entregado',
@@ -1443,7 +1416,7 @@ async function marcarEntregado(pedidoId, btn) {
             var totalEntregas = (parseInt(repartidorData.pedidos_completados || 0)) + 1;
             var totalGanado = (parseFloat(repartidorData.total_ganado || 0)) + ganancia;
 
-            await supabase
+            await sb
                 .from('mercado_repartidores')
                 .update({
                     pedidos_completados: totalEntregas,
@@ -1533,8 +1506,6 @@ function verDetalle(pedidoId, origen) {
 
     var modal = document.getElementById('modalDetalle');
     if (modal) modal.classList.add('show');
-
-    if (typeof window.aplicarTraducciones === 'function') window.aplicarTraducciones(cont);
 }
 
 function cerrarModalDetalle() {
@@ -1568,11 +1539,16 @@ function detenerAutoRefresh() {
 }
 
 document.addEventListener('visibilitychange', function () {
-    if (document.hidden) detenerAutoRefresh();
-    else {
-        if (disponible) cargarDisponibles(true);
-        cargarMisEntregas(true);
-        iniciarAutoRefresh();
+    if (document.hidden) {
+        if (gpsTimerEnvio) { clearInterval(gpsTimerEnvio); gpsTimerEnvio = null; }
+        detenerAutoRefresh();
+    } else {
+        if (disponible && gpsWatchId !== null && !gpsTimerEnvio) iniciarEnvioPeriodico();
+        if (sessionUser && repartidorData) {
+            if (disponible) cargarDisponibles(true);
+            cargarMisEntregas(true);
+            iniciarAutoRefresh();
+        }
     }
 });
 
@@ -1594,7 +1570,7 @@ document.addEventListener('DOMContentLoaded', async function () {
 
     await cargarDatosRepartidor();
 
-    await Promise.all([
+    await Promise.allSettled([
         cargarDisponibles(false),
         cargarMisEntregas(false),
         cargarHistorial(false)
