@@ -1,9 +1,12 @@
 <!-- ================================================================
      MERCADO - CSARIEL'S ECOSYSTEM
-     Ver una tienda y sus productos (vista del comprador)
+     Ver una tienda, sus productos y sus reseñas (vista del comprador)
      Ruta: /features/mercado/tienda.html?id=BIGINT
-     Esquema real: bigint IDs, fotos jsonb, stock_ilimitado,
-                   precio_promocion, categoria_id FK, nivel, envio_mxn
+
+     v2:
+     - Cliente de Supabase renombrado a sb (no pisa window.supabase).
+     - Enlace de Contactos corregido a /features/contactos/contactos.html.
+     - Reseñas de la tienda desde mercado_resenas (solo lectura).
      ================================================================ -->
 <!DOCTYPE html>
 <html lang="es">
@@ -466,6 +469,20 @@
             cursor: not-allowed;
         }
 
+        /* ===== RESEÑAS ===== */
+        .resenas-seccion { margin-bottom: 24px; }
+        .resenas-seccion[hidden] { display: none; }
+        .resena-card {
+            background: var(--glass-bg);
+            border: 1px solid var(--glass-border);
+            border-radius: var(--radius);
+            padding: 12px 14px;
+            margin-bottom: 10px;
+        }
+        .resena-card .estrellas { color: var(--gold); font-size: 0.8rem; margin-bottom: 4px; font-family: 'Orbitron', monospace; }
+        .resena-card .comentario { font-size: 0.75rem; color: var(--text-secondary); line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+        .resena-card .fecha { font-size: 0.6rem; color: var(--text-muted); margin-top: 6px; }
+
         .carrito-flotante {
             position: fixed;
             bottom: 20px;
@@ -742,7 +759,7 @@
             <a href="/" class="nav-link"><span class="nav-simbolo">◈</span> Inicio</a>
             <a href="/features/muro/muro.html" class="nav-link"><span class="nav-simbolo">◆</span> Muro</a>
             <a href="/features/perfil/perfil.html" class="nav-link"><span class="nav-simbolo">◇</span> Perfil</a>
-            <a href="/features/mensajes/contactos.html" class="nav-link"><span class="nav-simbolo">●</span> Contactos</a>
+            <a href="/features/contactos/contactos.html" class="nav-link"><span class="nav-simbolo">●</span> Contactos</a>
             <a href="/features/live/live.html" class="nav-link live"><span class="nav-simbolo">◉</span> Live</a>
             <a href="/features/internet/internet.html" class="nav-link"><span class="nav-simbolo">◆</span> Internet</a>
             <a href="/features/videos/videos.html" class="nav-link"><span class="nav-simbolo">◇</span> Videos</a>
@@ -800,15 +817,16 @@
             Cerrar
         </button>
     </div>
+
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script src="/features/shared/js/idiomas.js?v=6"></script>
 
 <script>
 var supabaseUrl = 'https://zultnlogdoajehbswlih.supabase.co';
 var supabaseKey = 'sb_publishable_S3jONAz3mRO4JKBRhUdI1A_-nsyVhKu';
-var supabaseClient = window.supabase.createClient(supabaseUrl, supabaseKey);
-window.supabaseClient = supabaseClient;
-var supabase = supabaseClient;
+/* Cliente propio de la página. Se llama sb para no pisar window.supabase (la librería). */
+var sb = window.supabaseClient || window.supabase.createClient(supabaseUrl, supabaseKey);
+window.supabaseClient = sb;
 
 var CARRITO_KEY = 'mercado_carrito_v1';
 
@@ -817,6 +835,7 @@ var tiendaId = null;
 var tienda = null;
 var productosCache = [];
 var productosFiltrados = [];
+var resenasCache = [];
 var categoriasCache = [];
 var filtroCategoria = null;
 var productoActual = null;
@@ -849,10 +868,17 @@ function showToast(mensaje, tipo) {
 }
 
 function escapeHTML(texto) {
-    if (!texto) return '';
-    var div = document.createElement('div');
-    div.textContent = texto;
-    return div.innerHTML;
+    if (texto === null || texto === undefined) return '';
+    return String(texto)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function urlSegura(url) {
+    return (typeof url === 'string' && /^https:\/\/[^\s"'<>]+$/i.test(url)) ? url : null;
 }
 
 function formatearPrecio(n) {
@@ -868,8 +894,11 @@ function getParamURL(nombre) {
 
 function fotoPrincipal(producto) {
     if (!producto) return null;
-    if (Array.isArray(producto.fotos) && producto.fotos.length > 0) {
-        return producto.fotos[0];
+    var lista = Array.isArray(producto.fotos) ? producto.fotos : [];
+    for (var i = 0; i < lista.length; i++) {
+        var f = lista[i];
+        var u = typeof f === 'string' ? f : (f && typeof f.url === 'string' ? f.url : null);
+        if (urlSegura(u)) return u;
     }
     return null;
 }
@@ -895,8 +924,8 @@ function tiendaEstaAbierta(t) {
         var ahoraMin = ahora.getHours() * 60 + ahora.getMinutes();
         var ap = String(t.horario_apertura).split(':');
         var ci = String(t.horario_cierre).split(':');
-        var apMin = parseInt(ap[0]) * 60 + parseInt(ap[1] || 0);
-        var ciMin = parseInt(ci[0]) * 60 + parseInt(ci[1] || 0);
+        var apMin = parseInt(ap[0], 10) * 60 + parseInt(ap[1] || 0, 10);
+        var ciMin = parseInt(ci[0], 10) * 60 + parseInt(ci[1] || 0, 10);
         if (ciMin < apMin) return ahoraMin >= apMin || ahoraMin <= ciMin;
         return ahoraMin >= apMin && ahoraMin <= ciMin;
     } catch (e) { return null; }
@@ -975,14 +1004,14 @@ function actualizarContadorCarrito() {
 
 async function cargarUsuarioActual() {
     try {
-        var result = await supabase.auth.getSession();
+        var result = await sb.auth.getSession();
         var session = result.data.session;
         if (!session) return null;
         sessionUser = session.user;
 
         var data = null;
         try {
-            var rpc = await supabase.rpc('mi_perfil_privado');
+            var rpc = await sb.rpc('mi_perfil_privado');
             if (!rpc.error && rpc.data) {
                 data = Array.isArray(rpc.data) ? (rpc.data.length > 0 ? rpc.data[0] : null) : rpc.data;
             }
@@ -1000,9 +1029,9 @@ async function cargarUsuarioActual() {
 
 async function cargarCategorias() {
     try {
-        var result = await supabase
+        var result = await sb
             .from('mercado_categorias')
-            .select('id, slug, nombre, icono')
+            .select('id, slug, nombre, nombre_en, icono')
             .eq('activa', true)
             .order('orden', { ascending: true });
         if (result.error) throw result.error;
@@ -1015,12 +1044,24 @@ async function cargarCategorias() {
     }
 }
 
+function nombreCategoria(c) {
+    if (!c) return '';
+    try {
+        if (typeof window.obtenerCodigoIdiomaActual === 'function' &&
+            String(window.obtenerCodigoIdiomaActual() || '').toLowerCase().indexOf('en') === 0 &&
+            c.nombre_en) {
+            return c.nombre_en;
+        }
+    } catch (e) {}
+    return c.nombre;
+}
+
 async function cargarTienda() {
     var container = document.getElementById('tiendaContainer');
     if (!container) return;
 
     try {
-        var result = await supabase
+        var result = await sb
             .from('mercado_tiendas')
             .select('*')
             .eq('id', tiendaId)
@@ -1052,6 +1093,7 @@ async function cargarTienda() {
 
         await cargarProductos();
         renderTienda();
+        cargarResenas();
 
     } catch (e) {
         console.error('Error cargando tienda:', e);
@@ -1065,7 +1107,7 @@ async function cargarTienda() {
 
 async function cargarProductos() {
     try {
-        var result = await supabase
+        var result = await sb
             .from('mercado_productos')
             .select('*')
             .eq('tienda_id', tiendaId)
@@ -1086,6 +1128,52 @@ async function cargarProductos() {
     }
 }
 
+/* Reseñas de la tienda (solo lectura). Si la consulta falla, la sección queda oculta. */
+async function cargarResenas() {
+    var sec = document.getElementById('resenasSeccion');
+    if (!sec) return;
+    try {
+        var r = await sb
+            .from('mercado_resenas')
+            .select('calificacion, comentario, created_at')
+            .eq('tienda_id', tiendaId)
+            .order('created_at', { ascending: false })
+            .limit(10);
+        if (r.error) throw r.error;
+        resenasCache = r.data || [];
+    } catch (e) {
+        console.warn('[Mercado/tienda] Reseñas no disponibles:', e && e.message ? e.message : e);
+        resenasCache = [];
+    }
+    renderResenas();
+}
+
+function renderResenas() {
+    var sec = document.getElementById('resenasSeccion');
+    if (!sec) return;
+    if (!resenasCache.length) {
+        sec.hidden = true;
+        sec.innerHTML = '';
+        return;
+    }
+    var html = '<div class="seccion-titulo"><span><span class="simbolo">★</span> <span data-clave="mercado_resenas">Reseñas</span></span>' +
+        '<span class="contador">' + resenasCache.length + '</span></div>';
+    resenasCache.forEach(function (r) {
+        var estrellas = '';
+        var n = Math.max(0, Math.min(5, parseInt(r.calificacion, 10) || 0));
+        for (var i = 0; i < 5; i++) estrellas += i < n ? '★' : '☆';
+        var fecha = r.created_at ? new Date(r.created_at).toLocaleDateString('es-MX') : '';
+        html += '<div class="resena-card">' +
+            '<div class="estrellas">' + estrellas + '</div>' +
+            (r.comentario ? '<div class="comentario">' + escapeHTML(r.comentario) + '</div>' : '') +
+            '<div class="fecha">' + escapeHTML(fecha) + '</div>' +
+        '</div>';
+    });
+    sec.innerHTML = html;
+    sec.hidden = false;
+    if (typeof window.aplicarTraducciones === 'function') window.aplicarTraducciones(sec);
+}
+
 function renderTienda() {
     var container = document.getElementById('tiendaContainer');
     if (!container || !tienda) return;
@@ -1094,13 +1182,13 @@ function renderTienda() {
     var nivel = (tienda.nivel || 'basico').toLowerCase();
     var abierta = tiendaEstaAbierta(tienda);
     var rating = parseFloat(tienda.calificacion_promedio || 0);
-    var totalResenas = parseInt(tienda.total_resenas || 0);
+    var totalResenas = parseInt(tienda.total_resenas || 0, 10);
 
-    var portadaHTML = tienda.portada_url
+    var portadaHTML = urlSegura(tienda.portada_url)
         ? '<img src="' + escapeHTML(tienda.portada_url) + '" alt="" onerror="this.style.display=\'none\';this.parentElement.innerHTML=\'<div class=&quot;emoji-grande&quot;>◈</div>\';" />'
         : '<div class="emoji-grande">◈</div>';
 
-    var logoHTML = tienda.logo_url
+    var logoHTML = urlSegura(tienda.logo_url)
         ? '<img src="' + escapeHTML(tienda.logo_url) + '" alt="" onerror="this.style.display=\'none\';this.parentElement.textContent=\'◈\';" />'
         : '◈';
 
@@ -1129,7 +1217,7 @@ function renderTienda() {
     }
 
     if (tienda.horario_apertura && tienda.horario_cierre) {
-        chips += '<span class="meta-chip"><span class="simbolo">◈</span> ' + String(tienda.horario_apertura).substring(0,5) + ' - ' + String(tienda.horario_cierre).substring(0,5) + '</span>';
+        chips += '<span class="meta-chip"><span class="simbolo">◈</span> ' + String(tienda.horario_apertura).substring(0, 5) + ' - ' + String(tienda.horario_cierre).substring(0, 5) + '</span>';
     }
 
     var html = '';
@@ -1153,7 +1241,7 @@ function renderTienda() {
                 '</div>' +
                 '<div class="categoria-t">' +
                     '<span class="simbolo">◆</span> ' +
-                    (categoria ? escapeHTML(categoria.nombre) : 'General') +
+                    (categoria ? escapeHTML(nombreCategoria(categoria)) : 'General') +
                 '</div>' +
             '</div>' +
         '</div>' +
@@ -1174,11 +1262,14 @@ function renderTienda() {
 
     html += '<div class="productos-grid" id="productosGrid"></div>';
 
+    html += '<section class="resenas-seccion" id="resenasSeccion" hidden></section>';
+
     container.innerHTML = html;
 
     renderContacto();
     renderCategoriasTienda();
     renderProductos();
+    renderResenas();
 
     if (typeof window.aplicarTraducciones === 'function') window.aplicarTraducciones(container);
 }
@@ -1204,12 +1295,12 @@ function renderContacto() {
 
     if (tienda.instagram) {
         var igHandle = String(tienda.instagram).replace('@', '');
-        html += '<a href="https://instagram.com/' + igHandle + '" target="_blank" rel="noopener" class="btn-contacto">' +
+        html += '<a href="https://instagram.com/' + encodeURIComponent(igHandle) + '" target="_blank" rel="noopener" class="btn-contacto">' +
             '<span class="simbolo">◇</span> Instagram' +
         '</a>';
     }
 
-    if (tienda.facebook) {
+    if (urlSegura(tienda.facebook)) {
         html += '<a href="' + escapeHTML(tienda.facebook) + '" target="_blank" rel="noopener" class="btn-contacto">' +
             '<span class="simbolo">◆</span> Facebook' +
         '</a>';
@@ -1245,8 +1336,8 @@ function renderCategoriasTienda() {
     idsUsados.forEach(function (catId) {
         var cat = categoriasCache.find(function (c) { return c.id === catId; });
         if (!cat) return;
-        html += '<button class="cat-t-btn ' + (filtroCategoria === catId ? 'active' : '') + '" onclick="filtrarCategoriaTienda(' + catId + ', this)">' +
-            '<span class="simbolo">◆</span> ' + escapeHTML(cat.nombre) +
+        html += '<button class="cat-t-btn ' + (filtroCategoria === catId ? 'active' : '') + '" onclick="filtrarCategoriaTienda(' + Number(catId) + ', this)">' +
+            '<span class="simbolo">◆</span> ' + escapeHTML(nombreCategoria(cat)) +
         '</button>';
     });
 
@@ -1291,7 +1382,7 @@ function renderProductos() {
         var precio = precioActual(p);
         var original = parseFloat(p.precio_mxn || 0);
         var promo = tienePromo(p);
-        var stock = parseInt(p.stock || 0);
+        var stock = parseInt(p.stock || 0, 10);
         var ilimitado = !!p.stock_ilimitado;
 
         var fotoHTML = foto
@@ -1311,7 +1402,7 @@ function renderProductos() {
 
         var agotado = !ilimitado && stock <= 0;
 
-        html += '<div class="producto-card" onclick="abrirDetalleProducto(' + p.id + ')">' +
+        html += '<div class="producto-card" onclick="abrirDetalleProducto(' + Number(p.id) + ')">' +
             '<div class="foto">' +
                 fotoHTML +
                 (promo ? '<span class="badge-promo">✶ -' + Math.round((1 - precio / original) * 100) + '%</span>' : '') +
@@ -1327,7 +1418,7 @@ function renderProductos() {
                     '</div>' +
                     stockBadge +
                 '</div>' +
-                '<button class="btn-agregar" ' + (agotado ? 'disabled' : '') + ' onclick="event.stopPropagation();abrirDetalleProducto(' + p.id + ')">' +
+                '<button class="btn-agregar" ' + (agotado ? 'disabled' : '') + ' onclick="event.stopPropagation();abrirDetalleProducto(' + Number(p.id) + ')">' +
                     (agotado ? '<span class="simbolo">✶</span> <span data-clave="mercado_agotado">Agotado</span>' : '<span class="simbolo">◆</span> <span data-clave="mercado_agregar">Agregar</span>') +
                 '</button>' +
             '</div>' +
@@ -1358,7 +1449,7 @@ function renderModalProducto() {
     var precio = precioActual(p);
     var original = parseFloat(p.precio_mxn || 0);
     var promo = tienePromo(p);
-    var stock = parseInt(p.stock || 0);
+    var stock = parseInt(p.stock || 0, 10);
     var ilimitado = !!p.stock_ilimitado;
     var maxCantidad = ilimitado ? 99 : stock;
 
@@ -1395,7 +1486,7 @@ function renderModalProducto() {
 
 function cambiarCantidad(delta) {
     if (!productoActual) return;
-    var stock = parseInt(productoActual.stock || 0);
+    var stock = parseInt(productoActual.stock || 0, 10);
     var ilimitado = !!productoActual.stock_ilimitado;
     var max = ilimitado ? 99 : stock;
 
