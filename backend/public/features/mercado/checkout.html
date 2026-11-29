@@ -3,11 +3,14 @@
      Checkout / Confirmar pedido
      Ruta: /features/mercado/checkout.html
 
-     v2:
-     - El pedido se crea en el servidor (POST /api/mercado/pedidos).
-       El navegador ya no escribe en mercado_pedidos ni en
-       mercado_pedido_items, ni descuenta stock.
-     - El total final lo calcula el servidor.
+     v3:
+     - Pedido creado en el servidor (POST /api/mercado/pedidos).
+       El navegador no escribe en mercado_pedidos ni descuenta stock.
+     - Cliente de Supabase renombrado a sb (no pisa window.supabase).
+     - Se quitó usuarios.direccion (la columna no existe en la base).
+     - Comisión del comprador leída de mercado_configuracion
+       (comision_comprador_mxn); $5 solo como respaldo.
+     - Enlace de Contactos corregido a /features/contactos/contactos.html.
      ================================================================ -->
 <!DOCTYPE html>
 <html lang="es">
@@ -536,7 +539,7 @@
             <a href="/" class="nav-link"><span class="nav-simbolo">◈</span> Inicio</a>
             <a href="/features/muro/muro.html" class="nav-link"><span class="nav-simbolo">◆</span> Muro</a>
             <a href="/features/perfil/perfil.html" class="nav-link"><span class="nav-simbolo">◇</span> Perfil</a>
-            <a href="/features/mensajes/contactos.html" class="nav-link"><span class="nav-simbolo">●</span> Contactos</a>
+            <a href="/features/contactos/contactos.html" class="nav-link"><span class="nav-simbolo">●</span> Contactos</a>
             <a href="/features/live/live.html" class="nav-link live"><span class="nav-simbolo">◉</span> Live</a>
             <a href="/features/internet/internet.html" class="nav-link"><span class="nav-simbolo">◆</span> Internet</a>
             <a href="/features/videos/videos.html" class="nav-link"><span class="nav-simbolo">◇</span> Videos</a>
@@ -609,26 +612,14 @@
     <script src="/features/shared/js/idiomas.js"></script>
 
     <script>
-    var CONFIG_LEGAL = {
-        nombre_comercial: 'Csariel\'s',
-        nombre_ecosistema: 'Csariel\'s Ecosystem',
-        slogan: 'Sabor al Paladar · Repostería Fina · Web3',
-        razon_social: '',
-        rfc: '',
-        email_contacto: '',
-        sitio_web: '',
-        pais_operacion: 'México',
-        ciudad_operacion: 'Puebla'
-    };
-
     var supabaseUrl = 'https://zultnlogdoajehbswlih.supabase.co';
     var supabaseKey = 'sb_publishable_S3jONAz3mRO4JKBRhUdI1A_-nsyVhKu';
-    // Reutiliza el cliente existente para no crear dos clientes
-    var supabaseClient = window.supabaseClient || window.supabase.createClient(supabaseUrl, supabaseKey);
-    window.supabaseClient = supabaseClient;
-    var supabase = supabaseClient;
+    /* Reutiliza el cliente existente para no crear dos clientes. Se llama sb, no supabase. */
+    var sb = window.supabaseClient || window.supabase.createClient(supabaseUrl, supabaseKey);
+    window.supabaseClient = sb;
 
     var CARRITO_KEY = 'mercado_carrito_v1';
+    /* Respaldo si mercado_configuracion no está disponible para el navegador. */
     var COMISION_COMPRADOR = 5.00;
 
     var sessionUser = null;
@@ -695,13 +686,14 @@
 
     async function cargarUsuarioActual() {
         try {
-            var result = await supabase.auth.getSession();
+            var result = await sb.auth.getSession();
             var session = result.data.session;
             if (!session) { sessionUser = null; return null; }
             sessionUser = session.user;
-            var u = await supabase
+
+            var u = await sb
                 .from('usuarios')
-                .select('nombre, handle, telefono, direccion, tokens')
+                .select('nombre, handle, telefono, tokens')
                 .eq('id', session.user.id)
                 .single();
             if (!u.error && u.data) {
@@ -710,6 +702,19 @@
             }
             return u.data || null;
         } catch (e) { console.error('Error usuario:', e); return null; }
+    }
+
+    /* Lee la comisión del comprador desde la configuración de la base. */
+    async function cargarComisionComprador() {
+        try {
+            var r = await sb
+                .from('mercado_configuracion')
+                .select('valor')
+                .eq('clave', 'comision_comprador_mxn')
+                .maybeSingle();
+            var n = parseFloat(r && r.data ? r.data.valor : NaN);
+            if (!r.error && isFinite(n) && n >= 0) COMISION_COMPRADOR = n;
+        } catch (e) { /* se queda el respaldo */ }
     }
 
     async function prepararCheckout() {
@@ -729,7 +734,7 @@
 
         if (tiendaIds.length > 0) {
             try {
-                var resT = await supabase
+                var resT = await sb
                     .from('mercado_tiendas')
                     .select('id, nombre_negocio, slug, acepta_delivery, acepta_pickup, envio_mxn, estado')
                     .in('id', tiendaIds);
@@ -744,7 +749,7 @@
         var tiendaInactiva = null;
         tiendaIds.forEach(function (tid) {
             var t = tiendasCache[tid];
-            if (t && t.estado !== 'activa') tiendaInactiva = t;
+            if (!t || t.estado !== 'activa') tiendaInactiva = t || { estado: 'no disponible' };
         });
 
         if (tiendaInactiva) {
@@ -1109,27 +1114,27 @@
         }
     }
 
+    /* Solo teléfono: usuarios no tiene columna de dirección. */
     async function autocompletarDatosUsuario() {
         if (!sessionUser) return;
         try {
-            var u = await supabase
+            var tel = document.getElementById('inputTelefono');
+            var dir = document.getElementById('inputDireccion');
+
+            var u = await sb
                 .from('usuarios')
-                .select('telefono, direccion')
+                .select('telefono')
                 .eq('id', sessionUser.id)
                 .single();
 
-            if (!u.error && u.data) {
-                var tel = document.getElementById('inputTelefono');
-                if (tel && u.data.telefono && !tel.value) tel.value = u.data.telefono;
-
-                var dir = document.getElementById('inputDireccion');
-                if (dir && u.data.direccion && !dir.value) dir.value = u.data.direccion;
-
-                if (tel) tel.addEventListener('input', actualizarEstadoBotonConfirmar);
-                if (dir) dir.addEventListener('input', actualizarEstadoBotonConfirmar);
-
-                actualizarEstadoBotonConfirmar();
+            if (!u.error && u.data && tel && u.data.telefono && !tel.value) {
+                tel.value = u.data.telefono;
             }
+
+            if (tel) tel.addEventListener('input', actualizarEstadoBotonConfirmar);
+            if (dir) dir.addEventListener('input', actualizarEstadoBotonConfirmar);
+
+            actualizarEstadoBotonConfirmar();
         } catch (e) { /* silencioso */ }
     }
 
@@ -1297,7 +1302,7 @@
 
         var notas = ((document.getElementById('inputNotas') || {}).value || '').trim();
 
-        // Valores que acepta el servidor
+        /* Valores que acepta el servidor. Pendiente de confirmar en el código del servidor. */
         var metodo = 'efectivo';
         if (metodoPago === 'transferencia') metodo = 'spei';
         if (metodoPago === 'cripto') metodo = 'usdt';
@@ -1307,7 +1312,7 @@
         if (btn) { btn.disabled = true; btn.innerHTML = '<span class="simbolo">◈</span> Procesando...'; }
 
         try {
-            var sesion = await supabase.auth.getSession();
+            var sesion = await sb.auth.getSession();
             var token = sesion.data && sesion.data.session ? sesion.data.session.access_token : null;
             if (!token) throw new Error('Tu sesión expiró. Vuelve a iniciar sesión.');
 
@@ -1387,6 +1392,7 @@
             return;
         }
 
+        await cargarComisionComprador();
         await prepararCheckout();
 
         setTimeout(async function () {
@@ -1404,7 +1410,6 @@
     window.cambiarMetodoPago = cambiarMetodoPago;
     window.capturarUbicacion = capturarUbicacion;
     window.confirmarPedido = confirmarPedido;
-    window.CONFIG_LEGAL = CONFIG_LEGAL;
     </script>
 </body>
 </html>
