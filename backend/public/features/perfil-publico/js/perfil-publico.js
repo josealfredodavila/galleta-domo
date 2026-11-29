@@ -1,18 +1,19 @@
 /* ================================================================
    PERFIL-PUBLICO.JS — Csariel's
-   v5.4 · Tarjetas con foto o video limpias (sin resumen ni aviso
-   inferior; reacciones y comentarios en el visor).
-   CAMBIOS v5.4:
-   · Publicaciones con foto o video: no muestran el resumen estático
-     (emoji/reacciones ni comentarios) ni el letrero inferior en la
-     tarjeta; todo se gestiona dentro del visor.
-   · Se conserva el conteo de comentarios en cada ítem del visor
-     (publicaciones, galería y feed).
+   v5.5 · Videos de publicación con control en línea (botón central).
+   CAMBIOS v5.5:
+   · Videos de publicación: montan VideoControlGlobal dentro de
+     .pv-media-marco. El botón central reproduce o pausa en línea.
+   · El resto del marco sigue abriendo el visor, como antes.
+   · Galería: las miniaturas no llevan control; abren el visor.
+   · Fotos: sin cambios.
+   CAMBIOS v5.4 (se conservan):
+   · Publicaciones con foto o video: sin resumen estático ni aviso
+     inferior en la tarjeta; reacciones y comentarios en el visor.
+   · Conteo de comentarios en cada ítem del visor.
    CAMBIOS v5.3 y v5.2 (se conservan):
-   · Publicaciones sin media (solo texto o audio): conservan la barra de
-     reacciones y los comentarios en la tarjeta.
-   · Comentarios con avatar (o inicial) y nombre, leídos de
-     publicaciones_comentarios_publicos.usuario_avatar_url.
+   · Publicaciones sin media: barra de reacciones y comentarios en la tarjeta.
+   · Comentarios con avatar (o inicial) y nombre.
    · Índice inicial del visor por postId; orden: perfil, galería, feed.
    · Catálogo de reacciones esperado antes de pintar las publicaciones.
    · Sin sessionStorage.
@@ -49,6 +50,9 @@
     var medioActivo = null;
     var muroArchivo = null;
     var scrollAntesVisor = 0;
+
+    /* Control unificado de cada video de publicación (solo en memoria). */
+    var controlesVideo = new WeakMap();
 
     /* Estado de sesión de esta página (solo memoria, sin sessionStorage). */
     var videoSesion = {
@@ -259,6 +263,20 @@
         });
     }
 
+    /* Monta el control unificado sobre un video de publicación. */
+    function montarControlVideo(videoEl, marco) {
+        if (!videoEl || !marco) return;
+        if (!window.VideoControlGlobal || typeof window.VideoControlGlobal.montar !== 'function') return;
+
+        var previo = controlesVideo.get(videoEl);
+        if (previo && typeof previo.destruir === 'function') previo.destruir();
+
+        var ctrl = window.VideoControlGlobal.montar(videoEl, {
+            contenedor: marco
+        });
+        controlesVideo.set(videoEl, ctrl);
+    }
+
     /* ¿La publicación tiene foto o video? Entonces su interacción vive en el visor. */
     function tieneVisor(p) {
         var url = safeHttps(p.media_url);
@@ -280,7 +298,8 @@
             '.pv-comentario-av img{width:100%;height:100%;object-fit:cover;}' +
             '.pv-comentario-cuerpo{min-width:0;flex:1;font-size:.85rem;line-height:1.45;color:#d5e4ef;}' +
             '.pv-comentario-cuerpo .pv-comentario-autor{display:block;margin-right:0;line-height:1.3;}' +
-            '.pv-comentario-texto{word-break:break-word;white-space:pre-wrap;}';
+            '.pv-comentario-texto{word-break:break-word;white-space:pre-wrap;}' +
+            '.pv-media-marco{position:relative;}';
         document.head.appendChild(est);
     }
 
@@ -353,8 +372,6 @@
 
     /* ================= ITEMS PARA EL VISOR ================= */
 
-    /* Ítem del visor. El conteo de comentarios (comentarios) viaja aquí
-       para que el visor no haga una consulta extra por cada video. */
     function itemVisorDesdeMedia(item, autorInfo) {
         var out = {
             url: item.url,
@@ -596,6 +613,7 @@
 
     /* ================= MEDIOS EN LAS PUBLICACIONES ================= */
 
+    /* Nodo de media. Los videos llevan preload y, al final, control unificado. */
     function crearNodoMedia(tipo, url, sinDescarga) {
         var nodo;
 
@@ -621,6 +639,8 @@
         return nodo;
     }
 
+    /* Pinta la media de una publicación. En videos, el botón central reproduce
+       en línea; el resto del marco abre el visor. */
     function renderMedia(meta, p) {
         var url = safeHttps(p.media_url);
         if (!url) return;
@@ -657,9 +677,14 @@
 
         var marco = document.createElement('div');
         marco.className = 'pv-media-marco';
-        marco.appendChild(crearNodoMedia(tipo, url, p.permitir_descarga === false));
 
-        marco.addEventListener('click', function () {
+        var nodo = crearNodoMedia(tipo, url, p.permitir_descarga === false);
+        marco.appendChild(nodo);
+
+        /* El marco abre el visor. Los controles del video (botón central)
+           detienen la propagación, así que no llegan a este listener. */
+        marco.addEventListener('click', function (e) {
+            if (e.target && e.target.closest && e.target.closest('.vcg-control')) return;
             if (tipo === 'video') {
                 abrirVisorConRelleno(item);
             } else {
@@ -668,11 +693,14 @@
         });
 
         meta.appendChild(marco);
+
+        if (tipo === 'video') {
+            montarControlVideo(nodo, marco);
+        }
     }
 
     /* ================= COMENTARIOS (avatar y nombre del autor) ================= */
 
-    /* Fila de comentario: avatar (o inicial) y nombre, con el texto debajo. */
     function filaComentarioPerfil(c) {
         var nombre = c.usuario_nombre || c.usuario_handle || 'Miembro';
 
@@ -919,9 +947,6 @@
 
     /* ================= REACCIONES (ReaccionesGlobal) ================= */
 
-    /* Monta la barra de emojis en el contenedor de la publicación (solo
-       publicaciones sin visor). Si el módulo falla, la publicación sigue
-       visible y muestra un aviso discreto. */
     function montarReacciones(contenedor, client, pubId, uid, resumen) {
         if (!contenedor) return;
 
@@ -957,8 +982,6 @@
         contenedor.appendChild(s);
     }
 
-    /* Espera a que el catálogo de emojis esté cargado antes de pintar
-       las publicaciones. Sin límite corto: el catálogo es necesario. */
     async function prepararReacciones(client) {
         if (!window.ReaccionesGlobal || typeof window.ReaccionesGlobal.preparar !== 'function') {
             return false;
@@ -1095,7 +1118,7 @@
         }
     }
 
-    /* ================= GALERÍA ================= */
+    /* ================= GALERÍA (sin control: miniaturas abren el visor) ================= */
 
     function mostrarMsgGaleria(texto) {
         el.galeriaMsg.textContent = texto || '';
@@ -1394,7 +1417,6 @@
 
     /* ================= RELLENO DE VIDEOS (feed de recomendación) ================= */
 
-    /* Pide el lote al servidor. Devuelve { requestId, rankingVersion, items }. */
     async function obtenerFeedVideos(client) {
         var sesion = await conTimeout(client.auth.getSession(), TIMEOUT_SESION_MS, 'sesión timeout');
         var token = sesion.data && sesion.data.session ? sesion.data.session.access_token : null;
@@ -1419,8 +1441,6 @@
         };
     }
 
-    /* Respaldo si el feed no responde: publicaciones de video recientes,
-       sin ordenar por intereses, excluyendo lo ya visto y lo oculto. */
     async function obtenerRespaldoVideos(client, yaPresentes) {
         var excluir = new Set();
         (yaPresentes || []).forEach(function (id) { if (id) excluir.add(String(id)); });
@@ -1484,7 +1504,6 @@
             });
     }
 
-    /* Convierte un ítem del feed en ítem del visor (solo videos reales). */
     function itemDesdeFeed(f) {
         var url = safeHttps(f.media_url);
         if (!url || EXT_IMAGEN_RE.test(url)) return null;
@@ -1512,9 +1531,6 @@
 
     /* ========================================================
        ABRIR VISOR DE VIDEOS (solo videos reales, vertical)
-       Orden: medios del perfil y de la galería en su orden de
-       página; luego el lote del feed. El índice inicial es el del
-       medio tocado, localizado por publicación.
        ======================================================== */
     async function abrirVisorConRelleno(itemTocado) {
         if (!esVideoItem(itemTocado)) return;
@@ -1583,7 +1599,6 @@
 
     /* ========================================================
        ABRIR VISOR DE FOTOS (solo fotos reales, horizontal)
-       El índice inicial es el de la foto tocada, por publicación.
        ======================================================== */
     function abrirVisorFotosDesde(itemTocado) {
         if (!esImagenItem(itemTocado)) return;
@@ -1756,7 +1771,7 @@
     /* ================= INIT ================= */
 
     async function init() {
-        console.info('[PerfilPublico] iniciando v5.4');
+        console.info('[PerfilPublico] iniciando v5.5');
 
         asegurarEstilosComentarios();
         mostrar(el.cargando);
@@ -1776,7 +1791,6 @@
 
         await resolverSesion(client);
 
-        /* El catálogo de emojis se espera aquí, antes de pintar publicaciones. */
         await prepararReacciones(client);
 
         try {
