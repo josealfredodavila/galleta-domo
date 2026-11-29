@@ -1,5 +1,5 @@
 /* ================================================================
-   CSARIEL'S · MENSAJES MESSENGER THEME v1.2
+   CSARIEL'S · MENSAJES MESSENGER THEME v1.4
    Interfaz adaptable y accesible.
    Capa visual sobre mensajes.css y llamadas.css.
    No modifica IDs, clases de JS ni lógica de negocio.
@@ -14,9 +14,9 @@
     --ms-border: rgba(255, 255, 255, .12);
     --ms-text: #f5f5f5;
     --ms-muted: #8e8e93;
-    --ms-bubble-sent: #ffffff;
+    --ms-bubble-sent: #090d12;
     --ms-bubble-recv: #1c1c1e;
-    --ms-on-accent: #000000;
+    --ms-on-accent: #f3f5f6;
     --ms-hover-soft: rgba(255, 255, 255, .08);
     --ms-focus-ring: rgba(255, 255, 255, .22);
     --ms-estado-visto: #3a3a3c;
@@ -33,9 +33,9 @@ html[data-tema="bn-oscuro"] {
     --ms-border: rgba(255, 255, 255, .12);
     --ms-text: #f5f5f5;
     --ms-muted: #8e8e93;
-    --ms-bubble-sent: #ffffff;
+    --ms-bubble-sent: #090d12;
     --ms-bubble-recv: #1c1c1e;
-    --ms-on-accent: #000000;
+    --ms-on-accent: #f3f5f6;
     --ms-hover-soft: rgba(255, 255, 255, .08);
     --ms-focus-ring: rgba(255, 255, 255, .22);
     --ms-estado-visto: #3a3a3c;
@@ -592,6 +592,7 @@ button {
 
 .sent .bubble {
     background: var(--ms-bubble-sent) !important;
+    border: 1px solid var(--ms-border) !important;
     color: var(--ms-on-accent) !important;
     font-weight: 500 !important;
     border-radius: 18px !important;
@@ -602,6 +603,30 @@ button {
     border: 1px solid var(--ms-border) !important;
     color: var(--ms-text) !important;
     border-radius: 18px !important;
+}
+
+.bubble:has(.chat-audio-player) {
+    background: #070b10 !important;
+    border: 1px solid var(--ms-border) !important;
+    width: min(360px, 78vw);
+    min-width: min(280px, 72vw);
+    max-width: min(420px, 82vw);
+    box-sizing: border-box;
+}
+
+.chat-audio-player {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.chat-audio-dur {
+    flex: 0 0 auto;
+    font-size: .72rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--ms-muted);
 }
 
 .bubblewrap {
