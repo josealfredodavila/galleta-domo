@@ -326,8 +326,38 @@ svg { display: block; }
     word-break: break-word; font-size: .92rem; line-height: 1.45;
     -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }
-.sent .bubble { background: var(--text); color: var(--bg); font-weight: 500; border-radius: 16px 16px 4px 16px; }
+.sent .bubble {
+    background: #090d12;
+    border: 1px solid rgba(255, 255, 255, .14);
+    color: #f3f5f6;
+    font-weight: 500;
+    border-radius: 16px 16px 4px 16px;
+}
 .received .bubble { background: var(--panel-2); border: 1px solid var(--line); color: var(--text); border-radius: 16px 16px 16px 4px; }
+
+.bubble:has(.chat-audio-player) {
+    background: #070b10;
+    border: 1px solid rgba(255, 255, 255, .12);
+    width: min(360px, 78vw);
+    min-width: min(280px, 72vw);
+    max-width: min(420px, 82vw);
+    box-sizing: border-box;
+}
+
+.chat-audio-player {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.chat-audio-dur {
+    flex: 0 0 auto;
+    font-size: .72rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+}
 
 .bubble img, .bubble video { max-width: 100%; border-radius: 8px; display: block; }
 .bubble audio { width: 100%; max-width: 280px; height: 40px; outline: none; }
@@ -548,7 +578,7 @@ html.tema-dia .logo span,
 html.tema-dia .convname,
 html.tema-dia .chatname,
 html[data-tema="dia"] .topbar h1,
-html[data-tema="dia"] .header h1,
+html.tema-dia .header h1,
 html[data-tema="dia"] .logo span,
 html[data-tema="dia"] .convname,
 html[data-tema="dia"] .chatname {
