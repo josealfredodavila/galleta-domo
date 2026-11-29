@@ -1,7 +1,7 @@
 // ================================================================
 // PERFIL · PUBLICACIONES
-// v15.5 — back seguro sincronizado con cierre de visor,
-//          play/pausa sutil y playbackRate sin pausas accidentales
+// v16 — control de reproducción unificado (VideoControlGlobal),
+//        sin estilos de play/pausa propios.
 // Ruta: backend/public/features/perfil/js/perfil-publicaciones.js
 // ================================================================
 
@@ -20,6 +20,9 @@ var pubPreviewObjectUrls = {};
 
 // Candado contra dobles envíos concurrentes de publicaciones.
 var pubPublicandoEnCurso = false;
+
+// Control unificado: se monta sobre cada video del perfil.
+var pubControlesVideo = new WeakMap();
 
 // ================================================================
 // HELPERS DE ALMACENAMIENTO / TOAST SEGUROS
@@ -112,7 +115,6 @@ function pubCodigoIdioma() {
     return 'es-MX';
 }
 
-// Única función de ruta de perfil del autor (la usan el feed y el menú).
 function pubUrlPerfilAutor(handle, usuarioId, miId) {
     if (miId && usuarioId && String(usuarioId) === String(miId)) {
         return PUB_RUTA_PERFIL_PROPIO;
@@ -214,100 +216,23 @@ function pubManejarPopstate() {
     }
 }
 
-function pubCapaVisor() {
-    if (!pubVisorEstaAbierto()) return null;
+// ================================================================
+// CONTROL UNIFICADO DE VIDEO (VideoControlGlobal)
+// ================================================================
 
-    return pubRegistrarCapaHistorial('visor', function () {
-        if (window.VisorMediaGlobal) window.VisorMediaGlobal.cerrar();
+function pubMontarControl(videoEl, contenedor) {
+    if (!videoEl || !contenedor) return;
+    if (!window.VideoControlGlobal || typeof window.VideoControlGlobal.montar !== 'function') return;
+
+    var previo = pubControlesVideo.get(videoEl);
+    if (previo && typeof previo.destruir === 'function') previo.destruir();
+
+    var ctrl = window.VideoControlGlobal.montar(videoEl, {
+        contenedor: contenedor
     });
+
+    pubControlesVideo.set(videoEl, ctrl);
 }
-
-// ================================================================
-// ESTILOS SUTILES PARA CONTROLES (sin tocar clases/IDs)
-// ================================================================
-
-(function pubInyectarEstilosControlesSutiles() {
-    try {
-        if (document.getElementById('pubEstilosControlesSutiles')) return;
-
-        var style = document.createElement('style');
-
-        style.id = 'pubEstilosControlesSutiles';
-        style.textContent = [
-            '.pub-media-container .pub-btn-play,',
-            '.pub-media-container .pub-play-toggle,',
-            '.pub-media-container .play-btn,',
-            '.pub-media-container .play-pause,',
-            '.pub-media-container [data-accion="play"],',
-            '.pub-media-container [data-accion="pausa"] {',
-            '  background: transparent !important;',
-            '  background-color: transparent !important;',
-            '  background-image: none !important;',
-            '  border: 0 !important;',
-            '  box-shadow: none !important;',
-            '  color: rgba(255,255,255,0.92) !important;',
-            '  transition: opacity .18s ease, transform .18s ease;',
-            '  opacity: .92;',
-            '}',
-            '.pub-media-container .pub-btn-play:active,',
-            '.pub-media-container .pub-play-toggle:active,',
-            '.pub-media-container .play-btn:active,',
-            '.pub-media-container .play-pause:active {',
-            '  transform: scale(.96);',
-            '  opacity: 1;',
-            '}',
-            '.pub-media-container .pub-media-controles,',
-            '.pub-media-container .controles-media,',
-            '.pub-media-container .media-controls {',
-            '  background: linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,.35) 100%) !important;',
-            '  background-color: transparent !important;',
-            '  border: 0 !important;',
-            '}',
-            '.pub-media-container .pub-velocidad,',
-            '.pub-media-container .velocidad-btn,',
-            '.pub-media-container [data-velocidad] {',
-            '  background: rgba(0,0,0,.35) !important;',
-            '  background-image: none !important;',
-            '  border: 1px solid rgba(255,255,255,.28) !important;',
-            '  color: #fff !important;',
-            '  box-shadow: none !important;',
-            '}',
-            '.pub-media-container .pub-velocidad[aria-pressed="true"],',
-            '.pub-media-container [data-velocidad].activo {',
-            '  background: rgba(255,255,255,.18) !important;',
-            '}',
-            '.visor-media-global .play-btn,',
-            '.visor-media-global .play-pause,',
-            '.visor-media-global .pub-btn-play,',
-            '.visor-media-global [data-accion="play"],',
-            '.visor-media-global [data-accion="pausa"] {',
-            '  background: transparent !important;',
-            '  background-color: transparent !important;',
-            '  background-image: none !important;',
-            '  border: 0 !important;',
-            '  box-shadow: none !important;',
-            '  color: rgba(255,255,255,0.92) !important;',
-            '  opacity: .92;',
-            '  transition: opacity .18s ease, transform .18s ease;',
-            '}',
-            '.visor-media-global .pub-velocidad,',
-            '.visor-media-global .velocidad-btn,',
-            '.visor-media-global [data-velocidad] {',
-            '  background: rgba(0,0,0,.35) !important;',
-            '  background-image: none !important;',
-            '  border: 1px solid rgba(255,255,255,.28) !important;',
-            '  color: #fff !important;',
-            '  box-shadow: none !important;',
-            '}'
-        ].join('\n');
-
-        var head = document.head || document.documentElement;
-        if (head) head.appendChild(style);
-
-    } catch (e) {
-        // Silencioso: es un realce cosmético.
-    }
-})();
 
 // ================================================================
 // MOTOR DE REPRODUCCIÓN
@@ -344,19 +269,6 @@ function pubReproducirVideo(video) {
     }
 }
 
-function pubAplicarVelocidad(video, rate) {
-    if (!video || !video.isConnected) return;
-
-    var valor = Number(rate);
-
-    if (!isFinite(valor) || valor <= 0) return;
-
-    try {
-        video.playbackRate = valor;
-        pubMotorVideo.velocidadRecordada = valor;
-    } catch (e) {}
-}
-
 function pubLimpiarVideoActivo(video) {
     if (!video) return;
 
@@ -384,7 +296,7 @@ function pubPausarOtrosVideos(videoActual) {
 
 function pubPausarTodosLosVideosDelFeed(excepto) {
     try {
-        var videos = document.querySelectorAll('#misPublicacionesList video, .pub-media-container video');
+        var videos = document.querySelectorAll('#misPublicacionesList video');
 
         for (var i = 0; i < videos.length; i++) {
             var v = videos[i];
@@ -695,6 +607,8 @@ function seleccionarArchivoPerfil(event, tipo) {
 // ================================================================
 // PREVISUALIZACIÓN
 // ================================================================
+
+var pubPreviewObjectUrlsRef = pubPreviewObjectUrls;
 
 function pubRevocarUrlPreview(tipo) {
     if (pubPreviewObjectUrls[tipo]) {
@@ -1149,12 +1063,6 @@ async function cargarMisPublicaciones(forzarRefresco) {
 
                         mediaEl.setAttribute('playsinline', '');
 
-                        try {
-                            if (pubMotorVideo.velocidadRecordada && pubMotorVideo.velocidadRecordada !== 1) {
-                                mediaEl.playbackRate = pubMotorVideo.velocidadRecordada;
-                            }
-                        } catch (e) {}
-
                         var autoplayInicial = pubPrefAutoReproducir();
 
                         mediaEl.muted = autoplayInicial !== 'false';
@@ -1162,18 +1070,6 @@ async function cargarMisPublicaciones(forzarRefresco) {
                         if (videoObserverPerfil) {
                             videoObserverPerfil.observe(mediaEl);
                         }
-
-                        mediaEl.addEventListener('ratechange', function () {
-                            if (!mediaEl.isConnected) return;
-
-                            try {
-                                if (mediaEl.ended) return;
-
-                                if (mediaEl.paused && pubMotorVideo.videoActivo === mediaEl) {
-                                    pubReproducirVideo(mediaEl);
-                                }
-                            } catch (e) {}
-                        });
 
                         mediaEl.addEventListener('play', function () {
                             pubPausarOtrosVideos(mediaEl);
@@ -1216,7 +1112,10 @@ async function cargarMisPublicaciones(forzarRefresco) {
                             pubLimpiarVideoActivo(mediaEl);
                         });
 
+                        /* Tocar el video abre el visor. El control de play/pausa
+                           es el botón central unificado, que sí actúa sin abrir el visor. */
                         mediaEl.addEventListener('click', function (e) {
+                            if (e.target.closest && e.target.closest('.vcg-control')) return;
                             e.stopPropagation();
                             pubAbrirVisor(indexEnLista, p.id, esDueno);
                         });
@@ -1237,6 +1136,10 @@ async function cargarMisPublicaciones(forzarRefresco) {
                     mediaContainer.appendChild(mediaEl);
                     wrapMedia.appendChild(mediaContainer);
                     contenido.appendChild(wrapMedia);
+
+                    if (tipoMedia === 'video') {
+                        pubMontarControl(mediaEl, mediaContainer);
+                    }
                 }
             }
 
@@ -1355,5 +1258,5 @@ window.pubAbrirVisor = pubAbrirVisor;
 window.pubCerrarVisor = pubCerrarVisor;
 
 // ================================================================
-// FIN · PERFIL PUBLICACIONES v15.5
+// FIN · PERFIL PUBLICACIONES v16
 // ================================================================
