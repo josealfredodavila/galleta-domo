@@ -1,23 +1,19 @@
 // ================================================================
-// CSARIEL'S · VIDEOS · FEED (v6)
+// CSARIEL'S · VIDEOS · FEED (v7)
 // ================================================================
 // Carga y render del carrusel de videos.
 //
-// v6 · Control de reproducción unificado:
-// - Cada tarjeta monta VideoControlGlobal (botón central play/pausa,
-//   barra de progreso y tiempo). Se quitan la barra inferior propia y
-//   el scrub propio de esta versión.
-// - Tocar el video solo muestra el control; no pausa.
+// v7 · Reproducción, menú y comentarios:
+// - Al cambiar de tarjeta (scroll del carrusel) se pausan todos los
+//   videos que no son el activo: el anterior deja de sonar solo.
+// - Botón ⋯ (data-accion="menu") abre el menú del video: usa VA.menu
+//   si existe; si no, emite el evento cs:menu-abrir.
+// - Botón comentarios (.com-btn) abre la hoja con VA.comentarios.
+// - Control unificado VideoControlGlobal en cada tarjeta.
 //
-// v5 · Reacciones con el módulo compartido (ReaccionesGlobal).
+// v6 · Control de reproducción unificado.
+// v5 · Reacciones con ReaccionesGlobal.
 // v4 · Explorando conectado a recomendación.
-//
-// Lo que NO hace este módulo (vive en otros):
-//   navegación y observador  → videos-navegacion.js (VA.navegacion)
-//   audio y autoplay         → videos-audio.js      (VA.audio)
-//   controles que se ocultan → videos-controles.js  (VA.controles)
-//   acciones de reacción     → videos-reacciones.js (VA.reacciones)
-// Expuesto en window.VideosApp.feed y window.cargarVideos.
 // Requiere: config, utils, sesion. Recomendado: video-control-global.js.
 // ================================================================
 
@@ -194,7 +190,6 @@
         return S.likeCache.get(videoId + '_' + S.sessionUser.id) || null;
     }
 
-    /* Actualiza contador y barra de las tarjetas ya pintadas, sin rehacer el carrusel. */
     function refrescarReacciones() {
         document.querySelectorAll('#videosContainer .video-card').forEach(function (card) {
             var id = card.dataset.videoId;
@@ -231,7 +226,6 @@
         });
     }
 
-    /* Resumen de la caché con el formato que espera ReaccionesGlobal. */
     function resumenDeCache(videoId) {
         var r = S.reaccionesCache.get(videoId);
         var totales = (r && r.totales) || {};
@@ -617,6 +611,18 @@
         });
     }
 
+    /* Pausa todos los videos del carrusel que no son el de la tarjeta activa. */
+    function pausarVideosNoActivos(indiceActivo) {
+        document.querySelectorAll('#videosContainer .video-card').forEach(function (card, i) {
+            if (i === indiceActivo) return;
+            var v = card.querySelector('video');
+            if (v && !v.paused) {
+                try { v.pause(); } catch (_) {}
+            }
+            card.classList.remove('playing');
+        });
+    }
+
     function engancharVentanaPrecarga() {
         var c = obtenerContenedor();
         if (!c || c.dataset.precargaEnganchada === '1') return;
@@ -632,7 +638,11 @@
                 var idx = Math.round(c.scrollLeft / ancho);
                 if (idx !== ultimoIndiceVentana) {
                     ultimoIndiceVentana = idx;
+                    S.indiceActivo = idx;
+                    S.cardActiva = c.querySelectorAll('.video-card')[idx] || null;
                     aplicarVentanaPrecarga(idx);
+                    pausarVideosNoActivos(idx);
+                    actualizarIndicador();
                 }
             });
         }, { passive: true });
@@ -712,7 +722,6 @@
 
         var html = '';
 
-        /* Miniatura: el video y, encima, el control unificado (lo monta VCG). */
         html += '<div class="thumbnail"><video preload="' + preload + '" playsinline webkit-playsinline data-src="' +
             videoUrl + '" data-cs-autoplay-ignorar="true"' + (poster ? ' poster="' + poster + '"' : '') + '></video></div>';
 
@@ -743,8 +752,8 @@
             '" aria-label="Comentarios">' + ICONO.comentario + '</button>';
         html += '<span class="acc-n" id="comentCount-' + id + '">' + U.formatContador(v.comentarios || 0) + '</span></div>';
 
-        html += '<div class="acc-grupo"><button type="button" class="acc-btn" data-accion="menu" aria-label="Más opciones">' +
-            ICONO.mas + '</button></div>';
+        html += '<div class="acc-grupo"><button type="button" class="acc-btn" data-accion="menu" data-video-id="' + id +
+            '" aria-label="Más opciones">' + ICONO.mas + '</button></div>';
         html += '</div>';
 
         var card = document.createElement('div');
@@ -761,9 +770,40 @@
             if (zona && nodoBarra) zona.insertBefore(nodoBarra, zona.firstChild);
         }
 
+        enlazarAccionesTarjeta(card, v);
         enlazarMedios(card, v);
         montarControl(card);
         return card;
+    }
+
+    /* Conecta comentarios y menú ⋯ de la tarjeta. */
+    function enlazarAccionesTarjeta(card, v) {
+        var btnCom = card.querySelector('.com-btn');
+        if (btnCom) {
+            btnCom.addEventListener('click', function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                if (VA.comentarios && typeof VA.comentarios.abrirComentarios === 'function') {
+                    VA.comentarios.abrirComentarios(v.id);
+                } else if (typeof window.abrirComentarios === 'function') {
+                    window.abrirComentarios(v.id);
+                }
+            });
+        }
+
+        var btnMenu = card.querySelector('[data-accion="menu"]');
+        if (btnMenu) {
+            btnMenu.addEventListener('click', function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                var detalle = { videoId: v.id, video: v, esDueno: !!(S.sessionUser && v.usuario_id === S.sessionUser.id) };
+                if (VA.menu && typeof VA.menu.abrirMenu === 'function') {
+                    VA.menu.abrirMenu(v.id, detalle);
+                } else {
+                    window.dispatchEvent(new CustomEvent('cs:menu-abrir', { detail: detalle }));
+                }
+            });
+        }
     }
 
     /* Monta el control unificado sobre el video de la tarjeta. */
@@ -813,7 +853,7 @@
             card.classList.remove('playing');
             emitirSenal('ended', v.id);
             if (!VA.audio || !VA.audio.autoplayActivo()) return;
-            if (VA.navegacion) VA.navegacion.irAVideo(S.indiceActivo + 1);
+            irATarjeta(S.indiceActivo + 1);
         });
 
         videoEl.addEventListener('error', function () {
@@ -831,6 +871,15 @@
         });
 
         if (v._recId) enlazarEventosRecomendacion(card, v, videoEl);
+    }
+
+    /* Desplaza el carrusel a una tarjeta por índice (siguiente automático). */
+    function irATarjeta(indice) {
+        var c = obtenerContenedor();
+        if (!c) return;
+        var tarjetas = c.querySelectorAll('.video-card');
+        if (indice < 0 || indice >= tarjetas.length) return;
+        c.scrollTo({ left: indice * c.clientWidth, behavior: 'smooth' });
     }
 
     function emitirSenal(tipo, videoId) {
@@ -1062,6 +1111,8 @@
         }
         contenedor.scrollLeft = 0;
         ultimoIndiceVentana = 0;
+        S.indiceActivo = 0;
+        S.cardActiva = contenedor.querySelector('.video-card');
         aplicarVentanaPrecarga(0);
         engancharVentanaPrecarga();
         U.aplicarI18N(contenedor);
@@ -1106,7 +1157,6 @@
             return;
         }
 
-        /* Desmonta los controles de la vista anterior antes de vaciar el carrusel. */
         contenedor.querySelectorAll('.video-card').forEach(function (card) {
             if (card._vcg && typeof card._vcg.destruir === 'function') card._vcg.destruir();
         });
@@ -1254,7 +1304,8 @@
         flushEventos: flushEventos,
         pausarPorCamara: pausarPorCamara,
         reanudarPorCamara: reanudarPorCamara,
-        marcarPausaManual: marcarPausaManual
+        marcarPausaManual: marcarPausaManual,
+        irATarjeta: irATarjeta
     };
 
     window.cargarVideos = cargarVideos;
