@@ -1,26 +1,21 @@
 /* ================================================================
-   VISOR-MEDIA-GLOBAL.JS · Csariel's · v2.2
+   VISOR-MEDIA-GLOBAL.JS · Csariel's · v2.3
    Visor de pantalla completa compartido para fotos y videos.
 
-   CAMBIOS v2.2:
-   · Menos consultas por cambio de video: el conteo de comentarios se
-     toma de item.comentarios (dato de la página) o de la caché del
-     video. Solo si no existe ningún dato se pide el conteo, una vez por
-     video. Con item.comentarios enviado por la página, cada cambio de
-     video hace una sola consulta (el resumen de reacciones).
-   · Peticiones obsoletas: cada cambio de video (y cerrar el visor)
-     cancela la consulta de comentarios en curso con AbortController y
-     descarta cualquier resultado tardío mediante una secuencia de video.
-     Así no hay datos cruzados entre videos.
-   · Al cerrar la hoja de comentarios, el contador del botón se actualiza
-     con el total real de la lista cargada (sin consulta extra).
-   · Al cambiar de video con la hoja de comentarios abierta, la hoja se
-     cierra para que nunca se comente sobre un video distinto.
+   CAMBIOS v2.3:
+   · Botón central transparente de reproducir/pausar: aparece cuando
+     el video está en pausa y se oculta mientras reproduce.
+   · Toque en el centro de la pantalla: alterna reproducir/pausar.
+     Solo cuenta como toque si no hubo arrastre (ni horizontal ni
+     vertical), así deslizar no pausa por accidente.
+   · Toque en los extremos sigue cambiando de video (sin pausar).
+   · Barra de progreso y tiempo sin cambios.
+
+   CAMBIOS v2.2 (conservados):
+   · Conteo de comentarios con una sola consulta por cambio de video.
+   · Cancelación de consultas obsoletas con AbortController.
    · Comentarios con avatar (o inicial) y nombre del autor.
-   · Barra de reacciones transparente y flotante sobre el video sin caja
-     negra ni bordes rígidos.
-   · El toque general sobre el escenario no pausa el video por accidente.
-   · API pública sin cambios. Sin sessionStorage.
+   · Barra de reacciones transparente flotante.
 
    API pública (sin cambios):
      VisorMediaGlobal.abrir, cerrar, estaAbierto, contieneVideo, version.
@@ -28,7 +23,7 @@
 (function () {
     'use strict';
 
-    var VERSION = '2.2';
+    var VERSION = '2.3';
 
     if (window.VisorMediaGlobal && window.VisorMediaGlobal.version === VERSION) return;
 
@@ -51,6 +46,7 @@
     var NOTIF_MAX_POR_SESION = 2;
 
     var UMBRAL_GESTO_PX = 8;
+    var TOQUE_MAX_MS = 350;
     var COMENTARIOS_LIMITE = 100;
 
     var MOTIVOS = [
@@ -71,7 +67,6 @@
         return 'v' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
     }
 
-    /* Solo en memoria de la página: no se usa sessionStorage. */
     var SESION_ID = uuid();
     var enviadasGlobal = new Set();
 
@@ -84,6 +79,7 @@
         menu: SVG('<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>'),
         comentario: SVG('<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>'),
         play: '<svg viewBox="0 0 24 24" fill="currentColor" width="36" height="36" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>',
+        pausa: '<svg viewBox="0 0 24 24" fill="currentColor" width="36" height="36" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>',
         velocidad: SVG('<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>'),
         pip: SVG('<rect x="3" y="4" width="18" height="16" rx="2"/><rect x="11" y="11" width="8" height="6" rx="1"/>'),
         expandir: SVG('<path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>'),
@@ -139,8 +135,6 @@
         requestId: null,
         rankingVersion: null,
         scrollY: 0,
-        /* Secuencia de video: cambia en cada cambio de video. Lo asíncrono
-           compara su secuencia y descarta lo que llegó de otro video. */
         itemSeq: 0,
         comentariosCache: new Map(),
         cmCtrl: null,
@@ -199,7 +193,6 @@
         }
     }
 
-    /* Aplica la señal de cancelación a una consulta de Supabase, si el cliente lo admite. */
     function conSenal(consulta, senal) {
         if (senal && consulta && typeof consulta.abortSignal === 'function') {
             return consulta.abortSignal(senal);
@@ -229,6 +222,11 @@
                 '.vmg-pg-slide video,.vmg-pg-slide img{width:100%;height:100%;object-fit:contain;background:#000;display:block;user-select:none;-webkit-user-drag:none;}' +
                 '.vmg-pg-err{color:rgba(255,255,255,.6);font-size:14px;}' +
 
+                '.vmg2-centro{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:5;width:76px;height:76px;border-radius:50%;border:1.5px solid rgba(255,255,255,.45);background:rgba(0,0,0,.28);color:rgba(255,255,255,.92);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;box-shadow:none;opacity:.9;transition:opacity .2s ease,transform .15s ease;}' +
+                '.vmg2-centro:active{transform:translate(-50%,-50%) scale(.94);}' +
+                '.vmg2-centro[hidden]{display:none!important;}' +
+                '.vmg2-centro svg{filter:drop-shadow(0 2px 6px rgba(0,0,0,.6));}' +
+
                 '.vmg2-lateral{position:absolute;right:10px;bottom:calc(150px + env(safe-area-inset-bottom,0px));z-index:6;display:flex;flex-direction:column;align-items:center;gap:14px;background:transparent!important;border:0!important;box-shadow:none!important;transition:opacity 0.25s ease;}' +
                 '.vmg2-lateral[hidden]{display:none!important;}' +
                 '.vmg-oculto .vmg2-lateral{opacity:0;pointer-events:none;}' +
@@ -236,7 +234,6 @@
                 '.vmg2-lat-btn svg{width:22px;height:22px;filter:drop-shadow(0 2px 6px rgba(0,0,0,.85));}' +
                 '.vmg2-lat-n{font-size:11px;font-weight:700;line-height:1;color:#fff;text-shadow:0 2px 8px rgba(0,0,0,.85);}' +
 
-                /* Reacciones transparentes flotantes sobre el video en el visor */
                 '.vmg2-lateral .rg-wrap,.vmg2-lateral .rg-barra,.vmg2-lateral .rg-lista,.vmg2-lateral .rg-grupo{background:transparent!important;background-color:transparent!important;border:0!important;box-shadow:none!important;padding:0!important;}' +
                 '.vmg2-lateral .rg-disparador,.vmg2-lateral .rg-btn,.vmg2-lateral .rg-chip,.vmg2-lateral button{background:transparent!important;background-color:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;text-shadow:0 2px 10px rgba(0,0,0,.85);}' +
                 '.vmg2-lateral .rg-menu[hidden]{display:none!important;}' +
@@ -264,7 +261,6 @@
         return st.root.querySelector('[data-ref="' + nombre + '"]');
     }
 
-    /* Video del slide que está en el índice actual (única fuente de verdad). */
     function videoActual() {
         if (!st.root) return null;
         var s = st.slides[st.indice];
@@ -431,7 +427,6 @@
         }, IMPRESION_MIN_MS);
     }
 
-    /* Observa solo el slide actual. Se vuelve a crear en cada cambio de índice. */
     function observarVisibilidad() {
         if (st.io) {
             st.io.disconnect();
@@ -466,10 +461,9 @@
         try {
             history.pushState({ vmg: true }, '');
             st.historyDepth++;
-        } catch (e) { /* ignorar */ }
+        } catch (e) { }
     }
 
-    /* Retira la entrada de historial que dejó el visor, sin disparar cierre. */
     function consumirEntradaVisor() {
         if (st.historyDepth <= 0) return;
         st.historyDepth--;
@@ -527,7 +521,7 @@
                 '<button type="button" class="vmg-btn-circ" data-accion="menu" aria-label="Opciones">' + ICONO.menu + '</button>' +
             '</div>' +
             '<div class="vmg-escenario" data-ref="escenario"></div>' +
-            '<button type="button" class="vmg-play-central" data-ref="centro" data-accion="toggle" hidden aria-label="Reproducir">' + ICONO.play + '</button>' +
+            '<button type="button" class="vmg2-centro" data-ref="centro" data-accion="toggle" hidden aria-label="Reproducir">' + ICONO.play + '</button>' +
             '<div class="vmg2-lateral" data-ref="lateral" hidden></div>' +
             '<div class="vmg-controles" data-ref="controles" hidden>' +
                 '<div class="vmg-barra" data-ref="barra" role="slider" aria-label="Progreso"><div class="vmg-progreso" data-ref="progreso"></div></div>' +
@@ -694,7 +688,7 @@
         return raw;
     }
 
-    /* El índice cambia AQUÍ y solo aquí (una vez por gesto). */
+    /* Punto único de cambio de índice por gesto. */
     function finGesto(esc, e, cancelado) {
         var d = st.drag;
         st.drag = null;
@@ -745,21 +739,38 @@
             return;
         }
 
-        if (!d.moved) {
-            var v = videoActual();
-            if (v) {
-                if (v.paused) {
-                    v.play().catch(function () {});
-                } else {
-                    mostrarControles();
-                }
-            } else {
-                programarOcultado();
-            }
+        /* Toque sin arrastre: alterna play/pausa solo en la zona central.
+           Los extremos cambian de video (en horizontal) sin pausar. */
+        if (!d.moved && dt < TOQUE_MAX_MS) {
+            manejarToque(esc, e);
+        } else if (!d.moved) {
+            mostrarControles();
         }
     }
 
-    /* Punto único de cambio de índice: contador, reproducción, letrero, lateral y observador. */
+    /* Toque corto sin movimiento. Zona central: play/pausa. Extremos: navegar. */
+    function manejarToque(esc, e) {
+        var v = videoActual();
+        var rect = esc.getBoundingClientRect();
+        var rel = (e.clientX - rect.left) / (rect.width || 1);
+
+        if (!v) {
+            programarOcultado();
+            return;
+        }
+
+        if (st.modo === 'h' && rel < 0.22) {
+            navegar(-1);
+            return;
+        }
+        if (st.modo === 'h' && rel > 0.78) {
+            navegar(1);
+            return;
+        }
+
+        togglePlay();
+    }
+
     function cambiarIndice(nuevo, animar) {
         if (nuevo === st.indice) return;
         st.indice = nuevo;
@@ -857,8 +868,6 @@
         s.media = null;
     }
 
-    /* Un cambio de video: nueva secuencia, cierra la hoja de comentarios,
-       cancela lo pendiente del video anterior y arranca el actual. */
     function onIndiceCambio() {
         st.itemSeq++;
 
@@ -892,7 +901,6 @@
         }
     }
 
-    /* Espera a tener metadatos antes de dar play: evita negro y 0:00. */
     function reproducirCuandoListo(v) {
         var intentar = function () {
             if (videoActual() !== v) return;
@@ -926,10 +934,14 @@
         var v = videoActual();
         if (!v) return;
 
-        if (v.paused) v.play().catch(function () {});
-        else v.pause();
+        if (v.paused) {
+            v.play().catch(function () {});
+        } else {
+            v.pause();
+        }
 
-        programarOcultado();
+        estadoVideo();
+        mostrarControles();
     }
 
     function pausar() {
@@ -951,6 +963,7 @@
         ref('tiempo').textContent = fmt(cur) + ' / ' + fmt(dur);
     }
 
+    /* Muestra el botón central solo en pausa. Controles y barra según el video. */
     function estadoVideo() {
         var v = videoActual();
         var centro = ref('centro');
@@ -963,13 +976,17 @@
         }
 
         controles.hidden = false;
-        if (v.paused) {
+
+        if (v.paused && !v.ended) {
             centro.hidden = false;
             centro.innerHTML = ICONO.play;
             centro.setAttribute('aria-label', 'Reproducir');
         } else {
             centro.hidden = true;
+            centro.innerHTML = ICONO.pausa;
+            centro.setAttribute('aria-label', 'Pausar');
         }
+
         actualizarTiempo();
         programarOcultado();
     }
@@ -980,6 +997,7 @@
         programarOcultado();
     }
 
+    /* Oculta controles y botón central tras un momento, solo mientras reproduce. */
     function programarOcultado() {
         clearTimeout(st.timerOcultar);
         st.root.classList.remove('vmg-oculto');
@@ -1030,8 +1048,6 @@
         }
     }
 
-    /* El video se crea sin reproducción automática; el ciclo de play lo decide
-       activarActual(). Eventos de vista y finalización aquí. */
     function crearVideo(item, s) {
         var url = safeHttps(item.url);
         if (!url) return null;
@@ -1096,7 +1112,6 @@
 
     /* ================= CONTADOR DE COMENTARIOS ================= */
 
-    /* Valor conocido del conteo para el video actual: caché, o el dato de la página. */
     function valorComentarios(item) {
         if (!item || !item.postId) return null;
         var id = String(item.postId);
@@ -1113,7 +1128,6 @@
         if (e) e.textContent = textoComentarios(n);
     }
 
-    /* Conteo exacto solo si no hay ningún dato previo. Se cancela con la señal. */
     async function contarComentarios(c, postId, senal) {
         try {
             var r = await conSenal(
@@ -1131,7 +1145,6 @@
 
     /* ================= LATERAL: REACCIONES Y COMENTARIOS ================= */
 
-    /* Vigente solo si el video, la petición y el visor siguen siendo los mismos. */
     function vigente(seq, token) {
         return st.abierto && seq === st.itemSeq && token === st.lateralToken;
     }
@@ -1179,14 +1192,13 @@
 
         try {
             await window.ReaccionesGlobal.preparar(c);
-        } catch (e) { /* usa respaldo */ }
+        } catch (e) { }
         if (!vigente(seq, token)) return;
 
-        /* Única consulta de red por video: el resumen de reacciones. */
         var resumen = { totales: {}, total: 0, miTipo: null };
         try {
             resumen = await window.ReaccionesGlobal.cargarResumen(c, postId, st.uid);
-        } catch (e) { /* ignorar */ }
+        } catch (e) { }
         if (!vigente(seq, token)) return;
 
         var barra = window.ReaccionesGlobal.crearBarra({
@@ -1197,7 +1209,6 @@
         });
         lat.insertBefore(barra.el, lat.firstChild);
 
-        /* Solo si la página no envió el conteo ni hay caché: se pide una vez. */
         if (valorComentarios(item) == null) {
             var n = await contarComentarios(c, postId, senal);
             if (!vigente(seq, token) || n == null) return;
@@ -1208,7 +1219,6 @@
 
     /* ================= HOJA DE COMENTARIOS ================= */
 
-    /* Fila de comentario: avatar (o inicial) y nombre del autor, con el texto. */
     function filaComentario(f) {
         var nombre = f.usuario_nombre || f.usuario_handle || 'Miembro';
 
@@ -1252,7 +1262,6 @@
         return fila;
     }
 
-    /* La hoja sigue abierta y pertenece al mismo video que originó la carga. */
     function hojaComentariosVigente(seq, postId) {
         return st.abierto &&
             st.hojaTipo === 'comentarios' &&
@@ -1309,7 +1318,6 @@
             var filas = Array.isArray(r.data) ? r.data : [];
             var total = filas.length;
 
-            /* La lista llegó completa en esta consulta; solo si está truncada se pide el total. */
             if (filas.length >= COMENTARIOS_LIMITE) {
                 var n = await contarComentarios(c, postId, senal);
                 if (!hojaComentariosVigente(seq, postId)) return;
@@ -1391,7 +1399,6 @@
             return;
         }
 
-        /* El comentario se guardó aunque el usuario ya haya cambiado de video. */
         var previo = st.comentariosCache.get(postId);
         if (previo != null) {
             st.comentariosCache.set(postId, previo + 1);
@@ -1542,8 +1549,6 @@
         ref('fondo').hidden = false;
     }
 
-    /* Cierra la hoja interna. No toca el historial: el visor sigue abierto.
-       Al cerrar comentarios, el botón muestra el total real de la lista. */
     function ocultarHoja() {
         if (!st.root) return;
 
@@ -1721,7 +1726,6 @@
         var itemsFinales = opts.items.slice();
         var indiceFinal = indiceSolicitado;
 
-        // Carrusel vertical: solo videos reales. El índice sigue al elemento pedido.
         if (opts.carruselVertical === true) {
             itemsFinales = itemsFinales.filter(esVideoReal);
             if (!itemsFinales.length) return;
@@ -1792,7 +1796,6 @@
     function cerrar(desdePop) {
         if (!st.root || !st.abierto) return;
 
-        /* Invalida todo lo asíncrono pendiente del visor. */
         st.itemSeq++;
         if (st.lateralCtrl) {
             st.lateralCtrl.abort();
@@ -1818,6 +1821,7 @@
         limpiarEscenario();
         ref('lateral').innerHTML = '';
         ref('lateral').hidden = true;
+        ref('centro').hidden = true;
 
         ocultarHoja();
         ocultarNotif();
@@ -1834,11 +1838,8 @@
 
         document.body.style.overflow = '';
 
-        // La posición de la página la restaura el perfil público al cerrar.
         st.scrollY = 0;
 
-        /* Si el cierre viene de la interfaz, retira la entrada de historial del visor.
-           Si viene del botón atrás (desdePop), la entrada ya no existe. */
         if (!desdePop) {
             consumirEntradaVisor();
         }
