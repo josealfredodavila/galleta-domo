@@ -2,10 +2,7 @@
      CSARIEL'S ECOSYSTEM
      Catálogo de tiendas y productos (vista del comprador)
      Ruta: /features/mercado/index.html
-     v2.1 · Búsqueda de productos activos (mercado_productos) con su
-            tienda activa; nombre de categoría en inglés (nombre_en);
-            variable de cliente renombrada a sb para no pisar window.supabase;
-            blindaje ante errores de red y bucles de carga.
+     v2.2 · Diseño premium, spinner corregido, manejo de errores
      ================================================================ -->
 <!DOCTYPE html>
 <html lang="es">
@@ -14,7 +11,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title data-clave="mercado_titulo_pagina">◈ Mercado · Csariel's</title>
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect x='10' y='10' width='80' height='80' rx='12' fill='%230F2D1A' stroke='%23D4AF37' stroke-width='4'/><text x='50' y='68' font-family='Orbitron, monospace' font-size='50' font-weight='900' fill='%23D4AF37' text-anchor='middle'>◈</text></svg>" />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Orbitron:wght@500;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet">
 
     <script src="/features/shared/js/apariencia-global.js"></script>
 
@@ -61,6 +58,7 @@
 
         .app { position: relative; z-index: 1; max-width: 900px; width: 100%; margin: 0 auto; padding: 12px 16px 30px; }
 
+        /* HEADER Y NAV */
         .header {
             display: flex; justify-content: space-between; align-items: center;
             padding: 10px 0 14px; border-bottom: 1px solid var(--glass-border);
@@ -83,150 +81,12 @@
         .main-nav .nav-link.live { color: var(--danger); }
         .main-nav .nav-link .nav-simbolo { color: var(--gold); opacity: 0.7; }
 
-        .mercado-header { text-align: center; padding: 16px 0 22px; }
-        .mercado-header h1 {
-            font-family: 'Orbitron', monospace; font-size: 1.6rem; color: var(--text-primary); margin-bottom: 6px;
-            display: flex; align-items: center; justify-content: center; gap: 10px;
-        }
-        .mercado-header h1 .simbolo { color: var(--gold); font-size: 1.5rem; }
-        .mercado-header h1 span { color: var(--gold); }
-        .mercado-header p { font-size: 0.78rem; color: var(--text-muted); }
-
-        .buscador-box { display: flex; gap: 8px; margin-bottom: 16px; }
-        .buscador-box input {
-            flex: 1; padding: 14px 18px; background: rgba(0,0,0,0.4); border: 1px solid var(--glass-border);
-            border-radius: 30px; color: var(--text-primary); font-size: 0.85rem; outline: none;
-            font-family: 'Inter', sans-serif; transition: var(--transition);
-        }
-        .buscador-box input:focus { border-color: var(--gold); background: rgba(0,0,0,0.55); }
-        .buscador-box input::placeholder { color: var(--text-muted); }
-        .buscador-box .btn-buscar {
-            width: 46px; height: 46px; border-radius: 50%;
-            background: linear-gradient(135deg, var(--gold), var(--gold-dark)); color: var(--space);
-            border: none; font-size: 1.1rem; font-family: 'Orbitron', monospace; font-weight: 700;
-            cursor: pointer; transition: var(--transition); display: flex; align-items: center; justify-content: center; flex-shrink: 0;
-        }
-        .buscador-box .btn-buscar:hover { transform: translateY(-2px); box-shadow: var(--shadow-gold); }
-
-        .categorias-scroll {
-            display: flex; gap: 8px; overflow-x: auto; padding: 4px 0 12px;
-            -webkit-overflow-scrolling: touch; scrollbar-width: none; margin-bottom: 6px;
-        }
-        .categorias-scroll::-webkit-scrollbar { display: none; }
-        .cat-btn {
-            flex-shrink: 0; padding: 9px 16px; background: rgba(0,0,0,0.35); border: 1px solid var(--glass-border);
-            border-radius: 20px; color: var(--text-muted); font-size: 0.72rem; cursor: pointer; transition: var(--transition);
-            display: flex; align-items: center; gap: 6px; white-space: nowrap; font-family: 'Inter', sans-serif;
-        }
-        .cat-btn:hover { border-color: var(--gold); color: var(--gold); }
-        .cat-btn.active { background: rgba(212,175,55,0.15); border-color: var(--gold); color: var(--gold); font-weight: 600; }
-        .cat-btn .simbolo { color: var(--gold); }
-
-        .productos-seccion { margin-bottom: 22px; }
-        .productos-seccion[hidden] { display: none; }
-        .productos-titulo {
-            font-family: 'Orbitron', monospace; font-size: 0.8rem; color: var(--gold);
-            letter-spacing: 1px; margin-bottom: 10px; text-transform: uppercase;
-        }
-        .productos-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
-        .producto-card {
-            background: var(--glass-bg); border: 1px solid var(--glass-border); border-radius: var(--radius);
-            overflow: hidden; text-decoration: none; color: inherit; display: block; transition: var(--transition);
-        }
-        .producto-card:hover { border-color: var(--gold); transform: translateY(-2px); }
-        .producto-card .foto {
-            width: 100%; height: 110px; background: linear-gradient(135deg, var(--green-deep), var(--green-mid));
-            display: flex; align-items: center; justify-content: center; overflow: hidden;
-        }
-        .producto-card .foto img { width: 100%; height: 100%; object-fit: cover; }
-        .producto-card .foto .sin-foto { font-size: 2rem; color: var(--gold); opacity: 0.5; font-family: 'Orbitron', monospace; }
-        .producto-card .cuerpo { padding: 10px 12px 12px; }
-        .producto-card .nombre-prod { font-size: 0.82rem; font-weight: 600; color: var(--text-primary); margin-bottom: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .producto-card .tienda-prod { font-size: 0.65rem; color: var(--text-muted); margin-bottom: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .producto-card .precio-prod { font-family: 'Orbitron', monospace; font-size: 0.8rem; color: var(--gold); }
-        .producto-card .precio-prod s { color: var(--text-muted); font-size: 0.68rem; margin-right: 6px; }
-        .producto-card .stock-prod { font-size: 0.6rem; color: var(--text-muted); margin-top: 4px; }
-        .producto-card .stock-prod.agotado { color: var(--danger); }
-
-        .tiendas-grid {
-            display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; margin-bottom: 24px;
-        }
-
-        .tienda-card {
-            background: var(--glass-bg); border: 1px solid var(--glass-border); border-radius: var(--radius);
-            overflow: hidden; text-decoration: none; color: inherit; transition: var(--transition); display: block; position: relative;
-        }
-        .tienda-card:hover { transform: translateY(-3px); border-color: var(--gold); box-shadow: var(--shadow-gold); }
-
-        .tienda-card .portada {
-            width: 100%; height: 110px; background: linear-gradient(135deg, var(--green-deep), var(--green-mid));
-            display: flex; align-items: center; justify-content: center; position: relative; overflow: hidden;
-        }
-        .tienda-card .portada img { width: 100%; height: 100%; object-fit: cover; }
-        .tienda-card .portada .emoji-fallback { font-size: 2.5rem; color: var(--gold); font-family: 'Orbitron', monospace; opacity: 0.5; }
-        .tienda-card .portada .badge-nivel {
-            position: absolute; top: 10px; right: 10px; font-size: 0.5rem; padding: 3px 10px; border-radius: 12px;
-            font-family: 'Orbitron', monospace; font-weight: 700; letter-spacing: 1px; text-transform: uppercase;
-            display: flex; align-items: center; gap: 4px;
-        }
-        .badge-nivel.max { background: linear-gradient(135deg, #a855f7, #7c3aed); color: #fff; }
-        .badge-nivel.pro { background: linear-gradient(135deg, var(--gold), var(--gold-dark)); color: var(--space); }
-        .badge-nivel.basico { background: rgba(255,255,255,0.15); color: #fff; border: 1px solid rgba(255,255,255,0.3); }
-
-        .tienda-card .portada .badge-horario {
-            position: absolute; top: 10px; left: 10px; font-size: 0.5rem; padding: 3px 10px; border-radius: 12px;
-            font-weight: 700; display: flex; align-items: center; gap: 4px; letter-spacing: 0.5px; font-family: 'Orbitron', monospace;
-        }
-        .badge-horario.abierto { background: rgba(0,214,143,0.9); color: #fff; }
-        .badge-horario.cerrado { background: rgba(255,51,102,0.9); color: #fff; }
-        .badge-horario.sin-horario { background: rgba(255,255,255,0.15); color: rgba(255,255,255,0.8); border: 1px solid rgba(255,255,255,0.2); }
-
-        .tienda-card .logo-wrap { margin-top: -28px; padding: 0 14px; position: relative; z-index: 2; }
-        .tienda-card .logo-wrap .logo {
-            width: 56px; height: 56px; border-radius: 14px; background: linear-gradient(135deg, var(--green-deep), var(--green-mid));
-            border: 2px solid var(--glass-bg); overflow: hidden; display: flex; align-items: center; justify-content: center;
-            font-size: 1.5rem; color: var(--gold); font-family: 'Orbitron', monospace; box-shadow: 0 4px 16px rgba(0,0,0,0.4);
-        }
-        .tienda-card .logo-wrap .logo img { width: 100%; height: 100%; object-fit: cover; }
-
-        .tienda-card .info { padding: 12px 14px 14px; }
-        .tienda-card .info .nombre {
-            font-family: 'Orbitron', monospace; font-size: 0.9rem; font-weight: 700; color: var(--text-primary);
-            margin-bottom: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-        }
-        .tienda-card .info .categoria { font-size: 0.68rem; color: var(--text-muted); margin-bottom: 8px; display: flex; align-items: center; gap: 6px; }
-        .tienda-card .info .categoria .icono-cat { font-size: 0.85rem; color: var(--gold); font-family: 'Orbitron', monospace; }
-
-        .tienda-card .info .meta-row {
-            display: flex; justify-content: space-between; align-items: center; font-size: 0.65rem;
-            color: var(--text-muted); margin-bottom: 8px; gap: 8px;
-        }
-        .tienda-card .info .meta-row .rating { color: var(--gold); font-weight: 600; display: flex; align-items: center; gap: 3px; }
-        .tienda-card .info .meta-row .rating.sin-rating { color: var(--text-muted); font-weight: 400; }
-        .tienda-card .info .meta-row .rating .simbolo { font-family: 'Orbitron', monospace; }
-        .tienda-card .info .meta-row .pedidos { color: var(--text-muted); font-family: 'Orbitron', monospace; display: flex; align-items: center; gap: 3px; }
-
-        .tienda-card .info .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
-        .tienda-card .info .chips .chip {
-            font-size: 0.55rem; padding: 2px 8px; border-radius: 10px; font-weight: 600; letter-spacing: 0.3px;
-            display: flex; align-items: center; gap: 4px;
-        }
-        .chip.delivery { background: rgba(0,229,255,0.12); color: var(--cyan); }
-        .chip.pickup { background: rgba(168,85,247,0.12); color: var(--purple); }
-        .chip .simbolo { font-family: 'Orbitron', monospace; }
-
-        .tienda-card .info .envio-info {
-            font-size: 0.65rem; color: var(--text-muted); display: flex; align-items: center; gap: 4px;
-            padding-top: 8px; border-top: 1px solid var(--glass-border);
-        }
-        .tienda-card .info .envio-info .simbolo { color: var(--gold); font-family: 'Orbitron', monospace; }
-        .tienda-card .info .envio-info .costo { color: var(--gold); font-weight: 600; }
-
-        .quick-buttons { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+        /* BOTONES RÁPIDOS */
+        .quick-buttons { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; }
         .quick-btn {
             display: inline-flex; align-items: center; gap: 6px; background: rgba(0,0,0,0.4); border: 1px solid var(--glass-border);
-            color: var(--text-secondary); padding: 9px 16px; border-radius: 30px; font-size: 0.72rem; text-decoration: none;
-            transition: var(--transition); cursor: pointer; font-family: 'Inter', sans-serif;
+            color: var(--text-secondary); padding: 9px 16px; border-radius: 30px; font-size: 0.75rem; text-decoration: none;
+            transition: var(--transition); cursor: pointer; font-family: 'Inter', sans-serif; font-weight: 500;
         }
         .quick-btn .simbolo { color: var(--gold); font-family: 'Orbitron', monospace; font-size: 0.85rem; }
         .quick-btn:hover { border-color: var(--gold); color: var(--gold); }
@@ -236,10 +96,127 @@
         .quick-btn.repartidor.verificado { border-color: var(--success); color: var(--success); }
         .quick-btn.repartidor.verificado .simbolo { color: var(--success); }
 
+        /* TÍTULO Y BUSCADOR */
+        .mercado-header { text-align: center; padding: 10px 0 20px; }
+        .mercado-header h1 {
+            font-family: 'Orbitron', monospace; font-size: 1.6rem; color: var(--text-primary); margin-bottom: 6px;
+            display: flex; align-items: center; justify-content: center; gap: 10px; font-weight: 900;
+        }
+        .mercado-header h1 .simbolo { color: var(--gold); font-size: 1.5rem; }
+        .mercado-header p { font-size: 0.8rem; color: var(--text-muted); }
+
+        .buscador-box { display: flex; gap: 10px; margin-bottom: 20px; }
+        .buscador-box input {
+            flex: 1; padding: 14px 20px; background: rgba(0,0,0,0.4); border: 1px solid var(--glass-border);
+            border-radius: 30px; color: var(--text-primary); font-size: 0.85rem; outline: none;
+            font-family: 'Inter', sans-serif; transition: var(--transition);
+        }
+        .buscador-box input:focus { border-color: var(--gold); background: rgba(0,0,0,0.6); box-shadow: 0 0 0 2px rgba(212,175,55,0.2); }
+        .buscador-box input::placeholder { color: var(--text-muted); }
+        .buscador-box .btn-buscar {
+            width: 48px; height: 48px; border-radius: 50%;
+            background: linear-gradient(135deg, var(--gold), var(--gold-dark)); color: var(--space);
+            border: none; font-size: 1.1rem; font-family: 'Orbitron', monospace; font-weight: 700;
+            cursor: pointer; transition: var(--transition); display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+            box-shadow: 0 4px 12px rgba(212,175,55,0.3);
+        }
+        .buscador-box .btn-buscar:hover { transform: translateY(-2px); box-shadow: var(--shadow-gold); }
+
+        /* CATEGORÍAS */
+        .categorias-scroll {
+            display: flex; gap: 8px; overflow-x: auto; padding: 4px 0 16px;
+            -webkit-overflow-scrolling: touch; scrollbar-width: none; margin-bottom: 6px;
+        }
+        .categorias-scroll::-webkit-scrollbar { display: none; }
+        .cat-btn {
+            flex-shrink: 0; padding: 10px 18px; background: rgba(0,0,0,0.35); border: 1px solid var(--glass-border);
+            border-radius: 20px; color: var(--text-muted); font-size: 0.75rem; cursor: pointer; transition: var(--transition);
+            display: flex; align-items: center; gap: 6px; white-space: nowrap; font-family: 'Inter', sans-serif; font-weight: 500;
+        }
+        .cat-btn:hover { border-color: var(--gold); color: var(--gold); }
+        .cat-btn.active { background: rgba(212,175,55,0.15); border-color: var(--gold); color: var(--gold); font-weight: 700; }
+        .cat-btn .simbolo { color: var(--gold); font-size: 1rem; }
+
+        /* GRID TIENDAS Y PRODUCTOS */
+        .tiendas-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; margin-bottom: 24px;
+        }
+        
+        .tienda-card {
+            background: var(--glass-bg); border: 1px solid var(--glass-border); border-radius: var(--radius);
+            overflow: hidden; text-decoration: none; color: inherit; transition: var(--transition); display: flex; flex-direction: column; position: relative;
+        }
+        .tienda-card:hover { transform: translateY(-4px); border-color: var(--gold); box-shadow: var(--shadow-gold); }
+
+        .tienda-card .portada {
+            width: 100%; height: 120px; background: linear-gradient(135deg, var(--green-deep), var(--green-mid));
+            display: flex; align-items: center; justify-content: center; position: relative; overflow: hidden;
+        }
+        .tienda-card .portada img { width: 100%; height: 100%; object-fit: cover; }
+        .tienda-card .portada .emoji-fallback { font-size: 2.5rem; color: var(--gold); font-family: 'Orbitron', monospace; opacity: 0.5; }
+        
+        .badge-nivel {
+            position: absolute; top: 12px; right: 12px; font-size: 0.55rem; padding: 4px 10px; border-radius: 12px;
+            font-family: 'Orbitron', monospace; font-weight: 700; letter-spacing: 1px; text-transform: uppercase;
+            display: flex; align-items: center; gap: 4px;
+        }
+        .badge-nivel.max { background: linear-gradient(135deg, #a855f7, #7c3aed); color: #fff; }
+        .badge-nivel.pro { background: linear-gradient(135deg, var(--gold), var(--gold-dark)); color: var(--space); }
+        .badge-nivel.basico { background: rgba(255,255,255,0.15); color: #fff; border: 1px solid rgba(255,255,255,0.3); backdrop-filter: blur(4px); }
+
+        .badge-horario {
+            position: absolute; top: 12px; left: 12px; font-size: 0.55rem; padding: 4px 10px; border-radius: 12px;
+            font-weight: 700; display: flex; align-items: center; gap: 4px; letter-spacing: 0.5px; font-family: 'Orbitron', monospace;
+            backdrop-filter: blur(4px);
+        }
+        .badge-horario.abierto { background: rgba(0,214,143,0.9); color: #fff; }
+        .badge-horario.cerrado { background: rgba(255,51,102,0.9); color: #fff; }
+
+        .tienda-card .logo-wrap { margin-top: -30px; padding: 0 16px; position: relative; z-index: 2; }
+        .tienda-card .logo-wrap .logo {
+            width: 60px; height: 60px; border-radius: 16px; background: linear-gradient(135deg, var(--green-deep), var(--green-mid));
+            border: 3px solid var(--glass-bg); overflow: hidden; display: flex; align-items: center; justify-content: center;
+            font-size: 1.6rem; color: var(--gold); font-family: 'Orbitron', monospace; box-shadow: 0 6px 20px rgba(0,0,0,0.5);
+        }
+        .tienda-card .logo-wrap .logo img { width: 100%; height: 100%; object-fit: cover; }
+
+        .tienda-card .info { padding: 12px 16px 16px; flex: 1; display: flex; flex-direction: column; }
+        .tienda-card .info .nombre {
+            font-family: 'Orbitron', monospace; font-size: 1rem; font-weight: 700; color: var(--text-primary);
+            margin-bottom: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        }
+        .tienda-card .info .categoria { font-size: 0.7rem; color: var(--text-muted); margin-bottom: 10px; display: flex; align-items: center; gap: 6px; font-weight: 500; }
+        .tienda-card .info .categoria .icono-cat { font-size: 0.9rem; color: var(--gold); font-family: 'Orbitron', monospace; }
+
+        .tienda-card .info .meta-row {
+            display: flex; justify-content: space-between; align-items: center; font-size: 0.7rem;
+            color: var(--text-muted); margin-bottom: 10px; gap: 8px;
+        }
+        .tienda-card .info .meta-row .rating { color: var(--gold); font-weight: 700; display: flex; align-items: center; gap: 4px; }
+        .tienda-card .info .meta-row .rating.sin-rating { color: var(--text-muted); font-weight: 500; }
+        .tienda-card .info .meta-row .pedidos { color: var(--text-muted); font-family: 'Orbitron', monospace; display: flex; align-items: center; gap: 4px; }
+
+        .tienda-card .info .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+        .tienda-card .info .chips .chip {
+            font-size: 0.6rem; padding: 3px 10px; border-radius: 10px; font-weight: 600; letter-spacing: 0.3px;
+            display: flex; align-items: center; gap: 4px;
+        }
+        .chip.delivery { background: rgba(0,229,255,0.12); color: var(--cyan); }
+        .chip.pickup { background: rgba(168,85,247,0.12); color: var(--purple); }
+        .chip .simbolo { font-family: 'Orbitron', monospace; }
+
+        .tienda-card .info .envio-info {
+            font-size: 0.7rem; color: var(--text-muted); display: flex; align-items: center; gap: 6px;
+            padding-top: 10px; border-top: 1px solid var(--glass-border); margin-top: auto;
+        }
+        .tienda-card .info .envio-info .simbolo { color: var(--gold); font-family: 'Orbitron', monospace; }
+        .tienda-card .info .envio-info .costo { color: var(--gold); font-weight: 700; }
+
+        /* LOADING Y EMPTY STATES */
         .loading-state { text-align: center; padding: 60px 20px; color: var(--text-muted); grid-column: 1 / -1; }
         .loading-state .spinner {
-            width: 40px; height: 40px; border: 3px solid rgba(212, 175, 55, 0.15); border-top-color: var(--gold);
-            border-radius: 50%; animation: spin 0.8s linear infinite; margin: 0 auto 12px;
+            width: 44px; height: 44px; border: 3px solid rgba(212, 175, 55, 0.15); border-top-color: var(--gold);
+            border-radius: 50%; animation: spin 0.8s linear infinite; margin: 0 auto 16px;
         }
         @keyframes spin { to { transform: rotate(360deg); } }
 
@@ -248,8 +225,8 @@
             border: 1px solid var(--glass-border); border-radius: var(--radius-xl); grid-column: 1 / -1;
         }
         .empty-state .icon { font-size: 3.5rem; display: block; margin-bottom: 16px; color: var(--gold); opacity: 0.4; font-family: 'Orbitron', monospace; }
-        .empty-state h3 { font-family: 'Orbitron', monospace; color: var(--text-secondary); font-size: 1rem; margin-bottom: 8px; }
-        .empty-state p { font-size: 0.85rem; margin-bottom: 20px; }
+        .empty-state h3 { font-family: 'Orbitron', monospace; color: var(--text-secondary); font-size: 1.1rem; margin-bottom: 8px; }
+        .empty-state p { font-size: 0.85rem; margin-bottom: 24px; }
         .empty-state .btn-cta {
             display: inline-flex; align-items: center; gap: 8px; padding: 12px 28px;
             background: linear-gradient(135deg, var(--gold), var(--gold-dark)); color: var(--space); border: none;
@@ -258,76 +235,54 @@
         }
         .empty-state .btn-cta:hover { transform: translateY(-2px); box-shadow: var(--shadow-gold); }
 
-        .cta-vendedor {
+        /* CTAs */
+        .cta-box {
             background: linear-gradient(135deg, rgba(212,175,55,0.1), rgba(15,45,26,0.5));
-            border: 1px solid rgba(212,175,55,0.3); border-radius: var(--radius-xl); padding: 20px; margin-bottom: 20px;
-            display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap;
+            border: 1px solid rgba(212,175,55,0.3); border-radius: var(--radius-xl); padding: 24px; margin-bottom: 16px;
+            display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap;
         }
-        .cta-vendedor .texto { flex: 1; min-width: 200px; }
-        .cta-vendedor .texto .titulo {
-            font-family: 'Orbitron', monospace; font-size: 0.9rem; color: var(--gold); font-weight: 700;
-            margin-bottom: 4px; display: flex; align-items: center; gap: 8px;
+        .cta-box.repartidor { background: linear-gradient(135deg, rgba(168,85,247,0.1), rgba(15,45,26,0.5)); border-color: rgba(168,85,247,0.3); }
+        .cta-box .texto { flex: 1; min-width: 200px; }
+        .cta-box .titulo {
+            font-family: 'Orbitron', monospace; font-size: 1rem; color: var(--gold); font-weight: 700;
+            margin-bottom: 6px; display: flex; align-items: center; gap: 8px;
         }
-        .cta-vendedor .texto .titulo .simbolo { font-size: 1rem; }
-        .cta-vendedor .texto .subtitulo { font-size: 0.72rem; color: var(--text-muted); line-height: 1.5; }
-        .cta-vendedor .btn-vender {
+        .cta-box.repartidor .titulo { color: var(--purple); }
+        .cta-box .subtitulo { font-size: 0.8rem; color: var(--text-muted); line-height: 1.5; }
+        .cta-box .btn-accion {
             padding: 12px 24px; background: linear-gradient(135deg, var(--gold), var(--gold-dark)); color: var(--space);
-            border: none; border-radius: 30px; font-family: 'Orbitron', monospace; font-weight: 700; font-size: 0.72rem;
+            border: none; border-radius: 30px; font-family: 'Orbitron', monospace; font-weight: 700; font-size: 0.8rem;
             cursor: pointer; text-decoration: none; transition: var(--transition); white-space: nowrap;
             display: inline-flex; align-items: center; gap: 6px;
         }
-        .cta-vendedor .btn-vender:hover { transform: translateY(-2px); box-shadow: var(--shadow-gold); }
+        .cta-box.repartidor .btn-accion { background: linear-gradient(135deg, var(--purple), #7c3aed); color: #fff; }
+        .cta-box .btn-accion:hover { transform: translateY(-2px); box-shadow: var(--shadow-gold); }
 
-        .cta-repartidor {
-            background: linear-gradient(135deg, rgba(168,85,247,0.1), rgba(15,45,26,0.5));
-            border: 1px solid rgba(168,85,247,0.3); border-radius: var(--radius-xl); padding: 20px; margin-bottom: 20px;
-            display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap;
+        .footer {
+            margin-top: 40px; padding-top: 20px; border-top: 1px solid var(--glass-border);
+            display: flex; flex-direction: column; align-items: center; gap: 8px;
+            font-size: 0.75rem; color: var(--text-muted); text-align: center;
         }
-        .cta-repartidor .texto { flex: 1; min-width: 200px; }
-        .cta-repartidor .texto .titulo {
-            font-family: 'Orbitron', monospace; font-size: 0.9rem; color: var(--purple); font-weight: 700;
-            margin-bottom: 4px; display: flex; align-items: center; gap: 8px;
-        }
-        .cta-repartidor .texto .titulo .simbolo { font-size: 1rem; color: var(--gold); }
-        .cta-repartidor .texto .subtitulo { font-size: 0.72rem; color: var(--text-muted); line-height: 1.5; }
-        .cta-repartidor .btn-repartidor {
-            padding: 12px 24px; background: linear-gradient(135deg, var(--purple), #7c3aed); color: #fff; border: none;
-            border-radius: 30px; font-family: 'Orbitron', monospace; font-weight: 700; font-size: 0.72rem; cursor: pointer;
-            text-decoration: none; transition: var(--transition); white-space: nowrap; display: inline-flex; align-items: center; gap: 6px;
-        }
-        .cta-repartidor .btn-repartidor:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(168,85,247,0.3); }
+        .footer .brand { color: var(--gold); font-weight: 600; }
+        .footer .network-tag { font-size: 0.7rem; opacity: 0.5; display: flex; align-items: center; gap: 4px; }
 
+        /* TOAST Y BANNER */
         .toast {
             position: fixed; bottom: 30px; right: 20px; background: var(--green-deep); border: 1px solid var(--gold);
-            color: var(--gold); padding: 14px 24px; border-radius: 12px; font-size: 0.8rem;
+            color: var(--gold); padding: 14px 24px; border-radius: 12px; font-size: 0.85rem;
             transform: translateY(100px); opacity: 0; transition: all 0.4s ease; z-index: 99999;
-            max-width: 320px; pointer-events: none;
+            max-width: 320px; pointer-events: none; box-shadow: 0 10px 30px rgba(0,0,0,0.5);
         }
         .toast.show { transform: translateY(0); opacity: 1; }
         .toast.error { border-color: var(--danger); color: var(--danger); }
-        .toast.warning { border-color: var(--warning); color: var(--warning); }
-        .toast.success { border-color: var(--success); color: var(--success); }
 
-        .footer {
-            margin-top: 30px; padding-top: 16px; border-top: 1px solid var(--glass-border);
-            display: flex; flex-direction: column; align-items: center; gap: 6px;
-            font-size: 0.7rem; color: var(--text-muted); text-align: center;
-        }
-        .footer .brand { color: var(--gold); font-weight: 600; }
-        .footer .network-tag { font-size: 0.65rem; opacity: 0.5; display: flex; align-items: center; gap: 4px; }
-
+        /* TEMA DÍA */
         html.tema-dia, html[data-tema="dia"] {
-            --space: #f5f7fa;
-            --text-primary: #1a2332;
-            --text-secondary: #4a5568;
-            --text-muted: #718096;
-            --glass-bg: rgba(255, 255, 255, 0.9);
-            --glass-border: rgba(0, 0, 0, 0.1);
+            --space: #f5f7fa; --text-primary: #1a2332; --text-secondary: #4a5568; --text-muted: #718096;
+            --glass-bg: rgba(255, 255, 255, 0.9); --glass-border: rgba(0, 0, 0, 0.1);
         }
         html.tema-dia body, html[data-tema="dia"] body {
-            background: #f5f7fa !important;
-            background-image: radial-gradient(ellipse at 20% 50%, rgba(212, 175, 55, 0.05) 0%, transparent 60%), radial-gradient(ellipse at 80% 50%, rgba(42, 106, 58, 0.05) 0%, transparent 60%) !important;
-            color: var(--text-primary) !important;
+            background: #f5f7fa !important; background-image: none !important; color: var(--text-primary) !important;
         }
         html.tema-dia .nebula, html[data-tema="dia"] .nebula { display: none !important; }
         html.tema-dia .header, html[data-tema="dia"] .header { background: rgba(255, 255, 255, 0.95) !important; border-bottom-color: rgba(0, 0, 0, 0.1) !important; }
@@ -335,15 +290,16 @@
         html.tema-dia .main-nav, html[data-tema="dia"] .main-nav { background: rgba(255, 255, 255, 0.7) !important; border-color: rgba(0, 0, 0, 0.1) !important; }
         html.tema-dia .main-nav .nav-link, html[data-tema="dia"] .main-nav .nav-link { color: #718096 !important; }
         html.tema-dia .main-nav .nav-link.active, html[data-tema="dia"] .main-nav .nav-link.active { background: rgba(212, 175, 55, 0.15) !important; color: var(--gold) !important; }
-        html.tema-dia .footer, html[data-tema="dia"] .footer { color: #718096 !important; border-top-color: rgba(0, 0, 0, 0.1) !important; }
-        html.tema-dia .buscador-box input, html[data-tema="dia"] .buscador-box input { background: rgba(255,255,255,0.9) !important; }
+        html.tema-dia .buscador-box input, html[data-tema="dia"] .buscador-box input { background: #fff !important; border-color: rgba(0,0,0,0.1) !important; }
+        html.tema-dia .tienda-card, html[data-tema="dia"] .tienda-card { background: #fff; border-color: rgba(0,0,0,0.08); }
 
-        @media (max-width: 480px) {
-            .mercado-header h1 { font-size: 1.2rem; }
-            .tiendas-grid { grid-template-columns: 1fr; }
-            .productos-grid { grid-template-columns: repeat(2, 1fr); }
-            .cta-vendedor, .cta-repartidor { flex-direction: column; align-items: stretch; text-align: center; }
-            .cta-vendedor .btn-vender, .cta-repartidor .btn-repartidor { width: 100%; justify-content: center; }
+        @media (max-width: 600px) {
+            .mercado-header h1 { font-size: 1.4rem; }
+            .tiendas-grid { grid-template-columns: 1fr; gap: 12px; }
+            .cta-box { flex-direction: column; align-items: stretch; text-align: center; padding: 20px; }
+            .cta-box .btn-accion { width: 100%; justify-content: center; }
+            .buscador-box input { padding: 12px 16px; font-size: 0.8rem; }
+            .buscador-box .btn-buscar { width: 44px; height: 44px; }
         }
     </style>
 </head>
@@ -411,37 +367,34 @@
         <div class="categorias-scroll" id="categoriasScroll"></div>
 
         <section class="productos-seccion" id="productosSeccion" hidden aria-label="Productos">
-            <div class="productos-titulo" data-clave="mercado_productos_titulo">Productos</div>
-            <div class="productos-grid" id="productosGrid"></div>
+            <div class="productos-titulo" data-clave="mercado_productos_titulo" style="font-family:Orbitron; font-size:0.9rem; color:var(--gold); margin-bottom:12px;">Productos</div>
+            <div class="productos-grid" id="productosGrid" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(200px,1fr)); gap:12px; margin-bottom:24px;"></div>
         </section>
 
         <div class="tiendas-grid" id="tiendasGrid">
-            <div class="loading-state">
-                <div class="spinner"></div>
-                <p data-clave="mercado_cargando_tiendas">Cargando tiendas...</p>
-            </div>
+            <!-- Aquí se inyectan las tiendas o el spinner -->
         </div>
 
-        <div class="cta-vendedor">
+        <div class="cta-box">
             <div class="texto">
                 <div class="titulo"><span class="simbolo">◆</span> <span data-clave="mercado_cta_vendedor_titulo">¿Tienes un negocio?</span></div>
                 <div class="subtitulo" data-clave="mercado_cta_vendedor">
                     Abre tu tienda en el Mercado y empieza a vender con cripto.
                 </div>
             </div>
-            <a href="/features/mercado/vendedor/panel.html" class="btn-vender">
+            <a href="/features/mercado/vendedor/panel.html" class="btn-accion">
                 <span class="simbolo">✦</span> <span data-clave="mercado_abrir_tienda">Abrir mi tienda</span>
             </a>
         </div>
 
-        <div class="cta-repartidor">
+        <div class="cta-box repartidor">
             <div class="texto">
                 <div class="titulo"><span class="simbolo">✦</span> <span data-clave="mercado_cta_repartidor_titulo">¿Quieres ganar dinero?</span></div>
                 <div class="subtitulo" data-clave="mercado_cta_repartidor_desc">
                     Regístrate como repartidor y empieza a ganar entregando pedidos en tu ciudad.
                 </div>
             </div>
-            <button type="button" class="btn-repartidor" onclick="irARepartidor()" id="btnCtaRepartidor">
+            <button type="button" class="btn-accion" onclick="irARepartidor()" id="btnCtaRepartidor">
                 <span class="simbolo">✦</span> <span data-clave="mercado_cta_repartidor_btn">Registrarme como repartidor</span>
             </button>
         </div>
@@ -454,19 +407,6 @@
     </div>
 
     <div class="toast" id="toast" role="alert" aria-live="polite"></div>
-
-    <div id="errorBanner" style="
-        display:none; position:fixed; top:0; left:0; right:0; z-index:99999;
-        background:#ff3366; color:#fff; padding:12px 16px; font-family:monospace;
-        font-size:0.75rem; word-break:break-word; box-shadow:0 4px 20px rgba(0,0,0,0.4);
-    ">
-        <strong data-clave="error_detectado_titulo"><span style="font-family:Orbitron,monospace;">✶</span> Error detectado:</strong>
-        <span id="errorBannerText"></span>
-        <button type="button" onclick="document.getElementById('errorBanner').style.display='none'"
-            style="float:right; background:none; border:1px solid #fff; color:#fff; border-radius:6px; padding:2px 10px; cursor:pointer;" data-clave="error_cerrar">
-            Cerrar
-        </button>
-    </div>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
     <script src="/features/shared/js/idiomas.js"></script>
@@ -498,66 +438,36 @@
     var busquedaToken = 0;
     var aplicandoTraduccion = false;
 
-    function mostrarErrorEnPantalla(mensaje) {
-        var banner = document.getElementById('errorBanner');
-        var texto = document.getElementById('errorBannerText');
-        if (banner && texto) { texto.textContent = mensaje; banner.style.display = 'block'; }
-    }
+    // Manejo de errores global
     window.addEventListener('error', function (event) {
-        mostrarErrorEnPantalla((event.message || 'Error desconocido') + ' — línea ' + (event.lineno || 0));
+        console.warn('Error capturado:', event.message);
     });
     window.addEventListener('unhandledrejection', function (event) {
-        var msg = event && event.reason && event.reason.message ? event.reason.message : String(event.reason || 'Error');
-        if (msg.indexOf('Maximum call stack size exceeded') !== -1) {
-            console.warn('Stack overflow interceptado de forma segura:', msg);
-            return;
-        }
-        mostrarErrorEnPantalla('Promesa rechazada: ' + msg);
+        console.warn('Promesa rechazada:', event.reason);
     });
-
-    function aplicarTraduccionesSeguras(contenedor) {
-        if (aplicandoTraduccion || typeof window.aplicarTraducciones !== 'function') return;
-        aplicandoTraduccion = true;
-        try {
-            window.aplicarTraducciones(contenedor);
-        } catch (e) {
-            console.warn('Error aplicando traducciones:', e);
-        } finally {
-            aplicandoTraduccion = false;
-        }
-    }
 
     function showToast(mensaje, tipo) {
         try {
             var toastEl = document.getElementById('toast');
-            if (!toastEl) { console.warn(mensaje); return; }
+            if (!toastEl) return;
             toastEl.textContent = mensaje;
             toastEl.className = 'toast show';
             if (tipo === 'error') toastEl.classList.add('error');
-            else if (tipo === 'warning') toastEl.classList.add('warning');
-            else if (tipo === 'success') toastEl.classList.add('success');
             clearTimeout(toastEl._timeout);
             toastEl._timeout = setTimeout(function() { toastEl.classList.remove('show'); }, 3000);
-        } catch (e) { console.warn('Toast error:', e); }
+        } catch (e) { console.warn(e); }
     }
 
     function escapeHTML(texto) {
         if (texto === null || texto === undefined) return '';
-        return String(texto)
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;')
-            .replace(/'/g, '&#39;');
+        return String(texto).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 
     function urlSegura(url) {
         return (typeof url === 'string' && /^https:\/\/[^\s"'<>]+$/i.test(url)) ? url : null;
     }
 
-    function formatearPrecio(n) {
-        return '$' + parseFloat(n || 0).toFixed(2);
-    }
+    function formatearPrecio(n) { return '$' + parseFloat(n || 0).toFixed(2); }
 
     function esIngles() {
         try {
@@ -569,7 +479,7 @@
     }
 
     function nombreCategoria(c) {
-        if (!c) return '';
+        if (!c) return 'General';
         if (esIngles() && c.nombre_en) return c.nombre_en;
         return c.nombre;
     }
@@ -589,27 +499,20 @@
         try {
             var ahora = new Date();
             var ahoraMin = ahora.getHours() * 60 + ahora.getMinutes();
-
             var ap = String(tienda.horario_apertura).split(':');
             var ci = String(tienda.horario_cierre).split(':');
             var apMin = parseInt(ap[0], 10) * 60 + parseInt(ap[1] || 0, 10);
             var ciMin = parseInt(ci[0], 10) * 60 + parseInt(ci[1] || 0, 10);
-
             if (isNaN(apMin) || isNaN(ciMin)) return null;
-
-            if (ciMin < apMin) {
-                return ahoraMin >= apMin || ahoraMin <= ciMin;
-            }
+            if (ciMin < apMin) return ahoraMin >= apMin || ahoraMin <= ciMin;
             return ahoraMin >= apMin && ahoraMin <= ciMin;
         } catch (e) { return null; }
     }
 
     function infoEnvio(tienda) {
         var envio = parseFloat(tienda && tienda.envio_mxn ? tienda.envio_mxn : 0);
-        if (envio > 0) {
-            return { tipo: 'app', texto: 'Envío: ' + formatearPrecio(envio), clase: 'costo' };
-        }
-        return { tipo: 'efectivo', texto: 'Envío: a coordinar', clase: '' };
+        if (envio > 0) return { tipo: 'app', texto: formatearPrecio(envio), clase: 'costo' };
+        return { tipo: 'efectivo', texto: 'A coordinar', clase: '' };
     }
 
     async function cargarUsuarioActual() {
@@ -618,196 +521,108 @@
             var session = result && result.data ? result.data.session : null;
             if (!session || !session.user) { sessionUser = null; return null; }
             sessionUser = session.user;
-            var u = await sb
-                .from('usuarios')
-                .select('nombre, handle, tokens')
-                .eq('id', session.user.id)
-                .maybeSingle();
+            var u = await sb.from('usuarios').select('nombre, handle, tokens').eq('id', session.user.id).maybeSingle();
             if (!u.error && u.data) {
                 var badge = document.getElementById('tokenBadgeCantidad');
                 if (badge) badge.textContent = u.data.tokens || 0;
             }
             return u.data || null;
-        } catch (e) {
-            console.error('Error cargando usuario:', e);
-            return null;
-        }
+        } catch (e) { return null; }
     }
 
     async function verificarEstadoRepartidor() {
-        if (!sessionUser) {
-            estadoRepartidor = 'no_logueado';
-            return null;
-        }
-
+        if (!sessionUser) { estadoRepartidor = 'no_logueado'; return null; }
         try {
-            var result = await sb
-                .from('mercado_repartidores')
-                .select('id, estado_verificacion, score_confianza, motivo_rechazo')
-                .eq('usuario_id', sessionUser.id)
-                .maybeSingle();
-
+            var result = await sb.from('mercado_repartidores').select('id, estado_verificacion').eq('usuario_id', sessionUser.id).maybeSingle();
             if (result.error) throw result.error;
-
-            if (!result.data) {
-                estadoRepartidor = 'no_registrado';
-                return null;
-            }
-
+            if (!result.data) { estadoRepartidor = 'no_registrado'; return null; }
             estadoRepartidor = result.data.estado_verificacion || 'pendiente_registro';
             return result.data;
-
-        } catch (e) {
-            console.error('Error verificando repartidor:', e);
-            estadoRepartidor = 'no_registrado';
-            return null;
-        }
+        } catch (e) { estadoRepartidor = 'no_registrado'; return null; }
     }
 
     function actualizarBotonRepartidor() {
         var btn = document.getElementById('btnSoyRepartidor');
         var btnCta = document.getElementById('btnCtaRepartidor');
         var txt = document.getElementById('txtBtnRepartidor');
-
         if (!btn || !txt) return;
-
+        
         if (estadoRepartidor === 'activo') {
             txt.textContent = 'Mi panel';
             btn.classList.add('verificado');
-            if (btnCta) {
-                btnCta.innerHTML = '<span class="simbolo" style="color:inherit;">✦</span> Ir a mi panel de repartidor';
-            }
+            if (btnCta) btnCta.innerHTML = '<span class="simbolo" style="color:inherit;">✦</span> Ir a mi panel de repartidor';
         } else if (estadoRepartidor === 'procesando' || estadoRepartidor === 'revision_manual') {
             txt.textContent = 'Ver estado';
-            if (btnCta) {
-                btnCta.innerHTML = '<span class="simbolo" style="color:inherit;">✧</span> Ver estado de verificación';
-            }
+            if (btnCta) btnCta.innerHTML = '<span class="simbolo" style="color:inherit;">✧</span> Ver estado de verificación';
         } else if (estadoRepartidor === 'rechazado') {
             txt.textContent = 'Reintentar registro';
-            if (btnCta) {
-                btnCta.innerHTML = '<span class="simbolo" style="color:inherit;">✶</span> Reintentar registro como repartidor';
-            }
+            if (btnCta) btnCta.innerHTML = '<span class="simbolo" style="color:inherit;">✶</span> Reintentar registro como repartidor';
         } else {
             txt.textContent = 'Ser repartidor';
-            if (btnCta) {
-                btnCta.innerHTML = '<span class="simbolo" style="color:inherit;">✦</span> <span data-clave="mercado_cta_repartidor_btn">Registrarme como repartidor</span>';
-            }
+            if (btnCta) btnCta.innerHTML = '<span class="simbolo" style="color:inherit;">✦</span> <span data-clave="mercado_cta_repartidor_btn">Registrarme como repartidor</span>';
         }
     }
 
     async function irARepartidor() {
         if (!sessionUser) {
             showToast('◆ Inicia sesión para ser repartidor', 'warning');
-            setTimeout(function () {
-                window.location.href = '/';
-            }, 1500);
+            setTimeout(function () { window.location.href = '/'; }, 1500);
             return;
         }
-
         await verificarEstadoRepartidor();
         actualizarBotonRepartidor();
-
-        if (estadoRepartidor === 'activo') {
-            window.location.href = '/features/mercado/repartidor/panel.html';
-        } else if (estadoRepartidor === 'procesando' || estadoRepartidor === 'revision_manual') {
-            window.location.href = '/features/mercado/repartidor/estado-verificacion.html';
-        } else if (estadoRepartidor === 'rechazado') {
-            window.location.href = '/features/mercado/repartidor/estado-verificacion.html';
-        } else {
-            window.location.href = '/features/mercado/repartidor/registro.html';
-        }
+        if (estadoRepartidor === 'activo') window.location.href = '/features/mercado/repartidor/panel.html';
+        else if (estadoRepartidor === 'procesando' || estadoRepartidor === 'revision_manual' || estadoRepartidor === 'rechazado') window.location.href = '/features/mercado/repartidor/estado-verificacion.html';
+        else window.location.href = '/features/mercado/repartidor/registro.html';
     }
 
     async function cargarCategorias() {
         try {
-            var result = await sb
-                .from('mercado_categorias')
-                .select('id, slug, nombre, nombre_en, icono, orden')
-                .eq('activa', true)
-                .order('orden', { ascending: true });
-
+            var result = await sb.from('mercado_categorias').select('id, slug, nombre, nombre_en, icono, orden').eq('activa', true).order('orden', { ascending: true });
             if (result.error) throw result.error;
             categoriasCache = Array.isArray(result.data) ? result.data : [];
             return categoriasCache;
-        } catch (e) {
-            console.error('Error cargando categorías:', e);
-            categoriasCache = [];
-            return [];
-        }
+        } catch (e) { categoriasCache = []; return []; }
     }
 
     function renderCategorias() {
         var scroll = document.getElementById('categoriasScroll');
         if (!scroll) return;
-
-        var html = '<button type="button" class="cat-btn' + (!filtroCategoria ? ' active' : '') + '" onclick="filtrarCategoria(null, this)">' +
-            '<span class="simbolo">◈</span> <span data-clave="mercado_todas">Todas</span>' +
-        '</button>';
-
+        var html = '<button type="button" class="cat-btn' + (!filtroCategoria ? ' active' : '') + '" onclick="filtrarCategoria(null, this)"><span class="simbolo">◈</span> <span data-clave="mercado_todas">Todas</span></button>';
         categoriasCache.forEach(function (c) {
             var catId = Number(c.id);
             if (!catId || isNaN(catId)) return;
             var icono = c.icono && c.icono.length <= 2 ? c.icono : '◆';
             var activa = filtroCategoria === catId ? ' active' : '';
-            html += '<button type="button" class="cat-btn' + activa + '" onclick="filtrarCategoria(' + catId + ', this)">' +
-                '<span class="simbolo">' + escapeHTML(icono) + '</span> ' +
-                escapeHTML(nombreCategoria(c)) +
-            '</button>';
+            html += '<button type="button" class="cat-btn' + activa + '" onclick="filtrarCategoria(' + catId + ', this)"><span class="simbolo">' + escapeHTML(icono) + '</span> ' + escapeHTML(nombreCategoria(c)) + '</button>';
         });
-
         scroll.innerHTML = html;
-        aplicarTraduccionesSeguras(scroll);
     }
 
     async function cargarProductos(token) {
         var seccion = document.getElementById('productosSeccion');
         var grid = document.getElementById('productosGrid');
         if (!seccion || !grid) return;
-
         var q = filtroBusqueda.replace(/[%,()*]/g, ' ').trim();
-        if (!q) {
-            seccion.hidden = true;
-            grid.innerHTML = '';
-            return;
-        }
+        if (!q) { seccion.hidden = true; grid.innerHTML = ''; return; }
 
         try {
-            var query = sb
-                .from('mercado_productos')
-                .select('id, tienda_id, categoria_id, nombre, precio_mxn, precio_promocion, stock, stock_ilimitado, fotos, destacado')
-                .eq('activo', true)
-                .ilike('nombre', '%' + q + '%')
-                .order('destacado', { ascending: false })
-                .limit(24);
-
+            var query = sb.from('mercado_productos').select('id, tienda_id, categoria_id, nombre, precio_mxn, precio_promocion, stock, stock_ilimitado, fotos, destacado').eq('activo', true).ilike('nombre', '%' + q + '%').order('destacado', { ascending: false }).limit(24);
             if (filtroCategoria) query = query.eq('categoria_id', filtroCategoria);
-
             var res = await query;
             if (res.error) throw res.error;
             if (token !== busquedaToken) return;
-
             var productos = Array.isArray(res.data) ? res.data : [];
-
             var idsTienda = Array.from(new Set(productos.map(function (p) { return p.tienda_id; }).filter(Boolean)));
             var tiendasMap = {};
             if (idsTienda.length) {
-                var rt = await sb
-                    .from('mercado_tiendas')
-                    .select('id, nombre_negocio, estado')
-                    .in('id', idsTienda)
-                    .eq('estado', 'activa');
+                var rt = await sb.from('mercado_tiendas').select('id, nombre_negocio, estado').in('id', idsTienda).eq('estado', 'activa');
                 if (rt.error) throw rt.error;
                 (rt.data || []).forEach(function (t) { tiendasMap[t.id] = t; });
             }
             if (token !== busquedaToken) return;
-
             productos = productos.filter(function (p) { return tiendasMap[p.tienda_id]; });
-
-            if (!productos.length) {
-                seccion.hidden = true;
-                grid.innerHTML = '';
-                return;
-            }
+            if (!productos.length) { seccion.hidden = true; grid.innerHTML = ''; return; }
 
             var html = '';
             productos.forEach(function (p) {
@@ -816,95 +631,61 @@
                 var precio = parseFloat(p.precio_mxn || 0);
                 var promo = p.precio_promocion !== null && p.precio_promocion !== undefined ? parseFloat(p.precio_promocion) : null;
                 var sinStock = !p.stock_ilimitado && Number(p.stock || 0) <= 0;
+                var fotoHTML = foto ? '<img src="' + escapeHTML(foto) + '" alt="" onerror="this.remove()" />' : '<span class="sin-foto" style="font-size:2rem;color:var(--gold);opacity:0.5;">◈</span>';
+                var precioHTML = (promo !== null && promo > 0 && promo < precio) ? '<s style="color:var(--text-muted);font-size:0.7rem;margin-right:6px;">' + formatearPrecio(precio) + '</s>' + formatearPrecio(promo) : formatearPrecio(precio);
 
-                var fotoHTML = foto
-                    ? '<img src="' + escapeHTML(foto) + '" alt="" onerror="this.remove()" />'
-                    : '<span class="sin-foto">◈</span>';
-
-                var precioHTML = (promo !== null && promo > 0 && promo < precio)
-                    ? '<s>' + formatearPrecio(precio) + '</s>' + formatearPrecio(promo)
-                    : formatearPrecio(precio);
-
-                html += '<a href="/features/mercado/tienda.html?id=' + Number(p.tienda_id) + '" class="producto-card">' +
-                    '<div class="foto">' + fotoHTML + '</div>' +
-                    '<div class="cuerpo">' +
-                        '<div class="nombre-prod">' + escapeHTML(p.nombre) + '</div>' +
-                        '<div class="tienda-prod">' + escapeHTML(tienda.nombre_negocio) + '</div>' +
-                        '<div class="precio-prod">' + precioHTML + '</div>' +
-                        '<div class="stock-prod' + (sinStock ? ' agotado' : '') + '">' +
-                            (sinStock ? 'Agotado' : (p.stock_ilimitado ? 'Disponible' : 'Stock: ' + Number(p.stock || 0))) +
-                        '</div>' +
+                html += '<a href="/features/mercado/tienda.html?id=' + Number(p.tienda_id) + '" style="text-decoration:none; color:inherit; display:block; background:var(--glass-bg); border:1px solid var(--glass-border); border-radius:var(--radius); overflow:hidden; transition:var(--transition);">' +
+                    '<div style="height:110px; background:var(--green-deep); display:flex; align-items:center; justify-content:center; overflow:hidden;">' + fotoHTML + '</div>' +
+                    '<div style="padding:10px 12px 12px;">' +
+                        '<div style="font-size:0.85rem; font-weight:600; margin-bottom:3px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">' + escapeHTML(p.nombre) + '</div>' +
+                        '<div style="font-size:0.65rem; color:var(--text-muted); margin-bottom:6px;">' + escapeHTML(tienda.nombre_negocio) + '</div>' +
+                        '<div style="font-family:Orbitron; font-size:0.85rem; color:var(--gold); font-weight:700;">' + precioHTML + '</div>' +
+                        '<div style="font-size:0.6rem; color:' + (sinStock ? 'var(--danger)' : 'var(--text-muted)') + '; margin-top:4px;">' + (sinStock ? 'Agotado' : (p.stock_ilimitado ? 'Disponible' : 'Stock: ' + Number(p.stock || 0))) + '</div>' +
                     '</div>' +
                 '</a>';
             });
-
             grid.innerHTML = html;
             seccion.hidden = false;
-            aplicarTraduccionesSeguras(seccion);
         } catch (e) {
-            console.error('Error buscando productos:', e);
-            if (token === busquedaToken) {
-                seccion.hidden = true;
-                grid.innerHTML = '';
-            }
+            if (token === busquedaToken) { seccion.hidden = true; grid.innerHTML = ''; }
         }
     }
 
     async function cargarTiendas(token) {
         var grid = document.getElementById('tiendasGrid');
         if (!grid) return;
-
+        // Spinner inicial moderno
         grid.innerHTML = '<div class="loading-state"><div class="spinner"></div><p data-clave="mercado_cargando_tiendas">Cargando tiendas...</p></div>';
 
         try {
-            var query = sb
-                .from('mercado_tiendas')
-                .select('id, slug, nombre_negocio, descripcion, categoria_id, logo_url, portada_url, horario_apertura, horario_cierre, acepta_delivery, acepta_pickup, nivel, activa_hasta, estado, total_pedidos, calificacion_promedio, total_resenas, envio_mxn, created_at')
-                .eq('estado', 'activa')
-                .order('calificacion_promedio', { ascending: false })
-                .order('total_pedidos', { ascending: false })
-                .limit(60);
+            var query = sb.from('mercado_tiendas').select('id, slug, nombre_negocio, descripcion, categoria_id, logo_url, portada_url, horario_apertura, horario_cierre, acepta_delivery, acepta_pickup, nivel, activa_hasta, estado, total_pedidos, calificacion_promedio, total_resenas, envio_mxn, created_at').eq('estado', 'activa').order('calificacion_promedio', { ascending: false }).order('total_pedidos', { ascending: false }).limit(60);
 
-            if (filtroCategoria) {
-                query = query.eq('categoria_id', filtroCategoria);
-            }
+            if (filtroCategoria) query = query.eq('categoria_id', filtroCategoria);
 
             var result = await query;
             if (result.error) throw result.error;
             if (token !== undefined && token !== busquedaToken) return;
 
             var lista = Array.isArray(result.data) ? result.data : [];
-
             if (filtroBusqueda) {
                 var q = filtroBusqueda.toLowerCase();
                 lista = lista.filter(function (t) {
-                    return (t.nombre_negocio || '').toLowerCase().indexOf(q) !== -1 ||
-                        (t.descripcion || '').toLowerCase().indexOf(q) !== -1;
+                    return (t.nombre_negocio || '').toLowerCase().indexOf(q) !== -1 || (t.descripcion || '').toLowerCase().indexOf(q) !== -1;
                 });
             }
-
             tiendasCache = lista;
             renderTiendas();
-
         } catch (e) {
-            console.error('Error cargando tiendas:', e);
             if (token !== undefined && token !== busquedaToken) return;
             tiendasCache = [];
-            grid.innerHTML = '<div class="empty-state">' +
-                '<span class="icon">✶</span>' +
-                '<h3>Error al cargar</h3>' +
-                '<p>' + escapeHTML(e.message || 'No se pudieron cargar las tiendas') + '</p>' +
-            '</div>';
+            grid.innerHTML = '<div class="empty-state"><span class="icon">✶</span><h3>Error al cargar</h3><p>' + escapeHTML(e.message || 'No se pudieron cargar las tiendas. Revisa tu conexión.') + '</p><button class="btn-cta" onclick="window.location.reload()">Reintentar</button></div>';
         }
     }
 
     async function cargarCatalogo() {
         busquedaToken++;
         var token = busquedaToken;
-        await Promise.allSettled([
-            cargarTiendas(token),
-            cargarProductos(token)
-        ]);
+        await Promise.allSettled([cargarTiendas(token), cargarProductos(token)]);
     }
 
     function renderTiendas() {
@@ -912,20 +693,11 @@
         if (!grid) return;
 
         if (!tiendasCache || tiendasCache.length === 0) {
-            grid.innerHTML = '<div class="empty-state">' +
-                '<span class="icon">◈</span>' +
-                '<h3 data-clave="mercado_sin_tiendas">No hay tiendas por aquí</h3>' +
-                '<p data-clave="mercado_sin_tiendas_desc">Prueba con otra categoría o búsqueda.</p>' +
-                '<a href="/features/mercado/vendedor/panel.html" class="btn-cta">' +
-                    '<span class="simbolo">✦</span> <span data-clave="mercado_se_el_primero">Sé el primero en abrir una tienda</span>' +
-                '</a>' +
-            '</div>';
-            aplicarTraduccionesSeguras(grid);
+            grid.innerHTML = '<div class="empty-state"><span class="icon">◈</span><h3 data-clave="mercado_sin_tiendas">No hay tiendas por aquí</h3><p data-clave="mercado_sin_tiendas_desc">Prueba con otra categoría o búsqueda.</p><a href="/features/mercado/vendedor/panel.html" class="btn-cta"><span class="simbolo">✦</span> <span data-clave="mercado_se_el_primero">Sé el primero en abrir una tienda</span></a></div>';
             return;
         }
 
         var html = '';
-
         tiendasCache.forEach(function (t) {
             var categoria = categoriasCache.find(function (c) { return c.id === t.categoria_id; }) || null;
             var nivel = (t.nivel || 'basico').toLowerCase();
@@ -937,67 +709,32 @@
             var logoUrl = urlSegura(t.logo_url);
             var tiendaId = Number(t.id);
 
-            var portadaHTML = portadaUrl
-                ? '<img src="' + escapeHTML(portadaUrl) + '" alt="" onerror="this.style.display=\'none\';if(this.parentElement&&!this.parentElement.querySelector(\'.emoji-fallback\')){var s=document.createElement(\'span\');s.className=\'emoji-fallback\';s.textContent=\'◈\';this.parentElement.appendChild(s);}" />'
-                : '<span class="emoji-fallback">◈</span>';
-
-            var horarioHTML = '';
-            if (abierta === true) {
-                horarioHTML = '<span class="badge-horario abierto">● Abierto</span>';
-            } else if (abierta === false) {
-                horarioHTML = '<span class="badge-horario cerrado">○ Cerrado</span>';
-            }
-
-            var logoHTML = logoUrl
-                ? '<img src="' + escapeHTML(logoUrl) + '" alt="" onerror="this.style.display=\'none\';if(this.parentElement)this.parentElement.textContent=\'◈\';" />'
-                : '◈';
-
-            var nivelHTML = '';
-            if (nivel === 'max') nivelHTML = '<span class="badge-nivel max">✪ MAX</span>';
-            else if (nivel === 'pro') nivelHTML = '<span class="badge-nivel pro">✦ PRO</span>';
-            else nivelHTML = '<span class="badge-nivel basico">● BÁSICO</span>';
-
+            var portadaHTML = portadaUrl ? '<img src="' + escapeHTML(portadaUrl) + '" alt="" onerror="this.style.display=\'none\';" />' : '<span class="emoji-fallback">◈</span>';
+            var horarioHTML = abierta === true ? '<span class="badge-horario abierto">● Abierto</span>' : (abierta === false ? '<span class="badge-horario cerrado">○ Cerrado</span>' : '');
+            var logoHTML = logoUrl ? '<img src="' + escapeHTML(logoUrl) + '" alt="" onerror="this.style.display=\'none\';this.parentElement.textContent=\'◈\';" />' : '◈';
+            var nivelHTML = nivel === 'max' ? '<span class="badge-nivel max">✪ MAX</span>' : (nivel === 'pro' ? '<span class="badge-nivel pro">✦ PRO</span>' : '<span class="badge-nivel basico">● BÁSICO</span>');
+            
             var chips = '';
             if (t.acepta_delivery) chips += '<span class="chip delivery"><span class="simbolo">◆</span> Delivery</span>';
             if (t.acepta_pickup) chips += '<span class="chip pickup"><span class="simbolo">◇</span> Recoger</span>';
 
-            var ratingHTML = totalResenas > 0
-                ? '<span class="rating"><span class="simbolo">★</span> ' + rating.toFixed(1) + ' <span style="opacity:0.6;">(' + totalResenas + ')</span></span>'
-                : '<span class="rating sin-rating"><span class="simbolo">☆</span> Sin reseñas</span>';
-
-            var envioHTML = envio.tipo === 'app'
-                ? '<span class="simbolo">◆</span> <span class="costo">' + escapeHTML(envio.texto) + '</span>'
-                : '<span class="simbolo">◈</span> <span>Envío a coordinar</span>';
-
+            var ratingHTML = totalResenas > 0 ? '<span class="rating"><span class="simbolo">★</span> ' + rating.toFixed(1) + ' <span style="opacity:0.6;">(' + totalResenas + ')</span></span>' : '<span class="rating sin-rating"><span class="simbolo">☆</span> Sin reseñas</span>';
+            var envioHTML = envio.tipo === 'app' ? '<span class="simbolo">◆</span> Envío: <span class="costo">' + escapeHTML(envio.texto) + '</span>' : '<span class="simbolo">◈</span> Envío a coordinar';
             var catIcono = categoria && categoria.icono && categoria.icono.length <= 2 ? categoria.icono : '◈';
 
             html += '<a href="/features/mercado/tienda.html?id=' + tiendaId + '" class="tienda-card">' +
-                '<div class="portada">' +
-                    portadaHTML +
-                    nivelHTML +
-                    horarioHTML +
-                '</div>' +
-                '<div class="logo-wrap">' +
-                    '<div class="logo">' + logoHTML + '</div>' +
-                '</div>' +
+                '<div class="portada">' + portadaHTML + nivelHTML + horarioHTML + '</div>' +
+                '<div class="logo-wrap"><div class="logo">' + logoHTML + '</div></div>' +
                 '<div class="info">' +
                     '<div class="nombre">' + escapeHTML(t.nombre_negocio) + '</div>' +
-                    '<div class="categoria">' +
-                        '<span class="icono-cat">' + escapeHTML(catIcono) + '</span> ' +
-                        escapeHTML(categoria ? nombreCategoria(categoria) : 'General') +
-                    '</div>' +
-                    '<div class="meta-row">' +
-                        ratingHTML +
-                        '<span class="pedidos"><span class="simbolo">✩</span> ' + (parseInt(t.total_pedidos, 10) || 0) + '</span>' +
-                    '</div>' +
+                    '<div class="categoria"><span class="icono-cat">' + escapeHTML(catIcono) + '</span> ' + escapeHTML(categoria ? nombreCategoria(categoria) : 'General') + '</div>' +
+                    '<div class="meta-row">' + ratingHTML + '<span class="pedidos"><span class="simbolo">✩</span> ' + (parseInt(t.total_pedidos, 10) || 0) + '</span></div>' +
                     (chips ? '<div class="chips">' + chips + '</div>' : '') +
                     '<div class="envio-info">' + envioHTML + '</div>' +
                 '</div>' +
             '</a>';
         });
-
         grid.innerHTML = html;
-        aplicarTraduccionesSeguras(grid);
     }
 
     function filtrarCategoria(categoriaId, btn) {
@@ -1019,24 +756,13 @@
 
     document.addEventListener('DOMContentLoaded', async function () {
         await cargarUsuarioActual();
-
         if (sessionUser) {
             await verificarEstadoRepartidor();
             actualizarBotonRepartidor();
         }
-
         await cargarCategorias();
         renderCategorias();
-
         await cargarCatalogo();
-
-        setTimeout(async function () {
-            try {
-                if (typeof window.inicializarIdiomas === 'function') {
-                    await window.inicializarIdiomas();
-                }
-            } catch (e) { console.warn('Error idiomas:', e); }
-        }, 400);
     });
 
     window.verTokens = verTokens;
