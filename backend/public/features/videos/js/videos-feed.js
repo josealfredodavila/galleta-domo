@@ -1,28 +1,29 @@
 // ================================================================
-// CSARIEL'S · VIDEOS · FEED (v4)
+// CSARIEL'S · VIDEOS · FEED (v5)
 // ================================================================
 // Carga y render del carrusel de videos.
 //
-// v4 · Explorando conectado a recomendación:
-// - La pestaña Explorando (para_ti) consume GET /api/recomendacion/feed
-//   con el token de sesión. Si falla, no hay sesión o no hay items
-//   publicados, vuelve al comportamiento anterior (tabla videos).
-// - Cada item de recomendación se vincula con su fila de videos por
-//   url_video = media_url. Así reacciones, comentarios, reportes y
-//   borrado usan el id de videos; votos y eventos usan el id de
-//   publicaciones (item_id).
-// - Eventos en lote a POST /api/recomendacion/eventos: impression
-//   (60 % visible durante 1 s), view_start, progress (50 %) y complete.
-//   Cada evento tiene event_id único; el servidor ignora repetidos.
-// - Votos «Me interesa» / «No me interesa» (votarInteres, votoDe).
+// v5 · Reacciones con el módulo compartido:
+// - La barra de reacciones del feed se monta con
+//   ReaccionesGlobal.crearBarra (mismo motor que el visor): emojis
+//   animados solo mientras están en pantalla, menú al tocar.
+// - El número de reacciones de la tarjeta sigue abriendo la hoja de
+//   resumen (videos-reacciones.js).
+// - Si el módulo compartido no está cargado, se usa la barra anterior.
+//
+// v4 · Explorando conectado a recomendación (sin cambios funcionales):
+// - Explorando consume GET /api/recomendacion/feed. Si falla, vuelve a
+//   la tabla videos.
+// - Eventos en lote a POST /api/recomendacion/eventos (impression,
+//   view_start, progress, complete) con event_id único.
+// - Votos «Me interesa» / «No me interesa».
 // - Comunidad y Puebla siguen usando la tabla videos.
-// - Respeta permitir_descarga (lo usa videos-menu.js).
 //
 // Lo que NO hace este módulo (vive en otros):
 //   navegación y observador  → videos-navegacion.js (VA.navegacion)
 //   audio y autoplay         → videos-audio.js      (VA.audio)
 //   controles que se ocultan → videos-controles.js  (VA.controles)
-//   reacciones (acciones)    → videos-reacciones.js (VA.reacciones)
+//   acciones de reacción     → videos-reacciones.js (VA.reacciones)
 // Expuesto en window.VideosApp.feed y window.cargarVideos.
 // Requiere: config, utils, sesion.
 // ================================================================
@@ -69,25 +70,19 @@
 
     /* ---------------- Estado interno (no público) ---------------- */
 
-    // Pausa automática por cámara/visibilidad, independiente de la pausa manual.
     var pausadoPorCamara = false;
-    // Reintentos por <video> para no caer en bucles.
     var MAX_REINTENTOS_RED = 2;
     var reintentosPorVideo = new WeakMap();
 
-    // Carga de videos en curso (evita consultas duplicadas).
     var cargaEnCurso = null;
     var cargaPendiente = false;
 
-    // Ciclo de render: la promesa se resuelve cuando el carrusel quedó pintado.
     var renderPromise = Promise.resolve();
     var renderResolve = null;
 
-    // Precarga por ventana.
     var ultimoIndiceVentana = -1;
     var TAM_LOTE_RENDER = 5;
 
-    // Recomendación (Explorando).
     var feedExplorandoRec = [];
     var fuenteExplorando = 'bandeja';   // 'rec' | 'bandeja'
     var explorandoListo = false;
@@ -95,7 +90,6 @@
     var rankingRec = null;
     var votosInteres = new Map();       // publicacion_id → 'interesa' | 'no_interesa'
 
-    // Eventos.
     var sesionEventosId = generarUuid();
     var tokenCache = null;
     var colaEventos = [];
@@ -115,7 +109,6 @@
         else setTimeout(fn, 0);
     }
 
-    /* Inicia un ciclo de render y libera la promesa del anterior. */
     function nuevoCicloRender() {
         if (renderResolve) renderResolve();
         var resolver = null;
@@ -124,7 +117,6 @@
         return resolver;
     }
 
-    /* Identificador único para eventos y sesión. */
     function generarUuid() {
         if (window.crypto && typeof window.crypto.randomUUID === 'function') {
             return window.crypto.randomUUID();
@@ -155,7 +147,6 @@
         }
     }
 
-    /* Token en memoria. Se actualiza en cada petición que lo necesita. */
     async function tokenSesion() {
         var s = await sesionActual();
         tokenCache = s ? s.access_token : null;
@@ -168,7 +159,6 @@
         if (RG && el) RG.aplicarMotor(el, emoji);
     }
 
-    /* Carga los votos de los videos visibles y arma los totales por emoji. */
     async function cargarReaccionesDeVideos(videoIds) {
         var sb = VA.cliente();
         if (!videoIds || videoIds.length === 0 || !sb) return;
@@ -197,7 +187,6 @@
         }
     }
 
-    /* Total de reacciones de un video. Si no hay caché, usa el contador de la fila. */
     function contarReacciones(videoId, respaldo) {
         var r = S.reaccionesCache.get(videoId);
         if (!r) return respaldo || 0;
@@ -206,14 +195,12 @@
         return total;
     }
 
-    /* Mi reacción actual a un video (o null). */
     function miReaccion(videoId) {
         if (!S.sessionUser) return null;
         return S.likeCache.get(videoId + '_' + S.sessionUser.id) || null;
     }
 
-    /* Actualiza contador, emoji y barra de las tarjetas ya pintadas,
-       sin volver a construir el carrusel. */
+    /* Actualiza contador y barra de las tarjetas ya pintadas, sin rehacer el carrusel. */
     function refrescarReacciones() {
         document.querySelectorAll('#videosContainer .video-card').forEach(function (card) {
             var id = card.dataset.videoId;
@@ -224,6 +211,13 @@
 
             var cont = document.getElementById('likeCount-' + id);
             if (cont) cont.textContent = U.formatContador(total);
+
+            /* Barra montada con el módulo compartido: se repinta desde el resumen. */
+            var montada = card._rgBarra;
+            if (montada && typeof montada.actualizar === 'function') {
+                montada.actualizar(resumenDeCache(id));
+                return;
+            }
 
             var btn = card.querySelector('.reac-btn');
             if (btn) {
@@ -244,9 +238,17 @@
         });
     }
 
+    /* Resumen de la caché con el formato que espera ReaccionesGlobal. */
+    function resumenDeCache(videoId) {
+        var r = S.reaccionesCache.get(videoId);
+        var totales = (r && r.totales) || {};
+        var total = 0;
+        Object.keys(totales).forEach(function (k) { total += totales[k] || 0; });
+        return { totales: totales, total: total, miTipo: miReaccion(videoId) };
+    }
+
     /* ---------------- Carga de videos ---------------- */
 
-    /* Punto de entrada público. Si ya hay una carga en curso, pide otra al terminar. */
     function cargarVideos() {
         if (cargaEnCurso) {
             cargaPendiente = true;
@@ -278,8 +280,6 @@
         return cargaEnCurso;
     }
 
-    /* Tabla videos: base para Comunidad, Puebla y respaldo de Explorando.
-       Pinta nada por sí sola: renderFeed decide cuándo. */
     async function cargarBandeja() {
         var sb = VA.cliente();
         if (!sb) {
@@ -319,7 +319,6 @@
         }
     }
 
-    /* Busca en videos las filas cuya url_video coincide con las dadas. */
     async function buscarVideosPorUrl(urls) {
         var sb = VA.cliente();
         if (!sb || !urls.length) return [];
@@ -341,7 +340,6 @@
         return r.data || [];
     }
 
-    /* Convierte una fila de videos + un item de recomendación en tarjeta. */
     function tarjetaDesdeRecomendacion(row, item) {
         return Object.assign({}, row, {
             usuarios: {
@@ -356,7 +354,6 @@
         });
     }
 
-    /* Pide el feed de recomendación y lo vincula con videos. Lanza si no se puede. */
     async function pedirFeedRecomendacion() {
         var token = await tokenSesion();
         if (!token) throw new Error('sin sesión');
@@ -397,7 +394,6 @@
         };
     }
 
-    /* Carga los votos del usuario para los items de recomendación visibles. */
     async function cargarVotosInteres(recIds) {
         if (!recIds.length) return;
         var s = await sesionActual();
@@ -418,7 +414,6 @@
         }
     }
 
-    /* Explorando: recomendación; si no funciona, la tabla videos. */
     async function cargarExplorando() {
         try {
             var res = await pedirFeedRecomendacion();
@@ -446,7 +441,6 @@
         rankingRec = null;
     }
 
-    /* IDs de videos para cargar reacciones, sin repetir. */
     function idsParaReacciones() {
         var vistos = new Set();
         var ids = [];
@@ -461,7 +455,6 @@
 
     /* ---------------- Filtros / pestañas ---------------- */
 
-    // Normaliza nombres de pestaña antiguos y nuevos.
     function normalizarPestana(p) {
         switch (p) {
             case 'para_ti':
@@ -524,7 +517,6 @@
         return "Sé el primero en compartir un video en Csariel's.";
     }
 
-    /* Cambia de pestaña y repinta. Lo llama videos-navegacion.js. */
     function setPestana(nueva) {
         var norm = normalizarPestana(nueva);
         if (norm === normalizarPestana(S.pestanaActiva)) return;
@@ -532,7 +524,6 @@
         renderFeed();
     }
 
-    /* Cambia el texto de búsqueda y repinta. */
     function setBusqueda(texto) {
         S.textoBusqueda = String(texto || '').trim();
         renderFeed();
@@ -544,7 +535,6 @@
         return document.getElementById('videosContainer');
     }
 
-    /* Estado de "cargando": se muestra al entrar, antes de tener datos. */
     function mostrarCargando() {
         var c = obtenerContenedor();
         if (!c || c.querySelector('.video-card')) return;
@@ -553,7 +543,6 @@
         pintarIndicador(0);
     }
 
-    /* Estado de error con botón para reintentar. */
     function pintarError() {
         var c = obtenerContenedor();
         if (!c) return;
@@ -593,7 +582,6 @@
         ind.innerHTML = html;
     }
 
-    /* Marca el punto activo sin volver a pintar todos. */
     function actualizarIndicador() {
         document.querySelectorAll('#vfIndicador .vf-punto').forEach(function (p, i) {
             var activo = i === S.indiceActivo;
@@ -604,14 +592,12 @@
 
     /* ---------------- Precarga por ventana ---------------- */
 
-    /* Asigna src desde data-src solo si el video todavía no lo tiene. */
     function asegurarSrcLigero(video) {
         if (video.getAttribute('src')) return;
         var ds = video.getAttribute('data-src');
         if (ds) video.src = ds;
     }
 
-    /* Activo: "auto". Siguiente: solo metadatos. Lejanos: sin red ni memoria. */
     function aplicarVentanaPrecarga(indiceActivo) {
         document.querySelectorAll('#videosContainer .video-card').forEach(function (card, i) {
             var video = card.querySelector('video');
@@ -638,7 +624,6 @@
         });
     }
 
-    /* Recalcula la ventana cuando el usuario desliza, una vez por frame. */
     function engancharVentanaPrecarga() {
         var c = obtenerContenedor();
         if (!c || c.dataset.precargaEnganchada === '1') return;
@@ -683,11 +668,40 @@
         return chipSonido + chipUbic;
     }
 
-    function botonReaccion(videoId, miTipo) {
+    /* Respaldo: botón simple de corazón (solo si ReaccionesGlobal no está cargado). */
+    function botonReaccionRespaldo(videoId, miTipo) {
         var id = U.escapeHTML(videoId);
         return '<button type="button" class="acc-btn reac-btn" data-video-id="' + id + '" aria-label="Reaccionar">' +
             (miTipo ? '<span class="reac-emoji emoji-actual">' + U.escapeHTML(miTipo) + '</span>' : ICONO.corazon) +
             '</button>';
+    }
+
+    /* Monta la barra de reacciones de la tarjeta con el módulo compartido.
+       Devuelve el elemento o null si el módulo no está disponible. */
+    function montarBarraReacciones(card, v) {
+        if (!RG || typeof RG.crearBarra !== 'function') return null;
+
+        var barra = RG.crearBarra({
+            client: VA.cliente(),
+            publicacionId: v._recId || null,
+            usuarioId: S.sessionUser ? S.sessionUser.id : null,
+            resumen: resumenDeCache(v.id),
+            onCambio: function (nuevoResumen) {
+                /* Mantiene la caché y el número de la tarjeta al día. */
+                var obj = { totales: nuevoResumen.totales || {} };
+                S.reaccionesCache.set(v.id, obj);
+                if (S.sessionUser) {
+                    var clave = v.id + '_' + S.sessionUser.id;
+                    if (nuevoResumen.miTipo) S.likeCache.set(clave, nuevoResumen.miTipo);
+                    else S.likeCache.delete(clave);
+                }
+                var cont = document.getElementById('likeCount-' + v.id);
+                if (cont) cont.textContent = U.formatContador(nuevoResumen.total || 0);
+            }
+        });
+
+        card._rgBarra = barra;
+        return barra.el;
     }
 
     function crearVideoCard(v, indice) {
@@ -705,17 +719,14 @@
         var titulo = U.escapeHTML(v.titulo || '');
         var desc = U.escapeHTML((v.descripcion || '').substring(0, 140));
 
-        // Solo las dos primeras tarjetas piden metadatos; el resto no hace red.
         var preload = indice < 2 ? 'metadata' : 'none';
 
         var html = '';
 
-        // Miniatura y botón de reproducir
         html += '<div class="thumbnail"><video preload="' + preload + '" playsinline webkit-playsinline data-src="' +
             videoUrl + '" data-cs-autoplay-ignorar="true"' + (poster ? ' poster="' + poster + '"' : '') + '></video>';
         html += '<div class="play-btn" role="button" aria-label="Reproducir">' + ICONO.play + '</div></div>';
 
-        // Información del autor y del video
         html += '<div class="overlay-info">';
         html += '<div class="autor-row"><div class="autor-avatar">' + avatar + '</div>' +
             '<div class="autor-nombre">@' + autorHandle + '</div></div>';
@@ -725,16 +736,20 @@
         if (chips) html += '<div class="chips">' + chips + '</div>';
         html += '</div>';
 
-        // Barra lateral: reacciones, comentarios y menú
+        /* Barra lateral. La barra de reacciones se monta después (ver abajo). */
         html += '<div class="sidebar-acciones">';
-        html += '<div class="acc-grupo">' + botonReaccion(v.id, miTipo);
+        html += '<div class="acc-grupo" data-zona="reacciones">';
+        if (!RG) html += botonReaccionRespaldo(v.id, miTipo);
         html += '<span class="acc-n" id="likeCount-' + id + '">' + U.formatContador(total) + '</span>';
-        html += '<div class="reac-barra" id="reac-' + id + '">';
-        VA.reacciones().forEach(function (e) {
-            html += '<button type="button" class="reac-op' + (miTipo === e ? ' activa' : '') +
-                '" data-e="' + e + '">' + e + '</button>';
-        });
-        html += '</div></div>';
+        if (!RG) {
+            html += '<div class="reac-barra" id="reac-' + id + '">';
+            VA.reacciones().forEach(function (e) {
+                html += '<button type="button" class="reac-op' + (miTipo === e ? ' activa' : '') +
+                    '" data-e="' + e + '">' + e + '</button>';
+            });
+            html += '</div>';
+        }
+        html += '</div>';
 
         html += '<div class="acc-grupo"><button type="button" class="acc-btn com-btn" data-video-id="' + id +
             '" aria-label="Comentarios">' + ICONO.comentario + '</button>';
@@ -744,7 +759,6 @@
             ICONO.mas + '</button></div>';
         html += '</div>';
 
-        // Barra inferior: tiempos, vistas y progreso
         html += '<div class="barra-inferior"><div class="fila-tiempo">' +
             '<span class="tiempo-actual">0:00</span>' +
             '<span class="vistas">◈ ' + U.formatContador(v.reproducciones || 0) + ' vistas</span>' +
@@ -759,6 +773,12 @@
         if (v._recId) card.dataset.recId = v._recId;
         card.innerHTML = html;
 
+        if (RG) {
+            var zona = card.querySelector('[data-zona="reacciones"]');
+            var nodoBarra = montarBarraReacciones(card, v);
+            if (zona && nodoBarra) zona.insertBefore(nodoBarra, zona.firstChild);
+        }
+
         enlazarMedios(card, v);
         enlazarBarraScrub(card);
         return card;
@@ -766,7 +786,6 @@
 
     /* ---------------- Scrub táctil/pointer de la barra de tiempo ---------------- */
 
-    /* Convierte coordenada X dentro de la barra a una proporción 0..1. */
     function calcularRatioDesdeX(barra, clientX) {
         var rect = barra.getBoundingClientRect();
         if (!rect || rect.width <= 0) return 0;
@@ -776,7 +795,6 @@
         return ratio;
     }
 
-    /* Aplica visual y lógicamente el segundo calculado. */
     function aplicarScrub(card, videoEl, barra, clientX) {
         var dur = videoEl.duration;
         if (!isFinite(dur) || dur <= 0) return;
@@ -790,9 +808,7 @@
 
         try {
             videoEl.currentTime = segundos;
-        } catch (e) {
-            // Algunos navegadores rechazan si aún no hay metadata; se ignora.
-        }
+        } catch (e) { }
     }
 
     function enlazarBarraScrub(card) {
@@ -800,7 +816,6 @@
         var videoEl = card.querySelector('video');
         if (!barra || !videoEl) return;
 
-        // Área táctil cómoda: el .barra-inferior envuelve a .barra-prog.
         var zonaTactil = card.querySelector('.barra-inferior') || barra;
         zonaTactil.style.touchAction = 'pan-y';
 
@@ -845,19 +860,20 @@
         });
     }
 
-    /* ---------------- Movimiento de emojis y eventos del <video> ---------------- */
+    /* ---------------- Eventos del <video> ---------------- */
 
     function enlazarMedios(card, v) {
-        card.querySelectorAll('.reac-op').forEach(function (op) { animarEmoji(op, op.dataset.e); });
-        var emojiBtn = card.querySelector('.reac-emoji');
-        if (emojiBtn) animarEmoji(emojiBtn, miReaccion(v.id));
+        if (!RG) {
+            card.querySelectorAll('.reac-op').forEach(function (op) { animarEmoji(op, op.dataset.e); });
+            var emojiBtn = card.querySelector('.reac-emoji');
+            if (emojiBtn) animarEmoji(emojiBtn, miReaccion(v.id));
+        }
 
         var videoEl = card.querySelector('video');
         videoEl.muted = false;
         videoEl.volume = 1;
         videoEl.removeAttribute('muted');
 
-        // timeupdate: se respeta si el usuario está haciendo scrub.
         videoEl.addEventListener('timeupdate', function () {
             if (card.dataset.scrubbing === '1') return;
             if (!videoEl.duration) return;
@@ -910,7 +926,6 @@
         if (v._recId) enlazarEventosRecomendacion(card, v, videoEl);
     }
 
-    /* Señal ligera de reproducción: evento DOM que otros módulos pueden escuchar. */
     function emitirSenal(tipo, videoId) {
         try {
             var detalle = { tipo: tipo, videoId: videoId, t: Date.now() };
@@ -922,10 +937,9 @@
                 ev.initCustomEvent('cs:video-senal', false, false, detalle);
             }
             window.dispatchEvent(ev);
-        } catch (_) { /* silencioso */ }
+        } catch (_) { }
     }
 
-    /* Recuperación básica: preserva currentTime y reintenta cargar con límite. */
     function intentarRecuperarVideo(videoEl, card, v) {
         var intentos = reintentosPorVideo.get(videoEl) || 0;
         if (intentos >= MAX_REINTENTOS_RED) return;
@@ -953,8 +967,6 @@
 
     /* ---------------- Eventos de recomendación ---------------- */
 
-    /* Eventos de reproducción (view_start, progress, complete) de una tarjeta
-       de Explorando. Cada uno se envía una sola vez por item y sesión. */
     function enlazarEventosRecomendacion(card, v, videoEl) {
         var rid = v._recId;
 
@@ -983,7 +995,6 @@
         return Number(card.dataset.indice) || 0;
     }
 
-    /* Añade un evento a la cola. Solo si el video viene de recomendación. */
     function encolarEventoRec(v, tipo, valor, posicion) {
         if (!v || !v._recId || fuenteExplorando !== 'rec') return;
 
@@ -1020,7 +1031,6 @@
         }, EVENTOS_FLUSH_MS);
     }
 
-    /* Envía un lote. Con keepalive (al ocultar la página) usa el token en memoria. */
     async function flushEventos(keepalive) {
         clearTimeout(flushTimer);
         flushTimer = null;
@@ -1035,7 +1045,6 @@
         var token = keepalive ? tokenCache : await tokenSesion();
 
         if (!token) {
-            // Sin sesión no se pueden guardar: se descartan para no crecer sin límite.
             colaEventos = [];
             return;
         }
@@ -1062,7 +1071,6 @@
         }
     }
 
-    /* Impresión: un video cuenta cuando está al menos 60 % visible durante 1 s. */
     function observarImpresiones(contenedor) {
         if (!('IntersectionObserver' in window)) return;
 
@@ -1109,12 +1117,10 @@
 
     /* ---------------- Votos «¿Te interesa?» ---------------- */
 
-    /* Voto guardado del usuario para un item de recomendación, o null. */
     function votoDe(recId) {
         return votosInteres.get(String(recId)) || null;
     }
 
-    /* voto: 'interesa' | 'no_interesa' | null (quitar voto). Devuelve true si se guardó. */
     async function votarInteres(recId, voto) {
         if (!recId) return false;
         var token = await tokenSesion();
@@ -1173,14 +1179,12 @@
         S.indiceActivo = 0;
         ultimoIndiceVentana = -1;
 
-        // Explorando: no mostrar "vacío" mientras la recomendación carga.
         if (esExplorando() && !explorandoListo && !S.textoBusqueda) {
             mostrarCargando();
             resolver();
             return;
         }
 
-        // Comunidad: no mostrar "vacío" mientras los contactos siguen cargando.
         if (normalizarPestana(S.pestanaActiva) === 'comunidad' && !S.contactosListos && !S.textoBusqueda) {
             mostrarCargando();
             resolver();
@@ -1189,7 +1193,6 @@
 
         var lista = filtrarVideos();
 
-        // Sin datos y con error: mensaje con reintento, no "No hay videos".
         if (S.errorCarga && !lista.length && !S.textoBusqueda) {
             pintarError();
             resolver();
@@ -1209,7 +1212,6 @@
 
         contenedor.classList.remove('vacio');
 
-        // Primera tarjeta de inmediato: el video activo aparece sin esperar al resto.
         contenedor.appendChild(crearVideoCard(lista[0], 0));
 
         if (lista.length === 1) {
@@ -1233,12 +1235,10 @@
         programar(pintarLote);
     }
 
-    /* Promesa que se resuelve cuando el carrusel actual terminó de pintarse. */
     function esperarRender() {
         return renderPromise;
     }
 
-    /* Busca un video por id (deep link ?v= y menú). Prefiere la fuente activa. */
     function buscarVideoPorId(id) {
         var fuentes = fuenteExplorando === 'rec'
             ? feedExplorandoRec.concat(S.videosPublicados)
@@ -1246,7 +1246,6 @@
         return fuentes.find(function (x) { return x.id === id; }) || null;
     }
 
-    /* Inserta un video recién publicado al inicio y repinta el carrusel. */
     function insertarVideoArriba(nuevoVideo) {
         if (!nuevoVideo || !nuevoVideo.id) return;
         var existente = S.videosPublicados.findIndex(function (x) { return x.id === nuevoVideo.id; });
@@ -1257,7 +1256,6 @@
 
     /* ---------------- Pausa/reanudación automática ---------------- */
 
-    /* Devuelve el <video> de la tarjeta activa, si lo hay. */
     function videoActivo() {
         var card = S.cardActiva;
         if (card && card.querySelector) {
@@ -1267,7 +1265,6 @@
         return null;
     }
 
-    /* Pausa automática: no toca la pausa manual del usuario. */
     function pausarPorCamara() {
         var video = videoActivo();
         if (!video) return;
@@ -1277,7 +1274,6 @@
         }
     }
 
-    /* Reanuda solo si la pausa fue automática. */
     function reanudarPorCamara() {
         if (!pausadoPorCamara) return;
         var video = videoActivo();
@@ -1289,7 +1285,6 @@
         }
     }
 
-    /* Hook manual: el usuario pausó/reprodujo → cancelar pausa automática. */
     function marcarPausaManual() {
         pausadoPorCamara = false;
     }
@@ -1350,6 +1345,5 @@
         marcarPausaManual: marcarPausaManual
     };
 
-    /* Contrato global: lo usan videos-publicar.js y videos-init.js. */
     window.cargarVideos = cargarVideos;
 })();
