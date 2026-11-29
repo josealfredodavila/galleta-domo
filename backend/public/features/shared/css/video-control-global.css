@@ -1,0 +1,115 @@
+/* ================================================================
+   VIDEO-CONTROL-GLOBAL.CSS · Csariel's · v1.0
+   Control de reproducción compartido (primera etapa).
+   Botón central transparente, barra de progreso y tiempo.
+   El padre debe ser position: relative (o el contenedor de la tarjeta).
+   ================================================================ */
+
+.vcg-control {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    pointer-events: none;
+}
+
+.vcg-control > * {
+    pointer-events: auto;
+}
+
+/* Botón central: transparente, solo borde fino y sombra para legibilidad. */
+.vcg-centro {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    width: 76px;
+    height: 76px;
+    border-radius: 50%;
+    border: 1.5px solid rgba(255, 255, 255, 0.45);
+    background: rgba(0, 0, 0, 0.28);
+    color: rgba(255, 255, 255, 0.92);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    box-shadow: none;
+    opacity: 0.9;
+    transition: opacity 0.25s ease, transform 0.15s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.vcg-centro:active {
+    transform: translate(-50%, -50%) scale(0.94);
+}
+
+.vcg-centro svg {
+    filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.6));
+}
+
+/* Barra de progreso y tiempo en la parte inferior. */
+.vcg-barra {
+    position: absolute;
+    left: 14px;
+    right: 14px;
+    bottom: 26px;
+    height: 26px;
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+    touch-action: none;
+    transition: opacity 0.25s ease;
+}
+
+.vcg-barra::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 3px;
+    margin-top: -1.5px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.18);
+}
+
+.vcg-progreso {
+    position: absolute;
+    left: 0;
+    top: 50%;
+    height: 3px;
+    margin-top: -1.5px;
+    width: 0;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.85);
+    pointer-events: none;
+    box-shadow: 0 0 6px rgba(255, 255, 255, 0.3);
+}
+
+.vcg-tiempo {
+    position: absolute;
+    left: 14px;
+    bottom: 4px;
+    font-family: ui-monospace, monospace;
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.8);
+    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+    pointer-events: none;
+    transition: opacity 0.25s ease;
+}
+
+/* Se desvanece mientras el video reproduce y el usuario no interactúa. */
+.vcg-control.vcg-oculto .vcg-centro,
+.vcg-control.vcg-oculto .vcg-barra,
+.vcg-control.vcg-oculto .vcg-tiempo {
+    opacity: 0;
+    pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .vcg-centro,
+    .vcg-barra,
+    .vcg-tiempo {
+        transition: none;
+    }
+}
