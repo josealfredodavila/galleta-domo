@@ -1,17 +1,16 @@
 // ================================================================
-// MENSAJES · ESTADOS (HISTORIAS) v4.7 · MÓDULO 5 DE 8
+// MENSAJES · ESTADOS (HISTORIAS) v4.8 · MÓDULO 5 DE 8
 // Ruta: backend/public/features/mensajes/js/mensajes-estados.js
 // Depende de: mensajes-core.js
 //
-// ACTUALIZACIÓN v4.7:
-// - Botón "Comentar" conectado: cualquier visor (no dueño) puede
-//   comentar la historia. Pausa el video mientras escribe y lo reanuda.
-// - Mensajes de error del servidor traducidos al español.
-// - Eliminar: el borrado confirma por número de filas (count) en vez de
-//   leer la fila de vuelta. Ya no da falso error si la historia sí se
-//   borró. Solo se recarga la rueda una vez.
-// - Se mantiene todo lo demás: vistas, comentarios del dueño, publicación,
-//   nombres reales y gestos del visor.
+// ACTUALIZACIÓN v4.8:
+// - Auto-ocultado en 2 segundos de la barra de progreso/tiempo/volumen
+//   y acciones inferiores (Vistas / Eliminar / Comentar) al iniciar
+//   la reproducción; reaparecen al tocar y reinician su temporizador.
+// - Botón central compacto de Play/Pausa centrado (no ocupa toda la
+//   pantalla) sincronizado con la reproducción del video.
+// - Se mantiene todo lo demás intacto: vistas, comentarios,
+//   publicación, borrado, nombres reales y gestos del visor.
 // ================================================================
 
 'use strict';
@@ -47,6 +46,8 @@ const ESTADOS_VIGENCIA_MS =
         ? ESTADOS_TTL_MS
         : 86400000;
 
+const ESTADOS_AUTO_HIDE_MS = 2000;
+
 const ICO_PLAY = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>';
 
 const ICO_PAUSA = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>';
@@ -59,6 +60,8 @@ let estadosCache = [];
 let estadoActualUserId = null;
 let estadoActualIndex = 0;
 let estadoTimer = null;
+let estadoAutoOcultarTimer = null;
+let estadoControlesVisibles = true;
 let estadoProgresoActual = 0;
 let estadoPausado = false;
 let estadoVisorGen = 0;
@@ -247,6 +250,185 @@ function mensajeErrorEstado(e, contexto) {
     if (llave) return mapa[llave];
 
     return msg || (contexto || 'Ocurrió un error.');
+}
+
+/* ================================================================
+   CONTROLES COMPACTOS CENTRADOS Y AUTO-OCULTADO (2s)
+================================================================ */
+
+function cancelarAutoOcultarControles() {
+    if (estadoAutoOcultarTimer) {
+        clearTimeout(estadoAutoOcultarTimer);
+        estadoAutoOcultarTimer = null;
+    }
+}
+
+function estaVideoRealmentePausado() {
+    const v = $('evVideo');
+    if (!estadoVideoActivo || !v) return estadoPausado;
+    return !!(v.paused || estadoVideoPausadoPorUsuario || estadoPausado);
+}
+
+function asegurarBotonCentroPlayPausa() {
+    const visor = $('estadoViewer');
+    if (!visor) return null;
+
+    let btn = $('evCenterPlayBtn');
+    if (!btn) {
+        btn = document.createElement('button');
+        btn.id = 'evCenterPlayBtn';
+        btn.type = 'button';
+        btn.className = 'ev-center-play-btn';
+        btn.setAttribute('aria-label', 'Reproducir o pausar');
+
+        btn.style.position = 'absolute';
+        btn.style.left = '50%';
+        btn.style.top = '50%';
+        btn.style.transform = 'translate(-50%, -50%)';
+        btn.style.zIndex = '25';
+        btn.style.width = '50px';
+        btn.style.height = '50px';
+        btn.style.minWidth = '50px';
+        btn.style.maxWidth = '50px';
+        btn.style.minHeight = '50px';
+        btn.style.maxHeight = '50px';
+        btn.style.borderRadius = '999px';
+        btn.style.display = 'inline-flex';
+        btn.style.alignItems = 'center';
+        btn.style.justifyContent = 'center';
+        btn.style.padding = '0';
+        btn.style.border = '1px solid rgba(255,255,255,0.28)';
+        btn.style.background = 'rgba(15, 18, 26, 0.68)';
+        btn.style.color = '#ffffff';
+        btn.style.backdropFilter = 'blur(8px)';
+        btn.style.boxShadow = '0 6px 20px rgba(0,0,0,0.35)';
+        btn.style.cursor = 'pointer';
+        btn.style.transition = 'opacity 0.2s ease, transform 0.15s ease';
+
+        btn.addEventListener('click', e => {
+            e.preventDefault();
+            e.stopPropagation();
+
+            if (!estadoVideoActivo) return;
+
+            const v = $('evVideo');
+            const estabaPausado = !!(v && v.paused);
+
+            alternarVideo();
+
+            if (estabaPausado) {
+                mostrarControlesVisor(true);
+            } else {
+                mostrarControlesVisor(false);
+            }
+        });
+
+        visor.appendChild(btn);
+    }
+
+    return btn;
+}
+
+function sincronizarBotonCentroPlayPausa() {
+    const btn = asegurarBotonCentroPlayPausa();
+    if (!btn) return;
+
+    if (!estadoVideoActivo) {
+        btn.style.display = 'none';
+        btn.style.opacity = '0';
+        btn.style.pointerEvents = 'none';
+        return;
+    }
+
+    const v = $('evVideo');
+    const pausado = !!(v && v.paused);
+
+    btn.innerHTML = pausado ? ICO_PLAY : ICO_PAUSA;
+    btn.setAttribute(
+        'aria-label',
+        pausado ? 'Reproducir video' : 'Pausar video'
+    );
+
+    const visible = estadoControlesVisibles || pausado;
+
+    btn.style.display = 'inline-flex';
+    btn.style.opacity = visible ? '1' : '0';
+    btn.style.pointerEvents = visible ? 'auto' : 'none';
+}
+
+function aplicarVisibilidadControlesInferiores(visible) {
+    estadoControlesVisibles = !!visible;
+
+    const elementosInferiores = [
+        $('evVideoBar'),
+        $('evVistas'),
+        $('evEliminar'),
+        $('evComentar')
+    ];
+
+    elementosInferiores.forEach(el => {
+        if (!el) return;
+        if (el.classList.contains('hidden')) {
+            el.style.opacity = '';
+            el.style.pointerEvents = '';
+            el.style.visibility = '';
+            return;
+        }
+        el.style.transition = 'opacity 0.22s ease';
+        el.style.opacity = visible ? '1' : '0';
+        el.style.pointerEvents = visible ? 'auto' : 'none';
+        el.style.visibility = visible ? 'visible' : 'hidden';
+    });
+
+    const foot = document.querySelector('#estadoViewer .estado-viewer-foot');
+    if (foot) {
+        const tieneAccionVisible = !!(
+            ($('evVistas') && !$('evVistas').classList.contains('hidden')) ||
+            ($('evEliminar') && !$('evEliminar').classList.contains('hidden')) ||
+            ($('evComentar') && !$('evComentar').classList.contains('hidden'))
+        );
+        if (tieneAccionVisible) {
+            foot.style.transition = 'opacity 0.22s ease';
+            foot.style.opacity = visible ? '1' : '0';
+            foot.style.pointerEvents = visible ? 'auto' : 'none';
+        }
+    }
+
+    sincronizarBotonCentroPlayPausa();
+}
+
+function programarAutoOcultarControles(delayMs) {
+    cancelarAutoOcultarControles();
+
+    const espera = (typeof delayMs === 'number' && delayMs >= 0)
+        ? delayMs
+        : ESTADOS_AUTO_HIDE_MS;
+
+    const genActual = estadoVisorGen;
+
+    estadoAutoOcultarTimer = setTimeout(() => {
+        if (genActual !== estadoVisorGen) return;
+
+        const visor = $('estadoViewer');
+        if (!visor || !visor.classList.contains('show')) return;
+
+        if (estaVideoRealmentePausado()) {
+            aplicarVisibilidadControlesInferiores(true);
+            return;
+        }
+
+        aplicarVisibilidadControlesInferiores(false);
+    }, espera);
+}
+
+function mostrarControlesVisor(autoOcultar) {
+    aplicarVisibilidadControlesInferiores(true);
+
+    if (autoOcultar !== false && !estaVideoRealmentePausado()) {
+        programarAutoOcultarControles(ESTADOS_AUTO_HIDE_MS);
+    } else {
+        cancelarAutoOcultarControles();
+    }
 }
 
 /* ================================================================
@@ -917,6 +1099,7 @@ function forzarCierreVisor() {
     estadoVisorGen++;
 
     detenerTemporizador();
+    cancelarAutoOcultarControles();
     detenerVideo();
 
     const visor = $('estadoViewer');
@@ -925,10 +1108,12 @@ function forzarCierreVisor() {
 
     estadoPausado = false;
     estadoVideoPausadoPorUsuario = false;
+    estadoControlesVisibles = true;
     estadoActualUserId = null;
     estadoActualIndex = 0;
     estadoProgresoActual = 0;
 
+    sincronizarBotonCentroPlayPausa();
     actualizarBarra(0);
 }
 
@@ -967,12 +1152,17 @@ function alternarVideo() {
     if (v.paused) {
 
         estadoVideoPausadoPorUsuario = false;
+        estadoPausado = false;
         reproducirVideo();
+        sincronizarBotonCentroPlayPausa();
+        programarAutoOcultarControles(ESTADOS_AUTO_HIDE_MS);
 
     } else {
 
         estadoVideoPausadoPorUsuario = true;
         v.pause();
+        cancelarAutoOcultarControles();
+        mostrarControlesVisor(false);
     }
 }
 
@@ -997,6 +1187,8 @@ function abrirEstadoUsuario(uid) {
     const visor = $('estadoViewer');
 
     if (visor) visor.classList.add('show');
+
+    asegurarBotonCentroPlayPausa();
 
     mostrarEstadoActual();
 }
@@ -1053,6 +1245,7 @@ async function mostrarEstadoActual() {
     const gen = ++estadoVisorGen;
 
     detenerTemporizador();
+    cancelarAutoOcultarControles();
     detenerVideo();
 
     try {
@@ -1206,6 +1399,9 @@ async function mostrarEstadoActual() {
             registrarVistaEstado(estado.id);
         }
 
+        /* Oculta barra de progreso/tiempo/volumen/acciones en 2 segundos */
+        mostrarControlesVisor(true);
+
         if (!esVideo) {
             iniciarTemporizadorImagen(gen);
         }
@@ -1337,12 +1533,15 @@ function activarPausaEstado() {
     if (!visor || !visor.classList.contains('show')) return;
 
     estadoPausado = true;
+    cancelarAutoOcultarControles();
 
     const v = $('evVideo');
 
     if (estadoVideoActivo && v && !v.paused) {
         v.pause();
     }
+
+    mostrarControlesVisor(false);
 }
 
 function desactivarPausaEstado() {
@@ -1357,6 +1556,9 @@ function desactivarPausaEstado() {
 
         reproducirVideo();
     }
+
+    sincronizarBotonCentroPlayPausa();
+    programarAutoOcultarControles(ESTADOS_AUTO_HIDE_MS);
 }
 
 /* ================================================================
@@ -1368,7 +1570,7 @@ function ignorarGesto(target) {
         target &&
         target.closest &&
         target.closest(
-            'button, #evSeek, .estado-viewer-header, .estado-viewer-foot, .estado-viewer-videobar, .estado-viewer-nav'
+            'button, #evSeek, #evCenterPlayBtn, .estado-viewer-header, .estado-viewer-foot, .estado-viewer-videobar, .estado-viewer-nav'
         )
     );
 }
@@ -1379,6 +1581,8 @@ function instalarGestos() {
     if (!visor || estadoGestosListos) return;
 
     estadoGestosListos = true;
+
+    asegurarBotonCentroPlayPausa();
 
     let x0 = 0;
     let y0 = 0;
@@ -1428,6 +1632,10 @@ function instalarGestos() {
             dt < 450
         ) {
 
+            /* Al tocar el visor, se muestran los controles y se reinicia
+               su temporizador de 2 segundos para volver a ocultarse. */
+            mostrarControlesVisor(true);
+
             const ancho = visor.clientWidth ||
                 window.innerWidth;
 
@@ -1440,8 +1648,6 @@ function instalarGestos() {
                 anteriorEstado();
             } else if (rel > 0.68) {
                 siguienteEstado();
-            } else {
-                alternarVideo();
             }
         }
     });
@@ -1460,6 +1666,8 @@ function pintarIconoPlay() {
             ? ICO_PLAY
             : ICO_PAUSA;
     }
+
+    sincronizarBotonCentroPlayPausa();
 }
 
 function pintarIconoVolumen() {
@@ -1500,6 +1708,8 @@ function instalarControlesVideo() {
     v.playsInline = true;
     v.preload = 'auto';
 
+    asegurarBotonCentroPlayPausa();
+
     v.addEventListener('timeupdate', () => {
 
         if (
@@ -1530,9 +1740,23 @@ function instalarControlesVideo() {
         siguienteEstado();
     });
 
-    v.addEventListener('play', pintarIconoPlay);
-    v.addEventListener('pause', pintarIconoPlay);
-    v.addEventListener('volumechange', pintarIconoVolumen);
+    v.addEventListener('play', () => {
+        pintarIconoPlay();
+        if (!estadoVideoPausadoPorUsuario && !estadoPausado) {
+            programarAutoOcultarControles(ESTADOS_AUTO_HIDE_MS);
+        }
+    });
+
+    v.addEventListener('pause', () => {
+        pintarIconoPlay();
+        cancelarAutoOcultarControles();
+        mostrarControlesVisor(false);
+    });
+
+    v.addEventListener('volumechange', () => {
+        pintarIconoVolumen();
+        mostrarControlesVisor(true);
+    });
 
     const play = $('evPlay');
 
@@ -1549,6 +1773,7 @@ function instalarControlesVideo() {
         mute.addEventListener('click', e => {
             e.stopPropagation();
             v.muted = !v.muted;
+            mostrarControlesVisor(true);
         });
     }
 
@@ -1589,6 +1814,8 @@ function instalarControlesVideo() {
             e.stopPropagation();
 
             arrastrando = true;
+            cancelarAutoOcultarControles();
+            aplicarVisibilidadControlesInferiores(true);
 
             try {
                 seek.setPointerCapture(e.pointerId);
@@ -1606,10 +1833,12 @@ function instalarControlesVideo() {
 
         seek.addEventListener('pointerup', () => {
             arrastrando = false;
+            programarAutoOcultarControles(ESTADOS_AUTO_HIDE_MS);
         });
 
         seek.addEventListener('pointercancel', () => {
             arrastrando = false;
+            programarAutoOcultarControles(ESTADOS_AUTO_HIDE_MS);
         });
     }
 }
@@ -1641,6 +1870,7 @@ async function abrirPanelEstado(estadoId, tab) {
     if (!modal || !lista) return;
 
     estadoPausado = true;
+    cancelarAutoOcultarControles();
 
     const v = $('evVideo');
 
@@ -1905,6 +2135,9 @@ function cerrarVistasModal() {
     ) {
         reproducirVideo();
     }
+
+    sincronizarBotonCentroPlayPausa();
+    programarAutoOcultarControles(ESTADOS_AUTO_HIDE_MS);
 }
 
 /* ================================================================
@@ -1935,6 +2168,7 @@ function instalarAccionComentarEstado() {
 
         /* Pausa la historia mientras el visor escribe el comentario. */
         estadoPausado = true;
+        cancelarAutoOcultarControles();
 
         const v = $('evVideo');
 
@@ -1950,6 +2184,9 @@ function instalarAccionComentarEstado() {
             if (estadoVideoActivo && !estadoVideoPausadoPorUsuario) {
                 reproducirVideo();
             }
+
+            sincronizarBotonCentroPlayPausa();
+            programarAutoOcultarControles(ESTADOS_AUTO_HIDE_MS);
         }
     });
 }
@@ -2083,6 +2320,8 @@ async function eliminarHistoriaMensajes(estadoId) {
 
     estadoEliminando = true;
     estadoEliminandoId = estadoId;
+    cancelarAutoOcultarControles();
+    aplicarVisibilidadControlesInferiores(true);
 
     const btn = $('evEliminar');
 
@@ -2101,7 +2340,10 @@ async function eliminarHistoriaMensajes(estadoId) {
             danger: true
         });
 
-        if (!ok) return;
+        if (!ok) {
+            programarAutoOcultarControles(ESTADOS_AUTO_HIDE_MS);
+            return;
+        }
 
         /* count: 'exact' confirma el borrado por número de filas, sin
            depender de leer la fila de vuelta. */
@@ -2896,5 +3138,5 @@ if (document.readyState === 'loading') {
 }
 
 // ================================================================
-// FIN · MENSAJES · ESTADOS v4.7
+// FIN · MENSAJES · ESTADOS v4.8
 // ================================================================
