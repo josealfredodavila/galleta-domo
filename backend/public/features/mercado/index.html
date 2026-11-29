@@ -6,28 +6,33 @@
     <title>Mercado · Csariel's</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Orbitron:wght@500;700&display=swap" rel="stylesheet">
+    
+    <script src="/features/shared/js/apariencia-global.js"></script>
+
     <style>
         :root {
             --bg: #ffffff;
-            --surface: #f7f8fa;
-            --surface-soft: #fff5ef;
+            --surface: #f8f9fa;
+            --surface-soft: #f0fdf4;
             --white: #ffffff;
-            --text-main: #18181b;
-            --text-secondary: #52525b;
-            --text-muted: #71717a;
-            --orange: #ff5c00;
-            --orange-hover: #e65300;
-            --orange-light: #fff1e8;
-            --green: #009e5c;
-            --green-light: #e6f7ef;
+            --text-main: #1a2332;
+            --text-secondary: #4a5568;
+            --text-muted: #718096;
+            
+            /* Colores de Marca Csariel's */
+            --brand: #D4AF37;
+            --brand-hover: #b8923a;
+            --brand-light: #fdf8e8;
+            --green-deep: #0F2D1A;
+            
             --border: #eceef2;
             --radius-sm: 8px;
             --radius-md: 12px;
             --radius-lg: 16px;
             --radius-pill: 999px;
             --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.05);
-            --shadow-btn: 0 4px 12px rgba(255, 92, 0, 0.28);
+            --shadow-btn: 0 4px 12px rgba(212, 175, 55, 0.28);
         }
 
         * {
@@ -45,14 +50,8 @@
             line-height: 1.4;
         }
 
-        a {
-            text-decoration: none;
-            color: inherit;
-        }
-
-        button {
-            font-family: inherit;
-        }
+        a { text-decoration: none; color: inherit; }
+        button { font-family: inherit; }
 
         /* Header App Style */
         .app-header {
@@ -68,25 +67,26 @@
         }
 
         .logo {
+            font-family: 'Orbitron', sans-serif;
             font-weight: 800;
             font-size: 1.15rem;
             letter-spacing: -0.02em;
             display: flex;
             align-items: center;
             gap: 6px;
+            color: var(--green-deep);
         }
 
-        .logo span {
-            color: var(--orange);
-        }
+        .logo span { color: var(--brand); }
 
         .token-badge {
-            background: var(--orange-light);
-            color: var(--orange);
+            background: var(--brand-light);
+            color: var(--brand);
             padding: 6px 12px;
             border-radius: var(--radius-pill);
             font-weight: 700;
             font-size: 0.78rem;
+            border: 1px solid rgba(212, 175, 55, 0.2);
         }
 
         /* Nav Horizontal */
@@ -100,9 +100,7 @@
             scrollbar-width: none;
         }
 
-        .nav-scroll::-webkit-scrollbar {
-            display: none;
-        }
+        .nav-scroll::-webkit-scrollbar { display: none; }
 
         .nav-scroll a {
             font-size: 0.88rem;
@@ -114,8 +112,8 @@
         }
 
         .nav-scroll a.active {
-            color: var(--orange);
-            border-bottom-color: var(--orange);
+            color: var(--brand);
+            border-bottom-color: var(--brand);
         }
 
         .main-container {
@@ -124,7 +122,7 @@
             padding: 16px;
         }
 
-        /* Botones Rápidos (Mis pedidos, etc) */
+        /* Botones Rápidos */
         .quick-actions {
             display: flex;
             gap: 10px;
@@ -132,10 +130,7 @@
             margin-bottom: 16px;
             scrollbar-width: none;
         }
-
-        .quick-actions::-webkit-scrollbar {
-            display: none;
-        }
+        .quick-actions::-webkit-scrollbar { display: none; }
 
         .quick-btn {
             background: var(--white);
@@ -152,10 +147,7 @@
             transition: border-color 0.15s ease, background 0.15s ease;
         }
 
-        .quick-btn:hover {
-            border-color: #d4d4d8;
-            background: var(--surface);
-        }
+        .quick-btn:hover { border-color: var(--brand); background: var(--surface); }
 
         .quick-btn.purple {
             border-color: #e9d5ff;
@@ -182,14 +174,7 @@
             transition: border-color 0.15s ease, background 0.15s ease;
         }
 
-        .search-box input::placeholder {
-            color: var(--text-muted);
-        }
-
-        .search-box input:focus {
-            border-color: var(--orange);
-            background: var(--white);
-        }
+        .search-box input:focus { border-color: var(--brand); background: var(--white); }
 
         .btn-search {
             width: 46px;
@@ -202,7 +187,7 @@
             justify-content: center;
             cursor: pointer;
             font-size: 1rem;
-            color: var(--text-main);
+            color: var(--brand);
             flex-shrink: 0;
         }
 
@@ -215,10 +200,7 @@
             margin-bottom: 18px;
             scrollbar-width: none;
         }
-
-        .cat-scroll::-webkit-scrollbar {
-            display: none;
-        }
+        .cat-scroll::-webkit-scrollbar { display: none; }
 
         .cat-pill {
             padding: 8px 14px;
@@ -234,196 +216,109 @@
         }
 
         .cat-pill.active {
-            background: var(--text-main);
+            background: var(--green-deep);
             color: var(--white);
-            border-color: var(--text-main);
+            border-color: var(--green-deep);
         }
 
-        /* Portada y Perfil de Tienda (Estilo App Real) */
+        /* Grid de Tiendas (Reemplaza la tienda única de Géminis) */
+        .stores-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+            gap: 16px;
+            margin-bottom: 24px;
+        }
+
         .store-card {
             background: var(--white);
             border: 1px solid var(--border);
             border-radius: var(--radius-lg);
             overflow: hidden;
-            margin-bottom: 24px;
             box-shadow: var(--shadow-sm);
+            transition: transform 0.2s, box-shadow 0.2s;
+            display: flex;
+            flex-direction: column;
         }
+
+        .store-card:hover { transform: translateY(-3px); box-shadow: 0 6px 16px rgba(0,0,0,0.08); }
 
         .store-cover-wrap {
             position: relative;
-            height: 175px;
-            background: #18181b;
+            height: 120px;
+            background: var(--green-deep);
             overflow: hidden;
         }
 
-        .store-cover-wrap img {
-            width: 100%;
-            height: 100%;
-            object-fit: cover;
-            display: block;
-        }
+        .store-cover-wrap img { width: 100%; height: 100%; object-fit: cover; }
 
-        .store-badge-new {
+        .store-logo-overlap {
             position: absolute;
-            bottom: 12px;
-            left: 12px;
-            background: var(--green);
-            color: var(--white);
-            font-size: 0.75rem;
-            font-weight: 700;
-            padding: 4px 10px;
-            border-radius: var(--radius-sm);
+            bottom: -20px;
+            left: 16px;
+            width: 56px;
+            height: 56px;
+            border-radius: 14px;
+            border: 3px solid var(--white);
+            background: var(--white);
+            object-fit: cover;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+            z-index: 2;
         }
 
-        .store-top-actions {
+        .store-badge-horario {
             position: absolute;
             top: 12px;
             right: 12px;
-            display: flex;
-            gap: 8px;
-        }
-
-        .icon-circle-btn {
-            width: 34px;
-            height: 34px;
-            border-radius: var(--radius-pill);
-            background: rgba(24, 24, 27, 0.65);
-            backdrop-filter: blur(6px);
+            background: #10b981;
             color: var(--white);
-            border: none;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 0.9rem;
-            cursor: pointer;
+            font-size: 0.65rem;
+            font-weight: 700;
+            padding: 3px 8px;
+            border-radius: 6px;
         }
+        .store-badge-horario.cerrado { background: #ef4444; }
 
         .store-body {
-            padding: 14px 16px 16px;
-        }
-
-        .store-header-row {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-            margin-bottom: 14px;
-        }
-
-        .store-avatar {
-            width: 52px;
-            height: 52px;
-            border-radius: var(--radius-md);
-            object-fit: cover;
-            border: 1px solid var(--border);
-            flex-shrink: 0;
-            background: var(--surface);
-        }
-
-        .store-meta {
+            padding: 28px 16px 16px;
             flex: 1;
-            min-width: 0;
+            display: flex;
+            flex-direction: column;
         }
 
         .store-title {
-            font-size: 1.15rem;
+            font-size: 1.05rem;
             font-weight: 800;
-            letter-spacing: -0.02em;
             color: var(--text-main);
+            margin-bottom: 2px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
 
         .store-sub {
-            font-size: 0.82rem;
+            font-size: 0.78rem;
             color: var(--text-muted);
             display: flex;
             align-items: center;
             gap: 6px;
-            flex-wrap: wrap;
-            margin-top: 2px;
+            margin-bottom: 10px;
         }
 
-        .store-rating {
-            color: var(--text-main);
-            font-weight: 700;
-        }
-
-        /* Switch Entrega a domicilio / Recolección */
-        .delivery-mode-bar {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            background: var(--surface);
-            padding: 4px;
-            border-radius: var(--radius-md);
-            margin-bottom: 12px;
-        }
-
-        .mode-btn {
-            border: none;
-            background: transparent;
-            padding: 8px 12px;
-            border-radius: var(--radius-sm);
-            font-size: 0.84rem;
-            font-weight: 700;
-            color: var(--text-muted);
-            cursor: pointer;
-            transition: all 0.15s ease;
-        }
-
-        .mode-btn.active {
-            background: var(--white);
-            color: var(--text-main);
-            box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
-        }
+        .store-rating { color: var(--text-main); font-weight: 700; }
 
         .delivery-meta-row {
             display: flex;
             justify-content: space-between;
             align-items: center;
-            font-size: 0.86rem;
-            font-weight: 700;
-            color: var(--text-main);
-            padding: 4px 2px 12px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            color: var(--text-muted);
+            border-top: 1px solid var(--border);
+            padding-top: 10px;
+            margin-top: auto;
         }
 
-        .promo-banner-strip {
-            background: var(--surface-soft);
-            border: 1px solid #ffe2d1;
-            border-radius: var(--radius-md);
-            padding: 10px 12px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 10px;
-        }
-
-        .promo-banner-text strong {
-            display: block;
-            font-size: 0.85rem;
-            font-weight: 800;
-            color: var(--orange);
-        }
-
-        .promo-banner-text span {
-            font-size: 0.76rem;
-            color: var(--text-secondary);
-        }
-
-        .promo-banner-btn {
-            background: var(--orange);
-            color: var(--white);
-            border: none;
-            border-radius: var(--radius-pill);
-            padding: 7px 14px;
-            font-size: 0.78rem;
-            font-weight: 700;
-            cursor: pointer;
-            white-space: nowrap;
-        }
-
-        /* Secciones del Menú */
-        .menu-section {
-            margin-bottom: 28px;
-        }
-
+        /* Grid de Productos / Promociones */
         .section-heading {
             font-size: 1.15rem;
             font-weight: 800;
@@ -432,77 +327,6 @@
             margin-bottom: 14px;
         }
 
-        /* Cuadrícula de Promociones (3 columnas tipo app) */
-        .promo-grid {
-            display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 12px;
-        }
-
-        .promo-card {
-            background: var(--white);
-            border-radius: var(--radius-md);
-            display: flex;
-            flex-direction: column;
-        }
-
-        .promo-img-box {
-            position: relative;
-            aspect-ratio: 1 / 1;
-            border-radius: var(--radius-md);
-            overflow: hidden;
-            background: var(--surface);
-            margin-bottom: 8px;
-        }
-
-        .promo-img-box img {
-            width: 100%;
-            height: 100%;
-            object-fit: cover;
-            display: block;
-        }
-
-        .add-btn-floating {
-            position: absolute;
-            right: 8px;
-            bottom: 8px;
-            width: 30px;
-            height: 30px;
-            border-radius: var(--radius-pill);
-            background: var(--orange);
-            color: var(--white);
-            border: 2px solid var(--white);
-            font-size: 1.1rem;
-            font-weight: 700;
-            line-height: 1;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            cursor: pointer;
-            box-shadow: var(--shadow-btn);
-            transition: transform 0.12s ease, background 0.15s ease;
-        }
-
-        .add-btn-floating:hover {
-            background: var(--orange-hover);
-        }
-
-        .add-btn-floating:active {
-            transform: scale(0.92);
-        }
-
-        .promo-title {
-            font-size: 0.84rem;
-            font-weight: 700;
-            color: var(--text-main);
-            margin-bottom: 4px;
-            display: -webkit-box;
-            -webkit-line-clamp: 2;
-            -webkit-box-orient: vertical;
-            overflow: hidden;
-        }
-
-        /* Lista de Platillos (Estilo limpio de referencia) */
         .product-list {
             display: flex;
             flex-direction: column;
@@ -517,14 +341,9 @@
             border-bottom: 1px solid var(--border);
         }
 
-        .product-row:last-child {
-            border-bottom: none;
-        }
+        .product-row:last-child { border-bottom: none; }
 
-        .product-info {
-            flex: 1;
-            min-width: 0;
-        }
+        .product-info { flex: 1; min-width: 0; }
 
         .product-name {
             font-size: 0.96rem;
@@ -543,14 +362,6 @@
             overflow: hidden;
         }
 
-        .product-tag-fav {
-            display: inline-block;
-            font-size: 0.74rem;
-            font-weight: 700;
-            color: var(--green);
-            margin-bottom: 6px;
-        }
-
         .price-block {
             display: flex;
             flex-direction: column;
@@ -561,7 +372,7 @@
         .price-current {
             font-size: 0.94rem;
             font-weight: 800;
-            color: var(--orange);
+            color: var(--brand);
         }
 
         .price-old {
@@ -573,8 +384,8 @@
         .discount-pill {
             margin-top: 3px;
             display: inline-block;
-            background: var(--orange-light);
-            color: var(--orange);
+            background: var(--brand-light);
+            color: var(--brand);
             font-size: 0.7rem;
             font-weight: 800;
             padding: 2px 7px;
@@ -591,404 +402,402 @@
             background: var(--surface);
         }
 
-        .product-thumb-wrap img {
-            width: 100%;
-            height: 100%;
-            object-fit: cover;
-            display: block;
+        .product-thumb-wrap img { width: 100%; height: 100%; object-fit: cover; }
+
+        .add-btn-floating {
+            position: absolute;
+            right: 8px;
+            bottom: 8px;
+            width: 30px;
+            height: 30px;
+            border-radius: var(--radius-pill);
+            background: var(--brand);
+            color: var(--white);
+            border: 2px solid var(--white);
+            font-size: 1.1rem;
+            font-weight: 700;
+            line-height: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            box-shadow: var(--shadow-btn);
+            transition: transform 0.12s ease, background 0.15s ease;
         }
+        .add-btn-floating:hover { background: var(--brand-hover); }
+        .add-btn-floating:active { transform: scale(0.92); }
 
         .empty-state {
             text-align: center;
-            padding: 36px 16px;
+            padding: 40px 16px;
             color: var(--text-muted);
             font-size: 0.9rem;
             background: var(--surface);
             border-radius: var(--radius-md);
+            grid-column: 1 / -1;
         }
 
+        .loading-state {
+            text-align: center;
+            padding: 60px 20px;
+            color: var(--text-muted);
+            grid-column: 1 / -1;
+        }
+        .spinner {
+            width: 36px;
+            height: 36px;
+            border: 3px solid #e5e7eb;
+            border-top-color: var(--brand);
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+            margin: 0 auto 16px;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
         @media (max-width: 540px) {
-            .promo-grid {
-                grid-template-columns: repeat(3, 1fr);
-                gap: 8px;
-            }
-
-            .store-cover-wrap {
-                height: 150px;
-            }
-
-            .product-thumb-wrap {
-                width: 88px;
-                height: 88px;
-            }
+            .stores-grid { grid-template-columns: 1fr; gap: 12px; }
+            .store-cover-wrap { height: 140px; }
+            .product-thumb-wrap { width: 88px; height: 88px; }
         }
     </style>
 </head>
 <body>
     <header class="app-header">
-        <a href="index.html" class="logo">Csariel's <span>Mercado</span></a>
-        <div class="token-badge" id="tokenBalance">0 ES.TOKS</div>
+        <a href="/" class="logo">Csariel's <span>Mercado</span></a>
+        <div class="token-badge" id="tokenBadgeCantidad">◈ 0 ES.TOKS</div>
     </header>
 
     <nav class="nav-scroll" aria-label="Navegación principal">
-        <a href="index.html">Inicio</a>
-        <a href="mercado.html" class="active">Mercado</a>
-        <a href="pedidos.html">Mis pedidos</a>
-        <a href="tienda.html">Mi tienda</a>
-        <a href="repartidor.html">Repartidor</a>
+        <a href="/">Inicio</a>
+        <a href="/features/mercado/index.html" class="active">Mercado</a>
+        <a href="/features/mercado/mis-pedidos.html">Mis pedidos</a>
+        <a href="/features/mercado/vendedor/panel.html">Mi tienda</a>
+        <a href="/features/mercado/repartidor/panel.html">Ser repartidor</a>
     </nav>
 
     <main class="main-container">
         <div class="quick-actions">
-            <a href="pedidos.html" class="quick-btn">Mis pedidos</a>
-            <a href="tienda.html" class="quick-btn">Mi tienda</a>
-            <a href="repartidor.html" class="quick-btn purple">Ser repartidor</a>
+            <a href="/features/mercado/mis-pedidos.html" class="quick-btn">Mis pedidos</a>
+            <a href="/features/mercado/vendedor/panel.html" class="quick-btn">Mi tienda</a>
+            <button type="button" class="quick-btn purple" onclick="irARepartidor()">Ser repartidor</button>
         </div>
 
         <div class="search-box">
-            <input type="search" id="searchInput" placeholder="Buscar en el menú o tiendas..." autocomplete="off" />
-            <button type="button" class="btn-search" id="clearSearchBtn" aria-label="Limpiar búsqueda">⌕</button>
+            <input type="search" id="inputBusqueda" placeholder="Buscar tiendas o productos..." autocomplete="off" onkeypress="if(event.key==='Enter') buscar()" />
+            <button type="button" class="btn-search" onclick="buscar()" aria-label="Buscar">⌕</button>
         </div>
 
-        <div class="cat-scroll" id="categoryPills">
-            <button type="button" class="cat-pill active" data-category="all">Todo</button>
-            <button type="button" class="cat-pill" data-category="Promociones">Promociones</button>
-            <button type="button" class="cat-pill" data-category="Hamburguesas">Hamburguesas</button>
-            <button type="button" class="cat-pill" data-category="Hot Dogs">Hot Dogs</button>
-            <button type="button" class="cat-pill" data-category="Molletes y Snacks">Molletes y Snacks</button>
+        <div class="cat-scroll" id="categoriasScroll">
+            <button type="button" class="cat-pill active" onclick="filtrarCategoria(null, this)">Todo</button>
+            <!-- Las categorías se inyectan aquí con JS -->
         </div>
 
-        <!-- Perfil de Comercio -->
-        <section class="store-card" aria-label="Detalle del comercio">
-            <div class="store-cover-wrap">
-                <img src="https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=1000&q=80" alt="Portada del comercio">
-                <span class="store-badge-new">Nueva</span>
-                <div class="store-top-actions">
-                    <button type="button" class="icon-circle-btn" id="favStoreBtn" aria-label="Guardar favorito">♡</button>
-                    <button type="button" class="icon-circle-btn" id="shareStoreBtn" aria-label="Compartir tienda">↗</button>
-                </div>
-            </div>
-
-            <div class="store-body">
-                <div class="store-header-row">
-                    <img src="https://images.unsplash.com/photo-1550547660-d9450f859349?auto=format&fit=crop&w=200&q=80" alt="Logo del comercio" class="store-avatar">
-                    <div class="store-meta">
-                        <h1 class="store-title">Hamburguesas Del Flaco</h1>
-                        <div class="store-sub">
-                            <span>Hamburguesas, Hot Dogs</span>
-                            <span>·</span>
-                            <span class="store-rating">★ 4.7 (10+)</span>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="delivery-mode-bar" role="tablist" aria-label="Tipo de entrega">
-                    <button type="button" class="mode-btn active" data-mode="delivery">Entrega a domicilio</button>
-                    <button type="button" class="mode-btn" data-mode="pickup">Recolección (0.4 km)</button>
-                </div>
-
-                <div class="delivery-meta-row">
-                    <span id="etaLabel">15 - 25 min</span>
-                    <span id="feeLabel">MX$11.00</span>
-                </div>
-
-                <div class="promo-banner-strip">
-                    <div class="promo-banner-text">
-                        <strong>Beneficios en cada pedido</strong>
-                        <span>Acumula ES.TOKS y aprovecha descuentos directos en combos.</span>
-                    </div>
-                    <button type="button" class="promo-banner-btn" id="jumpPromosBtn">Ver promos</button>
-                </div>
-            </div>
+        <!-- Sección de Productos (Búsqueda) -->
+        <section class="menu-section" id="productosSeccion" style="display: none; margin-bottom: 24px;">
+            <h2 class="section-heading">Productos</h2>
+            <div class="product-list" id="productosGrid"></div>
         </section>
 
-        <!-- Promociones -->
-        <section class="menu-section" id="sec-promociones" data-section="Promociones">
-            <h2 class="section-heading">Promociones</h2>
-            <div class="promo-grid" id="promoGrid"></div>
-        </section>
-
-        <!-- Hamburguesas -->
-        <section class="menu-section" id="sec-hamburguesas" data-section="Hamburguesas">
-            <h2 class="section-heading">Hamburguesas</h2>
-            <div class="product-list" data-list="Hamburguesas"></div>
-        </section>
-
-        <!-- Hot Dogs -->
-        <section class="menu-section" id="sec-hotdogs" data-section="Hot Dogs">
-            <h2 class="section-heading">Hot Dogs</h2>
-            <div class="product-list" data-list="Hot Dogs"></div>
-        </section>
-
-        <!-- Molletes y Snacks -->
-        <section class="menu-section" id="sec-snacks" data-section="Molletes y Snacks">
-            <h2 class="section-heading">Molletes y Snacks</h2>
-            <div class="product-list" data-list="Molletes y Snacks"></div>
-        </section>
-
-        <div class="empty-state" id="emptyState" style="display: none;">
-            No se encontraron productos con ese filtro.
+        <!-- Grid de Tiendas -->
+        <div class="stores-grid" id="tiendasGrid">
+            <div class="loading-state"><div class="spinner"></div><p>Cargando tiendas...</p></div>
         </div>
     </main>
 
+    <!-- CARRITO FLOTANTE -->
+    <a href="/features/mercado/carrito.html" id="carritoFlotante" style="position: fixed; bottom: 24px; right: 24px; background: var(--brand); color: #fff; padding: 14px 24px; border-radius: 30px; font-weight: 700; display: none; align-items: center; gap: 10px; box-shadow: 0 8px 24px rgba(212, 175, 55, 0.4); z-index: 999; text-decoration: none;">
+        ◈ Ver carrito <span id="carritoContador" style="background: #0F2D1A; padding: 2px 8px; border-radius: 12px; font-size: 0.8rem;">0</span>
+    </a>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+    <script src="/features/shared/js/idiomas.js"></script>
+
     <script>
-        const MENU_ITEMS = [
-            {
-                id: 'promo-papas',
-                section: 'Promociones',
-                name: 'Orden de Papas a La Francesa',
-                desc: 'Papas crujientes recién preparadas con sazonador de la casa.',
-                price: 50.16,
-                oldPrice: 66.00,
-                discount: '24% OFF',
-                isPromoCard: true,
-                image: 'https://images.unsplash.com/photo-1573080496219-bb080dd4f877?auto=format&fit=crop&w=500&q=80'
-            },
-            {
-                id: 'promo-clasica',
-                section: 'Promociones',
-                name: 'Clásica',
-                desc: 'Carne con la receta de la casa, queso americano, lechuga fresca y aderezo.',
-                price: 60.52,
-                oldPrice: 89.00,
-                discount: '32% OFF',
-                isPromoCard: true,
-                image: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=500&q=80'
-            },
-            {
-                id: 'promo-hotdogs',
-                section: 'Promociones',
-                name: 'Hot Dogs',
-                desc: '2 piezas de hot dogs acompañados de cebolla, jitomate, chiles y papas.',
-                price: 58.80,
-                oldPrice: 84.00,
-                discount: '30% OFF',
-                isPromoCard: true,
-                image: 'https://images.unsplash.com/photo-1619740455993-9e612b1af08a?auto=format&fit=crop&w=500&q=80'
-            },
-            {
-                id: 'burg-clasica',
-                section: 'Hamburguesas',
-                name: 'Clásica',
-                desc: 'Carne con la receta de la casa, queso americano, lechuga fresca, jitomate y cebolla.',
-                price: 60.52,
-                oldPrice: 89.00,
-                discount: '32% OFF',
-                favoriteTag: '',
-                image: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=500&q=80'
-            },
-            {
-                id: 'burg-hawaiana',
-                section: 'Hamburguesas',
-                name: 'Hawaiana',
-                desc: 'Jamón ahumado, piña caramelizada a la plancha, queso americano y aderezo.',
-                price: 65.86,
-                oldPrice: 89.00,
-                discount: '26% OFF',
-                favoriteTag: '#1 en favoritos',
-                image: 'https://images.unsplash.com/photo-1550547660-d9450f859349?auto=format&fit=crop&w=500&q=80'
-            },
-            {
-                id: 'burg-combo',
-                section: 'Hamburguesas',
-                name: 'Hamburguesa / Papas',
-                desc: 'Combo para 1: Hawaiana + Orden de Papas a La Francesa.',
-                price: 99.20,
-                oldPrice: 155.00,
-                discount: '36% OFF',
-                favoriteTag: '',
-                image: 'https://images.unsplash.com/photo-1594212699903-ec8a3eca50f5?auto=format&fit=crop&w=500&q=80'
-            },
-            {
-                id: 'hd-dos-piezas',
-                section: 'Hot Dogs',
-                name: 'Hot Dogs',
-                desc: '2 piezas de hot dogs acompañados de cebolla, jitomate y papas a la francesa.',
-                price: 58.80,
-                oldPrice: 84.00,
-                discount: '30% OFF',
-                favoriteTag: '',
-                image: 'https://images.unsplash.com/photo-1619740455993-9e612b1af08a?auto=format&fit=crop&w=500&q=80'
-            },
-            {
-                id: 'hd-combo-jochos',
-                section: 'Hot Dogs',
-                name: 'Jochos Combo',
-                desc: 'Combo para 1: 2 Hot Dogs + Orden de Papas a La Francesa y chiles.',
-                price: 90.00,
-                oldPrice: 150.00,
-                discount: '40% OFF',
-                favoriteTag: '#1 en favoritos',
-                image: 'https://images.unsplash.com/photo-1612392062422-ef19b42f74df?auto=format&fit=crop&w=500&q=80'
-            },
-            {
-                id: 'snack-sincronizadas',
-                section: 'Molletes y Snacks',
-                name: 'Sincronizadas',
-                desc: 'Sincronizadas de jamón y queso manchego, acompañadas de salsa y crema.',
-                price: 59.20,
-                oldPrice: 74.00,
-                discount: '20% OFF',
-                favoriteTag: '',
-                image: 'https://images.unsplash.com/photo-1528735602780-2552fd46c7af?auto=format&fit=crop&w=500&q=80'
+    var supabaseUrl = 'https://zultnlogdoajehbswlih.supabase.co';
+    var supabaseKey = 'sb_publishable_S3jONAz3mRO4JKBRhUdI1A_-nsyVhKu';
+    var sb = window.supabaseClient || window.supabase.createClient(supabaseUrl, supabaseKey);
+    window.supabaseClient = sb;
+
+    var sessionUser = null;
+    var tiendasCache = [];
+    var categoriasCache = [];
+    var filtroCategoria = null;
+    var filtroBusqueda = '';
+    var estadoRepartidor = null;
+    var busquedaToken = 0;
+    var CARRITO_KEY = 'mercado_carrito_v1';
+
+    // Manejo de errores global
+    window.addEventListener('error', function (event) { console.warn('Error capturado:', event.message); });
+    window.addEventListener('unhandledrejection', function (event) { console.warn('Promesa rechazada:', event.reason); });
+
+    function escapeHTML(texto) {
+        if (texto === null || texto === undefined) return '';
+        return String(texto).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    function urlSegura(url) {
+        return (typeof url === 'string' && /^https:\/\/[^\s"'<>]+$/i.test(url)) ? url : null;
+    }
+
+    function formatearPrecio(n) { return '$' + parseFloat(n || 0).toFixed(2); }
+
+    function primeraFoto(fotos) {
+        var lista = Array.isArray(fotos) ? fotos : [];
+        for (var i = 0; i < lista.length; i++) {
+            var f = lista[i];
+            var u = typeof f === 'string' ? f : (f && typeof f.url === 'string' ? f.url : null);
+            if (urlSegura(u)) return u;
+        }
+        return null;
+    }
+
+    function tiendaEstaAbierta(tienda) {
+        if (!tienda || !tienda.horario_apertura || !tienda.horario_cierre) return null;
+        try {
+            var ahora = new Date();
+            var ahoraMin = ahora.getHours() * 60 + ahora.getMinutes();
+            var ap = String(tienda.horario_apertura).split(':');
+            var ci = String(tienda.horario_cierre).split(':');
+            var apMin = parseInt(ap[0], 10) * 60 + parseInt(ap[1] || 0, 10);
+            var ciMin = parseInt(ci[0], 10) * 60 + parseInt(ci[1] || 0, 10);
+            if (isNaN(apMin) || isNaN(ciMin)) return null;
+            if (ciMin < apMin) return ahoraMin >= apMin || ahoraMin <= ciMin;
+            return ahoraMin >= apMin && ahoraMin <= ciMin;
+        } catch (e) { return null; }
+    }
+
+    async function cargarUsuarioActual() {
+        try {
+            var result = await sb.auth.getSession();
+            var session = result && result.data ? result.data.session : null;
+            if (!session || !session.user) { sessionUser = null; return null; }
+            sessionUser = session.user;
+            var u = await sb.from('usuarios').select('nombre, handle, tokens').eq('id', session.user.id).maybeSingle();
+            if (!u.error && u.data) {
+                var badge = document.getElementById('tokenBadgeCantidad');
+                if (badge) badge.textContent = '◈ ' + (u.data.tokens || 0) + ' ES.TOKS';
             }
-        ];
+            return u.data || null;
+        } catch (e) { return null; }
+    }
 
-        const formatMXN = (val) => `MX$${Number(val).toFixed(2)}`;
+    async function verificarEstadoRepartidor() {
+        if (!sessionUser) { estadoRepartidor = 'no_logueado'; return null; }
+        try {
+            var result = await sb.from('mercado_repartidores').select('id, estado_verificacion').eq('usuario_id', sessionUser.id).maybeSingle();
+            if (result.error) throw result.error;
+            if (!result.data) { estadoRepartidor = 'no_registrado'; return null; }
+            estadoRepartidor = result.data.estado_verificacion || 'pendiente_registro';
+            return result.data;
+        } catch (e) { estadoRepartidor = 'no_registrado'; return null; }
+    }
 
-        function renderMenu(filterCat = 'all', query = '') {
-            const q = query.trim().toLowerCase();
-            const promoGrid = document.getElementById('promoGrid');
-            promoGrid.innerHTML = '';
+    async function irARepartidor() {
+        if (!sessionUser) {
+            alert('Inicia sesión para ser repartidor');
+            setTimeout(function () { window.location.href = '/'; }, 1500);
+            return;
+        }
+        await verificarEstadoRepartidor();
+        if (estadoRepartidor === 'activo') window.location.href = '/features/mercado/repartidor/panel.html';
+        else if (estadoRepartidor === 'procesando' || estadoRepartidor === 'revision_manual' || estadoRepartidor === 'rechazado') window.location.href = '/features/mercado/repartidor/estado-verificacion.html';
+        else window.location.href = '/features/mercado/repartidor/registro.html';
+    }
 
-            document.querySelectorAll('.product-list').forEach((list) => {
-                list.innerHTML = '';
+    async function cargarCategorias() {
+        try {
+            var result = await sb.from('mercado_categorias').select('id, slug, nombre, icono, orden').eq('activa', true).order('orden', { ascending: true });
+            if (result.error) throw result.error;
+            categoriasCache = Array.isArray(result.data) ? result.data : [];
+            return categoriasCache;
+        } catch (e) { categoriasCache = []; return []; }
+    }
+
+    function renderCategorias() {
+        var scroll = document.getElementById('categoriasScroll');
+        if (!scroll) return;
+        var html = '<button type="button" class="cat-pill active" onclick="filtrarCategoria(null, this)">Todo</button>';
+        categoriasCache.forEach(function (c) {
+            var catId = Number(c.id);
+            if (!catId || isNaN(catId)) return;
+            html += '<button type="button" class="cat-pill" onclick="filtrarCategoria(' + catId + ', this)">' + escapeHTML(c.nombre) + '</button>';
+        });
+        scroll.innerHTML = html;
+    }
+
+    async function cargarProductos(token) {
+        var seccion = document.getElementById('productosSeccion');
+        var grid = document.getElementById('productosGrid');
+        if (!seccion || !grid) return;
+        var q = filtroBusqueda.replace(/[%,()*]/g, ' ').trim();
+        
+        // Si no hay búsqueda, ocultamos la sección de productos para mostrar solo tiendas
+        if (!q) { seccion.style.display = 'none'; grid.innerHTML = ''; return; }
+
+        try {
+            var query = sb.from('mercado_productos').select('id, tienda_id, nombre, precio_mxn, precio_promocion, stock, stock_ilimitado, fotos').eq('activo', true).ilike('nombre', '%' + q + '%').limit(24);
+            if (filtroCategoria) query = query.eq('categoria_id', filtroCategoria);
+            var res = await query;
+            if (res.error) throw res.error;
+            if (token !== busquedaToken) return;
+            
+            var productos = Array.isArray(res.data) ? res.data : [];
+            var idsTienda = Array.from(new Set(productos.map(function (p) { return p.tienda_id; }).filter(Boolean)));
+            var tiendasMap = {};
+            if (idsTienda.length) {
+                var rt = await sb.from('mercado_tiendas').select('id, nombre_negocio, estado').in('id', idsTienda).eq('estado', 'activa');
+                if (rt.error) throw rt.error;
+                (rt.data || []).forEach(function (t) { tiendasMap[t.id] = t; });
+            }
+            if (token !== busquedaToken) return;
+            productos = productos.filter(function (p) { return tiendasMap[p.tienda_id]; });
+            if (!productos.length) { seccion.style.display = 'none'; grid.innerHTML = ''; return; }
+
+            var html = '';
+            productos.forEach(function (p) {
+                var tienda = tiendasMap[p.tienda_id];
+                var foto = urlSegura(primeraFoto(p.fotos));
+                var precio = parseFloat(p.precio_mxn || 0);
+                var promo = p.precio_promocion !== null && p.precio_promocion !== undefined ? parseFloat(p.precio_promocion) : null;
+                var sinStock = !p.stock_ilimitado && Number(p.stock || 0) <= 0;
+                
+                var fotoHTML = foto ? '<img src="' + escapeHTML(foto) + '" alt="" onerror="this.remove()" />' : '<span style="font-size:2rem;color:#ccc;">◈</span>';
+                var precioHTML = (promo !== null && promo > 0 && promo < precio) ? '<span class="price-old">' + formatearPrecio(precio) + '</span><span class="price-current">' + formatearPrecio(promo) + '</span><span class="discount-pill">OFERTA</span>' : '<span class="price-current">' + formatearPrecio(precio) + '</span>';
+
+                html += '<article class="product-row">' +
+                    '<div class="product-info">' +
+                        '<div class="product-name">' + escapeHTML(p.nombre) + '</div>' +
+                        '<p class="product-desc">' + escapeHTML(tienda.nombre_negocio) + '</p>' +
+                        '<div class="price-block">' + precioHTML + '</div>' +
+                        '<div style="font-size:0.7rem; color:' + (sinStock ? '#ef4444' : 'var(--text-muted)') + '; margin-top:4px;">' + (sinStock ? 'Agotado' : (p.stock_ilimitado ? 'Disponible' : 'Stock: ' + Number(p.stock || 0))) + '</div>' +
+                    '</div>' +
+                    '<div class="product-thumb-wrap">' +
+                        fotoHTML +
+                        '<button type="button" class="add-btn-floating" onclick="event.preventDefault(); window.location.href=\'/features/mercado/tienda.html?id=' + Number(p.tienda_id) + '\'">+</button>' +
+                    '</div>' +
+                '</article>';
             });
+            grid.innerHTML = html;
+            seccion.style.display = 'block';
+        } catch (e) {
+            if (token === busquedaToken) { seccion.style.display = 'none'; grid.innerHTML = ''; }
+        }
+    }
 
-            const filtered = MENU_ITEMS.filter((item) => {
-                const matchesCat = filterCat === 'all' || item.section === filterCat;
-                const matchesQuery =
-                    !q ||
-                    item.name.toLowerCase().includes(q) ||
-                    item.desc.toLowerCase().includes(q) ||
-                    item.section.toLowerCase().includes(q);
-                return matchesCat && matchesQuery;
-            });
+    async function cargarTiendas(token) {
+        var grid = document.getElementById('tiendasGrid');
+        if (!grid) return;
+        
+        grid.innerHTML = '<div class="loading-state"><div class="spinner"></div><p>Cargando tiendas...</p></div>';
 
-            filtered.forEach((item) => {
-                if (item.isPromoCard) {
-                    const card = document.createElement('article');
-                    card.className = 'promo-card';
-                    card.innerHTML = `
-                        <div class="promo-img-box">
-                            <img src="${item.image}" alt="${item.name}" loading="lazy">
-                            <button type="button" class="add-btn-floating" data-id="${item.id}" aria-label="Agregar ${item.name}">+</button>
-                        </div>
-                        <div class="promo-title">${item.name}</div>
-                        <div class="price-block">
-                            <span class="price-current">${formatMXN(item.price)}</span>
-                            <span class="price-old">${formatMXN(item.oldPrice)}</span>
-                            <span class="discount-pill">${item.discount}</span>
-                        </div>
-                    `;
-                    promoGrid.appendChild(card);
-                } else {
-                    const targetList = document.querySelector(`.product-list[data-list="${item.section}"]`);
-                    if (!targetList) return;
-                    const row = document.createElement('article');
-                    row.className = 'product-row';
-                    row.innerHTML = `
-                        <div class="product-info">
-                            <div class="product-name">${item.name}</div>
-                            <p class="product-desc">${item.desc}</p>
-                            ${item.favoriteTag ? `<div class="product-tag-fav">${item.favoriteTag}</div>` : ''}
-                            <div class="price-block">
-                                <span class="price-current">${formatMXN(item.price)}</span>
-                                <span class="price-old">${formatMXN(item.oldPrice)}</span>
-                                <span class="discount-pill">${item.discount}</span>
-                            </div>
-                        </div>
-                        <div class="product-thumb-wrap">
-                            <img src="${item.image}" alt="${item.name}" loading="lazy">
-                            <button type="button" class="add-btn-floating" data-id="${item.id}" aria-label="Agregar ${item.name}">+</button>
-                        </div>
-                    `;
-                    targetList.appendChild(row);
-                }
-            });
+        try {
+            var query = sb.from('mercado_tiendas').select('id, slug, nombre_negocio, descripcion, categoria_id, logo_url, portada_url, horario_apertura, horario_cierre, acepta_delivery, acepta_pickup, nivel, estado, total_pedidos, calificacion_promedio, total_resenas, envio_mxn').eq('estado', 'activa').order('calificacion_promedio', { ascending: false }).limit(60);
+            if (filtroCategoria) query = query.eq('categoria_id', filtroCategoria);
 
-            let visibleSections = 0;
-            document.querySelectorAll('.menu-section').forEach((sec) => {
-                const secName = sec.getAttribute('data-section');
-                const hasItems = filtered.some((i) => i.section === secName);
-                sec.style.display = hasItems ? 'block' : 'none';
-                if (hasItems) visibleSections++;
-            });
+            var result = await query;
+            if (result.error) throw result.error;
+            if (token !== undefined && token !== busquedaToken) return;
 
-            document.getElementById('emptyState').style.display = visibleSections === 0 ? 'block' : 'none';
+            var lista = Array.isArray(result.data) ? result.data : [];
+            if (filtroBusqueda) {
+                var q = filtroBusqueda.toLowerCase();
+                lista = lista.filter(function (t) {
+                    return (t.nombre_negocio || '').toLowerCase().indexOf(q) !== -1 || (t.descripcion || '').toLowerCase().indexOf(q) !== -1;
+                });
+            }
+            tiendasCache = lista;
+            renderTiendas();
+        } catch (e) {
+            if (token !== undefined && token !== busquedaToken) return;
+            tiendasCache = [];
+            grid.innerHTML = '<div class="empty-state"><p>Error al cargar tiendas. Revisa tu conexión.</p><button class="quick-btn" onclick="window.location.reload()" style="margin-top:10px;">Reintentar</button></div>';
+        }
+    }
+
+    async function cargarCatalogo() {
+        busquedaToken++;
+        var token = busquedaToken;
+        await Promise.allSettled([cargarTiendas(token), cargarProductos(token)]);
+    }
+
+    function renderTiendas() {
+        var grid = document.getElementById('tiendasGrid');
+        if (!grid) return;
+
+        if (!tiendasCache || tiendasCache.length === 0) {
+            grid.innerHTML = '<div class="empty-state"><p>No hay tiendas disponibles por aquí.</p><a href="/features/mercado/vendedor/panel.html" class="quick-btn" style="margin-top:10px;">Abrir mi tienda</a></div>';
+            return;
         }
 
-        // Filtro por categorías
-        document.querySelectorAll('.cat-pill').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                document.querySelectorAll('.cat-pill').forEach((b) => b.classList.remove('active'));
-                btn.classList.add('active');
-                renderMenu(btn.dataset.category, document.getElementById('searchInput').value);
-            });
+        var html = '';
+        tiendasCache.forEach(function (t) {
+            var categoria = categoriasCache.find(function (c) { return c.id === t.categoria_id; }) || null;
+            var abierta = tiendaEstaAbierta(t);
+            var rating = parseFloat(t.calificacion_promedio || 0);
+            var totalResenas = parseInt(t.total_resenas || 0, 10);
+            var portadaUrl = urlSegura(t.portada_url);
+            var logoUrl = urlSegura(t.logo_url);
+            var tiendaId = Number(t.id);
+
+            var portadaHTML = portadaUrl ? '<img src="' + escapeHTML(portadaUrl) + '" alt="" onerror="this.style.display=\'none\';" />' : '';
+            var horarioHTML = abierta === true ? '<span class="store-badge-horario">Abierto</span>' : (abierta === false ? '<span class="store-badge-horario cerrado">Cerrado</span>' : '');
+            var logoHTML = logoUrl ? '<img src="' + escapeHTML(logoUrl) + '" alt="" class="store-logo-overlap" onerror="this.style.display=\'none\';" />' : '';
+            var catName = categoria ? categoria.nombre : 'General';
+            var ratingHTML = totalResenas > 0 ? '★ ' + rating.toFixed(1) + ' (' + totalResenas + ')' : '☆ Nuevo';
+            var envioTxt = parseFloat(t.envio_mxn) > 0 ? formatearPrecio(t.envio_mxn) : 'A coordinar';
+
+            html += '<a href="/features/mercado/tienda.html?id=' + tiendaId + '" class="store-card">' +
+                '<div class="store-cover-wrap">' + portadaHTML + horarioHTML + '</div>' +
+                logoHTML +
+                '<div class="store-body">' +
+                    '<div class="store-title">' + escapeHTML(t.nombre_negocio) + '</div>' +
+                    '<div class="store-sub"><span>' + escapeHTML(catName) + '</span><span>·</span><span class="store-rating">' + ratingHTML + '</span></div>' +
+                    '<div class="delivery-meta-row"><span>' + (t.acepta_delivery ? 'Delivery' : '') + (t.acepta_pickup ? ' / Recoger' : '') + '</span><span>Envío: ' + envioTxt + '</span></div>' +
+                '</div>' +
+            '</a>';
         });
+        grid.innerHTML = html;
+    }
 
-        // Buscador
-        const searchInput = document.getElementById('searchInput');
-        searchInput.addEventListener('input', () => {
-            const activeCat = document.querySelector('.cat-pill.active')?.dataset.category || 'all';
-            renderMenu(activeCat, searchInput.value);
-        });
+    function filtrarCategoria(categoriaId, btn) {
+        var idNum = categoriaId === null || categoriaId === undefined ? null : Number(categoriaId);
+        filtroCategoria = (idNum && !isNaN(idNum)) ? idNum : null;
+        document.querySelectorAll('.cat-pill').forEach(function (b) { b.classList.remove('active'); });
+        if (btn) btn.classList.add('active');
+        cargarCatalogo();
+    }
 
-        document.getElementById('clearSearchBtn').addEventListener('click', () => {
-            searchInput.value = '';
-            searchInput.focus();
-            const activeCat = document.querySelector('.cat-pill.active')?.dataset.category || 'all';
-            renderMenu(activeCat, '');
-        });
+    function buscar() {
+        var input = document.getElementById('inputBusqueda');
+        if (!input) return;
+        filtroBusqueda = input.value.trim();
+        cargarCatalogo();
+    }
 
-        // Switch entrega vs recolección
-        document.querySelectorAll('.mode-btn').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                document.querySelectorAll('.mode-btn').forEach((b) => b.classList.remove('active'));
-                btn.classList.add('active');
-                const isPickup = btn.dataset.mode === 'pickup';
-                document.getElementById('etaLabel').textContent = isPickup ? '10 - 15 min' : '15 - 25 min';
-                document.getElementById('feeLabel').textContent = isPickup ? 'Sin costo de envío' : 'MX$11.00';
-            });
-        });
+    // Lógica simple del carrito
+    function actualizarContadorCarrito() {
+        try {
+            var items = JSON.parse(localStorage.getItem(CARRITO_KEY) || '[]');
+            var total = items.reduce(function (sum, it) { return sum + (it.cantidad || 0); }, 0);
+            var contador = document.getElementById('carritoContador');
+            var flotante = document.getElementById('carritoFlotante');
+            if (contador) contador.textContent = total;
+            if (flotante) flotante.style.display = total > 0 ? 'flex' : 'none';
+        } catch(e) {}
+    }
 
-        // Ir a promociones
-        document.getElementById('jumpPromosBtn').addEventListener('click', () => {
-            document.getElementById('sec-promociones').scrollIntoView({ behavior: 'smooth' });
-        });
+    document.addEventListener('DOMContentLoaded', async function () {
+        actualizarContadorCarrito();
+        await cargarUsuarioActual();
+        await cargarCategorias();
+        renderCategorias();
+        await cargarCatalogo();
+    });
 
-        // Favorito y compartir tienda
-        let isFav = false;
-        document.getElementById('favStoreBtn').addEventListener('click', (e) => {
-            isFav = !isFav;
-            e.currentTarget.textContent = isFav ? '♥' : '♡';
-        });
-
-        document.getElementById('shareStoreBtn').addEventListener('click', async () => {
-            if (navigator.share) {
-                try {
-                    await navigator.share({
-                        title: 'Hamburguesas Del Flaco · Csariel\'s Mercado',
-                        url: window.location.href
-                    });
-                } catch (_) {}
-            }
-        });
-
-        // Agregar al carrito en localStorage sin romper rutas existentes
-        document.addEventListener('click', (e) => {
-            const addBtn = e.target.closest('.add-btn-floating');
-            if (!addBtn) return;
-            const item = MENU_ITEMS.find((p) => p.id === addBtn.dataset.id);
-            if (!item) return;
-
-            const cart = JSON.parse(localStorage.getItem('csariels_cart') || '[]');
-            const existing = cart.find((c) => c.id === item.id);
-            if (existing) {
-                existing.qty += 1;
-            } else {
-                cart.push({ ...item, qty: 1 });
-            }
-            localStorage.setItem('csariels_cart', JSON.stringify(cart));
-        });
-
-        // Carga inicial de balance ES.TOKS desde localStorage si existe
-        const storedTokens = localStorage.getItem('csariels_estoks');
-        if (storedTokens) {
-            document.getElementById('tokenBalance').textContent = `${storedTokens} ES.TOKS`;
-        }
-
-        renderMenu();
+    window.irARepartidor = irARepartidor;
+    window.filtrarCategoria = filtrarCategoria;
+    window.buscar = buscar;
     </script>
 </body>
 </html>
