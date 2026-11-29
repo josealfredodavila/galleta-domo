@@ -8,11 +8,12 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>◈ Pago Seguro · Csariel's</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect x='10' y='10' width='80' height='80' rx='12' fill='%2305080f' stroke='%2300e5ff' stroke-width='4'/><text x='50' y='68' font-family='Orbitron, monospace' font-size='50' font-weight='900' fill='%2300e5ff' text-anchor='middle'>◈</text></svg>" />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Orbitron:wght@500;700&display=swap" rel="stylesheet">
-    
+
     <!-- Tu CSS de la terminal -->
     <link rel="stylesheet" href="/features/mercado/terminal-pago.css" />
-    
+
     <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
     <script src="/features/shared/js/apariencia-global.js"></script>
 
@@ -28,10 +29,38 @@
             background-image: radial-gradient(ellipse at 50% 50%, rgba(0, 229, 255, 0.05) 0%, transparent 70%);
         }
         .tp-overlay { width: 100%; max-width: 440px; padding: 20px; }
-        
+
         /* Toast simple */
-        .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(100px); background: #00d68f; color: #05080f; padding: 12px 24px; border-radius: 30px; font-weight: 700; opacity: 0; transition: all 0.3s ease; pointer-events: none; z-index: 9999; }
+        .toast {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%) translateY(100px);
+            background: #00d68f;
+            color: #05080f;
+            padding: 12px 24px;
+            border-radius: 30px;
+            font-weight: 700;
+            font-size: 0.82rem;
+            opacity: 0;
+            transition: all 0.3s ease;
+            pointer-events: none;
+            z-index: 9999;
+            max-width: 90vw;
+            text-align: center;
+        }
         .toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+        .toast.error { background: #ff3366; color: #ffffff; }
+        .toast.warning { background: #f59e0b; color: #05080f; }
+
+        .tp-estado-detalle {
+            text-align: center;
+            font-size: 0.7rem;
+            color: var(--tp-muted, #8aa8b8);
+            margin-top: -8px;
+            margin-bottom: 12px;
+            min-height: 16px;
+        }
     </style>
 </head>
 <body>
@@ -39,21 +68,22 @@
     <div class="tp-overlay">
         <!-- La terminal (CSS se encarga de los colores según data-estado) -->
         <div class="tp-root" id="terminalPago" data-estado="buscando">
-            
+
             <div class="tp-header">
-                <div class="tp-titulo">TERMINAL DE PAGO</div>
+                <div class="tp-titulo" data-clave="tp_titulo">TERMINAL DE PAGO</div>
                 <div class="tp-sub" id="tpSubtitulo">Pedido #<span id="numPedido">...</span></div>
             </div>
 
             <!-- El Radar Animado -->
-            <div class="tp-radar">
+            <div class="tp-radar" aria-hidden="true">
                 <div class="tp-radar-ring"></div>
                 <div class="tp-radar-ring"></div>
                 <div class="tp-radar-ring"></div>
                 <div class="tp-radar-core"></div>
             </div>
 
-            <div class="tp-estado-texto" id="tpEstadoTexto">Esperando pago...</div>
+            <div class="tp-estado-texto" id="tpEstadoTexto" data-clave="tp_esperando_pago">Esperando pago...</div>
+            <div class="tp-estado-detalle" id="tpEstadoDetalle"></div>
 
             <div class="tp-monto-bloque">
                 <div class="tp-monto" id="tpMonto">0.00</div>
@@ -62,182 +92,371 @@
             </div>
 
             <div class="tp-dir" id="tpDireccion">0x...</div>
-            
+
             <div id="tpQrContainer" style="text-align:center; margin-top:14px; min-height: 180px;">
-                <div class="tp-qr-fallback">Generando QR...</div>
+                <div class="tp-qr-fallback" id="tpQrFallback">Generando QR...</div>
             </div>
 
-            <div class="tp-aviso">
+            <div class="tp-aviso" id="tpAviso" data-clave="tp_aviso">
                 Escanea el QR con tu wallet o copia la dirección. El pago se confirma automáticamente.
             </div>
 
             <div class="tp-acciones">
-                <button class="tp-btn tp-btn-sec" onclick="copiarDireccion()">
-                    <span>📋</span> Copiar Dirección
+                <button type="button" class="tp-btn tp-btn-principal" id="btnVerificarAhora" onclick="verificarEstadoManual()" disabled>
+                    <span>⟳</span> <span data-clave="tp_verificar_pago">Verificar estado ahora</span>
                 </button>
-                <button class="tp-btn tp-btn-sec" onclick="cancelarPago()">
-                    Cancelar
+                <button type="button" class="tp-btn tp-btn-sec" id="btnCopiarDir" onclick="copiarDireccion()">
+                    <span>📋</span> <span data-clave="tp_copiar_direccion">Copiar Dirección</span>
+                </button>
+                <button type="button" class="tp-btn tp-btn-sec" id="btnCancelarPago" onclick="cancelarPago()">
+                    <span data-clave="tp_cancelar">Cancelar</span>
                 </button>
             </div>
 
-            <div class="tp-toast" id="tpToast">¡Copiado!</div>
+            <div class="tp-toast" id="tpToast" role="status" aria-live="polite">¡Copiado!</div>
         </div>
     </div>
 
-    <div class="toast" id="toastGlobal">¡Copiado!</div>
+    <div class="toast" id="toastGlobal" role="alert" aria-live="polite">¡Copiado!</div>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
     <script src="/features/shared/js/idiomas.js"></script>
 
     <script>
-        // Configuración
-        var supabaseUrl = 'https://zultnlogdoajehbswlih.supabase.co';
-        var supabaseKey = 'sb_publishable_S3jONAz3mRO4JKBRhUdI1A_-nsyVhKu';
-        var supabaseClient = window.supabase.createClient(supabaseUrl, supabaseKey);
-        
+        var SUPABASE_URL = 'https://zultnlogdoajehbswlih.supabase.co';
+        var SUPABASE_KEY = 'sb_publishable_S3jONAz3mRO4JKBRhUdI1A_-nsyVhKu';
+        var sb = window.supabaseClient || window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+        window.supabaseClient = sb;
+
         var pedidoId = null;
         var tokenPagoActual = null;
         var pollingTimer = null;
+        var pollingIntentos = 0;
+        var MAX_POLLING_INTENTOS = 200; // ~10 min a cada 3s
+        var terminalIniciada = false;
 
-        function showToast(mensaje) {
-            var t = document.getElementById('toastGlobal');
-            t.textContent = mensaje;
-            t.classList.add('show');
-            setTimeout(function() { t.classList.remove('show'); }, 2500);
+        function showToast(mensaje, tipo) {
+            try {
+                var t = document.getElementById('toastGlobal');
+                if (!t) return;
+                t.textContent = mensaje || '';
+                t.className = 'toast show';
+                if (tipo === 'error') t.classList.add('error');
+                else if (tipo === 'warning') t.classList.add('warning');
+                clearTimeout(t._timer);
+                t._timer = setTimeout(function() {
+                    t.classList.remove('show');
+                }, 2800);
+            } catch (e) {
+                console.warn('Toast error:', e);
+            }
+        }
+
+        function setEstadoVisual(estado, textoPrincipal, textoDetalle) {
+            var root = document.getElementById('terminalPago');
+            var txt = document.getElementById('tpEstadoTexto');
+            var det = document.getElementById('tpEstadoDetalle');
+            if (root && estado) root.setAttribute('data-estado', estado);
+            if (txt && typeof textoPrincipal === 'string') txt.textContent = textoPrincipal;
+            if (det && typeof textoDetalle === 'string') det.textContent = textoDetalle;
         }
 
         function copiarDireccion() {
-            var dir = document.getElementById('tpDireccion').textContent;
-            if (!dir || dir === '0x...') return;
-            navigator.clipboard.writeText(dir).then(function() {
+            var dirEl = document.getElementById('tpDireccion');
+            var dir = dirEl ? (dirEl.textContent || '').trim() : '';
+            if (!dir || dir === '0x...' || dir === '—') {
+                showToast('Aún no hay dirección disponible', 'warning');
+                return;
+            }
+
+            var mostrarCopiado = function() {
                 var toast = document.getElementById('tpToast');
-                toast.classList.add('show');
-                setTimeout(function() { toast.classList.remove('show'); }, 2000);
-            });
+                if (toast) {
+                    toast.classList.add('show');
+                    clearTimeout(toast._timer);
+                    toast._timer = setTimeout(function() {
+                        toast.classList.remove('show');
+                    }, 2000);
+                } else {
+                    showToast('¡Dirección copiada!');
+                }
+            };
+
+            if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+                navigator.clipboard.writeText(dir).then(mostrarCopiado).catch(function() {
+                    copiarFallback(dir, mostrarCopiado);
+                });
+            } else {
+                copiarFallback(dir, mostrarCopiado);
+            }
+        }
+
+        function copiarFallback(texto, callback) {
+            try {
+                var area = document.createElement('textarea');
+                area.value = texto;
+                area.setAttribute('readonly', '');
+                area.style.position = 'fixed';
+                area.style.opacity = '0';
+                document.body.appendChild(area);
+                area.select();
+                document.execCommand('copy');
+                document.body.removeChild(area);
+                if (typeof callback === 'function') callback();
+            } catch (e) {
+                showToast('No se pudo copiar automáticamente', 'error');
+            }
         }
 
         function cancelarPago() {
-            if (pollingTimer) clearInterval(pollingTimer);
-            // Lo regresamos al pedido (que estará en estado pendiente de pago)
+            detenerPolling();
             if (pedidoId) {
-                window.location.href = '/features/mercado/pedido.html?id=' + pedidoId;
+                window.location.href = '/features/mercado/pedido.html?id=' + encodeURIComponent(pedidoId);
             } else {
                 window.location.href = '/features/mercado/mis-pedidos.html';
             }
         }
 
+        function detenerPolling() {
+            if (pollingTimer) {
+                clearInterval(pollingTimer);
+                pollingTimer = null;
+            }
+        }
+
+        async function parseJsonSeguro(resp) {
+            try {
+                return await resp.json();
+            } catch (e) {
+                return {};
+            }
+        }
+
+        async function renderizarQR(direccion) {
+            var qrContainer = document.getElementById('tpQrContainer');
+            if (!qrContainer) return;
+
+            qrContainer.innerHTML = '<canvas id="qrCanvas" class="tp-qr"></canvas>';
+            var canvas = document.getElementById('qrCanvas');
+
+            if (typeof window.QRCode !== 'undefined' && typeof window.QRCode.toCanvas === 'function' && canvas) {
+                try {
+                    await window.QRCode.toCanvas(canvas, direccion, {
+                        width: 170,
+                        margin: 1,
+                        color: { dark: '#05080f', light: '#ffffff' }
+                    });
+                    return;
+                } catch (e) {
+                    console.warn('Error generando canvas QR:', e);
+                }
+            }
+
+            qrContainer.innerHTML = '<div class="tp-qr-fallback">QR no disponible. Copia la dirección manualmente.</div>';
+        }
+
+        async function consultarEstadoIntencion() {
+            if (!tokenPagoActual) return null;
+
+            var resp = await fetch('/api/pay/intenciones/' + encodeURIComponent(tokenPagoActual), {
+                method: 'GET',
+                cache: 'no-store'
+            });
+            var json = await parseJsonSeguro(resp);
+            if (!resp.ok || !json.success || !json.data) {
+                throw new Error(json.error || 'No se pudo consultar el estado del pago');
+            }
+            return json.data;
+        }
+
+        function procesarEstadoPago(data) {
+            var estado = String(data.estado || '').toLowerCase();
+
+            if (estado === 'paid' || estado === 'finished' || estado === 'confirmed') {
+                detenerPolling();
+                var btnVer = document.getElementById('btnVerificarAhora');
+                if (btnVer) btnVer.disabled = true;
+
+                setEstadoVisual('confirmado', '¡Pago Confirmado!', 'Redirigiendo al detalle de tu pedido...');
+                showToast('Pago recibido. Redirigiendo...');
+
+                setTimeout(function() {
+                    if (pedidoId) {
+                        window.location.href = '/features/mercado/pedido.html?id=' + encodeURIComponent(pedidoId);
+                    } else {
+                        window.location.href = '/features/mercado/mis-pedidos.html';
+                    }
+                }, 2200);
+                return;
+            }
+
+            if (estado === 'processing' || estado === 'confirming' || estado === 'sending') {
+                setEstadoVisual('detectado', 'Transacción detectada', 'Confirmando en la red...');
+                return;
+            }
+
+            if (estado === 'partially_paid') {
+                setEstadoVisual('error', 'Pago parcial detectado', 'El monto recibido es menor al solicitado.');
+                return;
+            }
+
+            if (estado === 'expired' || estado === 'failed' || estado === 'cancelled') {
+                detenerPolling();
+                var btnVerErr = document.getElementById('btnVerificarAhora');
+                if (btnVerErr) btnVerErr.disabled = true;
+                setEstadoVisual('error', 'El pago falló o expiró', 'Regresa al pedido para generar un nuevo intento.');
+            }
+        }
+
+        async function verificarEstadoManual() {
+            if (!tokenPagoActual) return;
+            var btn = document.getElementById('btnVerificarAhora');
+            if (btn) btn.disabled = true;
+
+            try {
+                var data = await consultarEstadoIntencion();
+                procesarEstadoPago(data);
+                if (data.estado !== 'paid' && data.estado !== 'expired' && data.estado !== 'failed' && data.estado !== 'cancelled') {
+                    showToast('Estado actual: ' + (data.estado || 'pendiente'), 'warning');
+                }
+            } catch (e) {
+                showToast(e.message || 'No se pudo verificar el estado', 'error');
+            } finally {
+                if (btn && pollingTimer) btn.disabled = false;
+            }
+        }
+
+        function iniciarPolling() {
+            detenerPolling();
+            pollingIntentos = 0;
+
+            var btnVer = document.getElementById('btnVerificarAhora');
+            if (btnVer) btnVer.disabled = false;
+
+            pollingTimer = setInterval(async function() {
+                if (document.hidden) return;
+
+                pollingIntentos++;
+                if (pollingIntentos > MAX_POLLING_INTENTOS) {
+                    detenerPolling();
+                    setEstadoVisual('error', 'Tiempo de espera agotado', 'Usa "Verificar estado ahora" o revisa tu pedido.');
+                    return;
+                }
+
+                try {
+                    var data = await consultarEstadoIntencion();
+                    procesarEstadoPago(data);
+                } catch (e) {
+                    console.warn('Polling error:', e);
+                }
+            }, 3000);
+        }
+
         async function iniciarTerminal() {
-            // 1. Obtener parámetros de la URL
+            if (terminalIniciada) return;
+            terminalIniciada = true;
+
             var params = new URLSearchParams(window.location.search);
             pedidoId = params.get('pedido_id');
-            var monto = params.get('monto');
+            var montoParam = params.get('monto');
+            var montoNum = parseFloat(montoParam);
 
-            if (!pedidoId || !monto) {
-                showToast('Faltan datos del pedido');
+            if (!pedidoId || !isFinite(montoNum) || montoNum <= 0) {
+                setEstadoVisual('error', 'Datos incompletos', 'Faltan el ID del pedido o un monto válido.');
+                showToast('Faltan datos del pedido', 'error');
                 setTimeout(cancelarPago, 2000);
                 return;
             }
 
             document.getElementById('numPedido').textContent = pedidoId;
-            document.getElementById('tpMonto').textContent = parseFloat(monto).toFixed(2);
+            document.getElementById('tpMonto').textContent = montoNum.toFixed(2);
+            setEstadoVisual('buscando', 'Generando cobro...', 'Conectando con la pasarela segura');
 
             try {
-                // 2. Obtener sesión del usuario
-                var sesion = await supabaseClient.auth.getSession();
-                if (!sesion.data.session) throw new Error('Sesión expirada');
-                var token = sesion.data.session.access_token;
+                var sesionResult = await sb.auth.getSession();
+                var sesion = sesionResult && sesionResult.data ? sesionResult.data.session : null;
+                if (!sesion || !sesion.access_token) {
+                    throw new Error('Tu sesión expiró. Inicia sesión nuevamente.');
+                }
+                var token = sesion.access_token;
 
-                // 3. Crear Intención de Pago en el Backend
-                document.getElementById('tpEstadoTexto').textContent = 'Generando cobro...';
-                
                 var respIntencion = await fetch('/api/pay/intenciones', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': 'Bearer ' + token
+                    },
                     body: JSON.stringify({
-                        monto: parseFloat(monto),
+                        monto: montoNum,
                         metodo: 'usdt',
-                        pedidoId: parseInt(pedidoId),
+                        pedidoId: parseInt(pedidoId, 10),
                         descripcion: 'Pago pedido Mercado #' + pedidoId,
                         metodosAceptados: ['usdt']
                     })
                 });
-                var jsonIntencion = await respIntencion.json();
-                if (!jsonIntencion.success) throw new Error(jsonIntencion.error);
+                var jsonIntencion = await parseJsonSeguro(respIntencion);
+                if (!respIntencion.ok || !jsonIntencion.success || !jsonIntencion.data) {
+                    throw new Error(jsonIntencion.error || 'No se pudo crear la intención de pago');
+                }
 
                 tokenPagoActual = jsonIntencion.data.public_token;
+                if (!tokenPagoActual) {
+                    throw new Error('La intención de pago no devolvió un token válido');
+                }
 
-                // 4. Solicitar la dirección de NOWPayments
-                var respPago = await fetch('/api/pay/intenciones/' + tokenPagoActual + '/pagar', {
+                var respPago = await fetch('/api/pay/intenciones/' + encodeURIComponent(tokenPagoActual) + '/pagar', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': 'Bearer ' + token
+                    },
                     body: JSON.stringify({ metodo: 'usdt' })
                 });
-                var jsonPago = await respPago.json();
-                if (!jsonPago.success) throw new Error(jsonPago.error);
+                var jsonPago = await parseJsonSeguro(respPago);
+                if (!respPago.ok || !jsonPago.success || !jsonPago.data || !jsonPago.data.nowpayments) {
+                    throw new Error(jsonPago.error || 'No se pudo obtener la dirección de pago');
+                }
 
                 var datosNow = jsonPago.data.nowpayments;
-                
-                // 5. Pintar los datos en la Terminal
+                if (!datosNow.pay_address || datosNow.pay_amount === undefined || datosNow.pay_amount === null) {
+                    throw new Error('Datos de pago incompletos desde NOWPayments');
+                }
+
                 document.getElementById('tpMonto').textContent = datosNow.pay_amount;
-                document.getElementById('tpMoneda').textContent = datosNow.pay_currency.toUpperCase();
-                document.getElementById('tpRed').textContent = 'Polygon / NOWPayments';
+                document.getElementById('tpMoneda').textContent = String(datosNow.pay_currency || 'USDT').toUpperCase();
+                document.getElementById('tpRed').textContent = String(datosNow.network || 'Polygon / NOWPayments');
                 document.getElementById('tpDireccion').textContent = datosNow.pay_address;
-                document.getElementById('tpEstadoTexto').textContent = 'Esperando pago...';
-                
-                // 6. Generar el QR
-                document.getElementById('tpQrContainer').innerHTML = '<canvas id="qrCanvas" class="tp-qr"></canvas>';
-                QRCode.toCanvas(document.getElementById('qrCanvas'), datosNow.pay_address, { 
-                    width: 170, margin: 1, color: { dark: '#05080f', light: '#ffffff' } 
-                });
 
-                // 7. Empezar a preguntar si ya pagó
+                setEstadoVisual('buscando', 'Esperando pago...', 'Envía el monto exacto a la dirección indicada');
+                await renderizarQR(datosNow.pay_address);
+
                 iniciarPolling();
-
             } catch (e) {
-                console.error(e);
-                document.getElementById('terminalPago').setAttribute('data-estado', 'error');
-                document.getElementById('tpEstadoTexto').textContent = 'Error al generar el pago';
-                showToast(e.message);
+                console.error('Error en terminal de pago:', e);
+                detenerPolling();
+                setEstadoVisual('error', 'Error al generar el pago', e.message || 'Intenta nuevamente');
+                showToast(e.message || 'Error al generar el pago', 'error');
             }
         }
 
-        function iniciarPolling() {
-            if (pollingTimer) clearInterval(pollingTimer);
-            
-            pollingTimer = setInterval(async function() {
+        document.addEventListener('DOMContentLoaded', async function() {
+            await iniciarTerminal();
+
+            if (typeof window.inicializarIdiomas === 'function') {
                 try {
-                    var resp = await fetch('/api/pay/intenciones/' + tokenPagoActual);
-                    var json = await resp.json();
-                    if (!json.success) return;
+                    await window.inicializarIdiomas();
+                } catch (e) {
+                    console.warn('Error idiomas:', e);
+                }
+            }
+        });
 
-                    var estado = json.data.estado;
+        window.addEventListener('beforeunload', detenerPolling);
 
-                    if (estado === 'paid') {
-                        // ¡PAGADO!
-                        clearInterval(pollingTimer);
-                        document.getElementById('terminalPago').setAttribute('data-estado', 'confirmado');
-                        document.getElementById('tpEstadoTexto').textContent = '¡Pago Confirmado!';
-                        showToast('Pago recibido. Redirigiendo...');
-
-                        setTimeout(function() {
-                            window.location.href = '/features/mercado/pedido.html?id=' + pedidoId;
-                        }, 2500);
-                    } 
-                    else if (estado === 'processing') {
-                        // Detectado, esperando bloques
-                        document.getElementById('terminalPago').setAttribute('data-estado', 'detectado');
-                        document.getElementById('tpEstadoTexto').textContent = 'Transacción detectada, confirmando...';
-                    }
-                    else if (estado === 'expired' || estado === 'failed' || estado === 'cancelled') {
-                        clearInterval(pollingTimer);
-                        document.getElementById('terminalPago').setAttribute('data-estado', 'error');
-                        document.getElementById('tpEstadoTexto').textContent = 'El pago falló o expiró.';
-                    }
-                } catch (e) { console.warn('Polling error:', e); }
-            }, 3000); // Cada 3 segundos
-        }
-
-        document.addEventListener('DOMContentLoaded', iniciarTerminal);
+        window.copiarDireccion = copiarDireccion;
+        window.cancelarPago = cancelarPago;
+        window.verificarEstadoManual = verificarEstadoManual;
+        window.showToast = showToast;
     </script>
 </body>
 </html>
