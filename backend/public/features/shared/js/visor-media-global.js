@@ -19,6 +19,7 @@
    · Comentarios con avatar (o inicial) y nombre del autor.
    · Barra de reacciones transparente y flotante sobre el video sin caja
      negra ni bordes rígidos.
+   · El toque general sobre el escenario no pausa el video por accidente.
    · API pública sin cambios. Sin sessionStorage.
 
    API pública (sin cambios):
@@ -745,8 +746,16 @@
         }
 
         if (!d.moved) {
-            if (videoActual()) togglePlay();
-            else programarOcultado();
+            var v = videoActual();
+            if (v) {
+                if (v.paused) {
+                    v.play().catch(function () {});
+                } else {
+                    mostrarControles();
+                }
+            } else {
+                programarOcultado();
+            }
         }
     }
 
