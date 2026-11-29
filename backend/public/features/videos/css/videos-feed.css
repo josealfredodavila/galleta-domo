@@ -1,14 +1,19 @@
 /* ================================================================
-   CSARIEL'S · VIDEOS · FEED (v2)
+   CSARIEL'S · VIDEOS · FEED (v3)
    ================================================================
    Carrusel de videos a pantalla completa.
    - Contenedor con desplazamiento horizontal y ajuste por tarjeta.
    - Tarjeta: miniatura, botón de reproducir, información del autor,
      chips de sonido y ubicación.
-   - Barra lateral de acciones y barra de reacciones transparente.
+   - Barra lateral de acciones. La barra de reacciones la pinta
+     reacciones-global.css (movimiento y transparencia).
    - Barra inferior con tiempos, vistas y progreso (fondo transparente).
    - Indicador de puntos y estados que ocultan los controles.
    Requiere videos-base.css (variables y --vf-top).
+
+   v3: se quitan las animaciones propias de .reac-op y .reac-emoji.
+   El movimiento de las reacciones lo define reacciones-global.css
+   (clases rg-*), que también controla cuándo están en pantalla.
    ================================================================ */
 
 /* ----------------------------------------------------------------
@@ -32,7 +37,6 @@
 }
 #videosContainer::-webkit-scrollbar { display: none; }
 
-/* Sin videos: el contenedor deja de ser carrusel y centra el mensaje. */
 #videosContainer.vacio {
     display: flex;
     align-items: center;
@@ -54,7 +58,6 @@
     overflow: hidden;
 }
 
-/* Miniatura: el video llena la tarjeta sin recortar. */
 .video-card .thumbnail {
     position: absolute;
     inset: 0;
@@ -71,8 +74,6 @@
     display: block;
 }
 
-/* Botón de reproducir: visible solo mientras el video está en pausa.
-   Fondo transparente con sombra mínima para legibilidad. */
 .video-card .play-btn {
     position: absolute;
     top: 50%;
@@ -94,7 +95,6 @@
 .video-card .play-btn svg { width: 26px; height: 26px; }
 .video-card.playing .play-btn { display: none; }
 
-/* Transiciones de los controles al ocultarse. */
 .video-card .overlay-info,
 .video-card .sidebar-acciones,
 .video-card .barra-inferior {
@@ -177,7 +177,6 @@
     overflow: hidden;
 }
 
-/* Chips: sonido y ubicación. La ubicación es un botón que abre el mapa. */
 .video-card .chips {
     display: flex;
     gap: 6px;
@@ -210,7 +209,7 @@
 }
 
 /* ----------------------------------------------------------------
-   4. BARRA LATERAL DE ACCIONES (reacción, comentarios, menú)
+   4. BARRA LATERAL DE ACCIONES
    ---------------------------------------------------------------- */
 .sidebar-acciones {
     position: absolute;
@@ -231,7 +230,6 @@
     gap: 3px;
 }
 
-/* Botón de acción: fondo transparente, solo sombra sutil para legibilidad. */
 .acc-btn {
     width: 44px;
     height: 44px;
@@ -259,8 +257,8 @@
 }
 
 /* ----------------------------------------------------------------
-   5. BARRA DE REACCIONES (se despliega al tocar el botón)
-   Fondo, borde y pastilla eliminados: solo los emojis flotando.
+   5. BARRA DE REACCIONES (respaldo sin ReaccionesGlobal)
+   Con el módulo compartido, la barra la pinta reacciones-global.css.
    ---------------------------------------------------------------- */
 .reac-barra {
     position: absolute;
@@ -300,30 +298,17 @@
     filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.75));
 }
 .reac-op:active { transform: scale(0.88); }
-/* Reacción activa: sin pastilla ni fondo; la identidad la marca el emoji. */
 .reac-op.activa {
     background: transparent;
     border: none;
 }
 
-/* Movimiento de los emojis (duración y retardo los fija RG.aplicarMotor). */
-.reac-op,
-.reac-emoji {
-    transform-origin: 50% 60%;
-    animation-duration: var(--dur, 2.4s);
-    animation-delay: var(--delay, 0s);
-    animation-iteration-count: infinite;
-    animation-timing-function: cubic-bezier(0.36, 0.07, 0.19, 0.97);
-}
-
-/* Sombra sutil para emojis que aparecen fuera de la barra (botón activo). */
 .reac-emoji {
     filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.75));
 }
 
 /* ----------------------------------------------------------------
    6. BARRA INFERIOR (tiempos, vistas y progreso)
-   Fondo transparente; solo un gradiente mínimo inferior para legibilidad.
    ---------------------------------------------------------------- */
 .video-card .barra-inferior {
     position: absolute;
@@ -360,8 +345,7 @@
 }
 
 /* ----------------------------------------------------------------
-   7. INDICADOR DE PUNTOS (posición en el carrusel)
-   Los puntos se crean en videos-feed.js con estilo en línea.
+   7. INDICADOR DE PUNTOS
    ---------------------------------------------------------------- */
 .vf-indicador {
     position: fixed;
