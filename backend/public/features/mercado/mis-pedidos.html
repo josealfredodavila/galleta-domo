@@ -2,7 +2,11 @@
      MERCADO - CSARIEL'S ECOSYSTEM
      Mis pedidos (vista del comprador)
      Ruta: /features/mercado/mis-pedidos.html
-     Esquema real: bigint IDs, envio_cobrado_en_app, forma_pago
+
+     v2:
+     - Script dentro de <body> (antes estaba después de </html>).
+     - Cliente de Supabase renombrado a sb.
+     - Enlace de Contactos corregido.
      ================================================================ -->
 <!DOCTYPE html>
 <html lang="es">
@@ -435,7 +439,7 @@
             <a href="/" class="nav-link"><span class="nav-simbolo">◈</span> Inicio</a>
             <a href="/features/muro/muro.html" class="nav-link"><span class="nav-simbolo">◆</span> Muro</a>
             <a href="/features/perfil/perfil.html" class="nav-link"><span class="nav-simbolo">◇</span> Perfil</a>
-            <a href="/features/mensajes/contactos.html" class="nav-link"><span class="nav-simbolo">●</span> Contactos</a>
+            <a href="/features/contactos/contactos.html" class="nav-link"><span class="nav-simbolo">●</span> Contactos</a>
             <a href="/features/live/live.html" class="nav-link live"><span class="nav-simbolo">◉</span> Live</a>
             <a href="/features/internet/internet.html" class="nav-link"><span class="nav-simbolo">◆</span> Internet</a>
             <a href="/features/videos/videos.html" class="nav-link"><span class="nav-simbolo">◇</span> Videos</a>
@@ -502,313 +506,315 @@
         </button>
     </div>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-<script src="/features/shared/js/idiomas.js"></script>
-</body>
-</html><script>
-var supabaseUrl = 'https://zultnlogdoajehbswlih.supabase.co';
-var supabaseKey = 'sb_publishable_S3jONAz3mRO4JKBRhUdI1A_-nsyVhKu';
-var supabaseClient = window.supabase.createClient(supabaseUrl, supabaseKey);
-window.supabaseClient = supabaseClient;
-var supabase = supabaseClient;
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+    <script src="/features/shared/js/idiomas.js"></script>
 
-var sessionUser = null;
-var pedidosCache = [];
-var tiendasCache = {};
-var itemsPorPedido = {};
-var filtroActual = 'todos';
+    <script>
+    var supabaseUrl = 'https://zultnlogdoajehbswlih.supabase.co';
+    var supabaseKey = 'sb_publishable_S3jONAz3mRO4JKBRhUdI1A_-nsyVhKu';
+    /* Cliente propio de la página. Se llama sb para no pisar window.supabase. */
+    var sb = window.supabaseClient || window.supabase.createClient(supabaseUrl, supabaseKey);
+    window.supabaseClient = sb;
 
-var ESTADOS_ACTIVOS = ['pendiente', 'aceptado', 'preparando', 'listo', 'asignado', 'en_camino'];
-var ESTADOS_ENTREGADOS = ['entregado'];
-var ESTADOS_CANCELADOS = ['cancelado', 'rechazado'];
+    var sessionUser = null;
+    var pedidosCache = [];
+    var tiendasCache = {};
+    var itemsPorPedido = {};
+    var filtroActual = 'todos';
 
-function mostrarErrorEnPantalla(mensaje) {
-    var banner = document.getElementById('errorBanner');
-    var texto = document.getElementById('errorBannerText');
-    if (banner && texto) { texto.textContent = mensaje; banner.style.display = 'block'; }
-}
-window.addEventListener('error', function (event) {
-    mostrarErrorEnPantalla((event.message || 'Error desconocido') + ' — línea ' + event.lineno);
-});
-window.addEventListener('unhandledrejection', function (event) {
-    mostrarErrorEnPantalla('Promesa rechazada: ' + (event.reason && event.reason.message ? event.reason.message : event.reason));
-});
+    var ESTADOS_ACTIVOS = ['pendiente', 'aceptado', 'preparando', 'listo', 'asignado', 'en_camino'];
+    var ESTADOS_ENTREGADOS = ['entregado'];
+    var ESTADOS_CANCELADOS = ['cancelado', 'rechazado'];
 
-function showToast(mensaje, tipo) {
-    try {
-        var toastEl = document.getElementById('toast');
-        if (!toastEl) { console.warn(mensaje); return; }
-        toastEl.textContent = mensaje;
-        toastEl.className = 'toast show';
-        if (tipo === 'error') toastEl.classList.add('error');
-        else if (tipo === 'warning') toastEl.classList.add('warning');
-        else if (tipo === 'success') toastEl.classList.add('success');
-        clearTimeout(toastEl._timeout);
-        toastEl._timeout = setTimeout(function() { toastEl.classList.remove('show'); }, 3000);
-    } catch (e) { console.warn('Toast error:', e); }
-}
-
-function escapeHTML(texto) {
-    if (!texto) return '';
-    var div = document.createElement('div');
-    div.textContent = texto;
-    return div.innerHTML;
-}
-
-function formatearPrecio(n) {
-    return '$' + parseFloat(n || 0).toFixed(2);
-}
-
-function formatearFecha(fecha) {
-    if (!fecha) return '—';
-    try {
-        var d = new Date(fecha);
-        return d.toLocaleDateString('es-MX', { day: '2-digit', month: 'short', year: 'numeric' }) +
-            ' · ' +
-            d.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
-    } catch (e) { return '—'; }
-}
-
-function traducirEstado(estado) {
-    var mapa = {
-        'pendiente': '<span class="simbolo">◈</span> Pendiente',
-        'aceptado': '<span class="simbolo">●</span> Aceptado',
-        'preparando': '<span class="simbolo">◆</span> Preparando',
-        'listo': '<span class="simbolo">✦</span> Listo',
-        'asignado': '<span class="simbolo">◆</span> Asignado',
-        'en_camino': '<span class="simbolo">✧</span> En camino',
-        'entregado': '<span class="simbolo">●</span> Entregado',
-        'cancelado': '<span class="simbolo">✶</span> Cancelado',
-        'rechazado': '<span class="simbolo">✶</span> Rechazado'
-    };
-    return mapa[estado] || estado;
-}
-
-async function cargarUsuarioActual() {
-    try {
-        var result = await supabase.auth.getSession();
-        var session = result.data.session;
-        if (!session) { sessionUser = null; return null; }
-        sessionUser = session.user;
-        var u = await supabase
-            .from('usuarios')
-            .select('nombre, handle, tokens')
-            .eq('id', session.user.id)
-            .single();
-        if (!u.error && u.data) {
-            var badge = document.getElementById('tokenBadgeCantidad');
-            if (badge) badge.textContent = u.data.tokens || 0;
-        }
-        return u.data || null;
-    } catch (e) { console.error('Error cargando usuario:', e); return null; }
-}
-
-async function cargarPedidos() {
-    var container = document.getElementById('pedidosContainer');
-    if (!container) return;
-
-    container.innerHTML = '<div class="loading-state"><div class="spinner"></div><p data-clave="mercado_cargando_pedidos">Cargando pedidos...</p></div>';
-
-    try {
-        var result = await supabase
-            .from('mercado_pedidos')
-            .select('*')
-            .eq('comprador_id', sessionUser.id)
-            .order('created_at', { ascending: false })
-            .limit(100);
-
-        if (result.error) throw result.error;
-        pedidosCache = result.data || [];
-
-        var tiendaIds = [];
-        pedidosCache.forEach(function (p) {
-            if (p.tienda_id && tiendaIds.indexOf(p.tienda_id) === -1) {
-                tiendaIds.push(p.tienda_id);
-            }
-        });
-
-        if (tiendaIds.length > 0) {
-            var tiendasResult = await supabase
-                .from('mercado_tiendas')
-                .select('id, nombre_negocio, slug, logo_url')
-                .in('id', tiendaIds);
-
-            if (!tiendasResult.error && tiendasResult.data) {
-                tiendasResult.data.forEach(function (t) {
-                    tiendasCache[t.id] = t;
-                });
-            }
-        }
-
-        await cargarItemsBatch(pedidosCache);
-
-        var contador = document.getElementById('contadorPedidos');
-        if (contador) contador.textContent = pedidosCache.length;
-
-        renderizarPedidos();
-
-    } catch (e) {
-        console.error('Error cargando pedidos:', e);
-        container.innerHTML = '<div class="empty-state"><span class="icon">✶</span><h3>Error al cargar</h3><p>' + escapeHTML(e.message) + '</p></div>';
-        showToast('✶ Error al cargar pedidos', 'error');
+    function mostrarErrorEnPantalla(mensaje) {
+        var banner = document.getElementById('errorBanner');
+        var texto = document.getElementById('errorBannerText');
+        if (banner && texto) { texto.textContent = mensaje; banner.style.display = 'block'; }
     }
-}
-
-async function cargarItemsBatch(pedidos) {
-    if (!pedidos || pedidos.length === 0) return;
-    var ids = pedidos.map(function (p) { return p.id; });
-
-    try {
-        var result = await supabase
-            .from('mercado_pedido_items')
-            .select('pedido_id, nombre_producto, cantidad')
-            .in('pedido_id', ids);
-
-        if (result.error) throw result.error;
-
-        itemsPorPedido = {};
-        (result.data || []).forEach(function (it) {
-            if (!itemsPorPedido[it.pedido_id]) itemsPorPedido[it.pedido_id] = [];
-            itemsPorPedido[it.pedido_id].push(it);
-        });
-    } catch (e) {
-        console.error('Error cargando items:', e);
-        itemsPorPedido = {};
-    }
-}
-
-function filtrarPedidos(filtro, btn) {
-    filtroActual = filtro;
-    document.querySelectorAll('.filtro-btn').forEach(function (b) { b.classList.remove('active'); });
-    if (btn) btn.classList.add('active');
-    renderizarPedidos();
-}
-
-function renderizarPedidos() {
-    var container = document.getElementById('pedidosContainer');
-    if (!container) return;
-
-    var filtrados = pedidosCache.slice();
-
-    if (filtroActual === 'activos') {
-        filtrados = filtrados.filter(function (p) {
-            return ESTADOS_ACTIVOS.indexOf(p.estado) !== -1;
-        });
-    } else if (filtroActual === 'entregados') {
-        filtrados = filtrados.filter(function (p) {
-            return ESTADOS_ENTREGADOS.indexOf(p.estado) !== -1;
-        });
-    } else if (filtroActual === 'cancelados') {
-        filtrados = filtrados.filter(function (p) {
-            return ESTADOS_CANCELADOS.indexOf(p.estado) !== -1;
-        });
-    }
-
-    if (filtrados.length === 0) {
-        var mensajeVacio = filtroActual === 'todos'
-            ? '<h3 data-clave="mercado_sin_pedidos">Aún no tienes pedidos</h3><p data-clave="mercado_sin_pedidos_desc">Cuando hagas un pedido aparecerá aquí.</p>'
-            : '<h3 data-clave="mercado_sin_pedidos_filtro">Sin pedidos en este filtro</h3><p data-clave="mercado_sin_pedidos_filtro_desc">Prueba con otro filtro.</p>';
-
-        container.innerHTML = '<div class="empty-state">' +
-            '<span class="icon">◈</span>' +
-            mensajeVacio +
-            '<a href="/features/mercado/index.html" class="btn-ir-mercado"><span class="simbolo">◆</span> <span data-clave="mercado_ir_mercado">Ir al Mercado</span></a>' +
-        '</div>';
-
-        if (typeof window.aplicarTraducciones === 'function') window.aplicarTraducciones(container);
-        return;
-    }
-
-    var html = '<div class="pedidos-lista">';
-
-    filtrados.forEach(function (p) {
-        html += renderPedidoCard(p);
+    window.addEventListener('error', function (event) {
+        mostrarErrorEnPantalla((event.message || 'Error desconocido') + ' — línea ' + event.lineno);
+    });
+    window.addEventListener('unhandledrejection', function (event) {
+        mostrarErrorEnPantalla('Promesa rechazada: ' + (event.reason && event.reason.message ? event.reason.message : event.reason));
     });
 
-    html += '</div>';
-    container.innerHTML = html;
-
-    if (typeof window.aplicarTraducciones === 'function') window.aplicarTraducciones(container);
-}
-
-function renderPedidoCard(p) {
-    var estado = (p.estado || 'pendiente').toLowerCase();
-    var tienda = tiendasCache[p.tienda_id] || null;
-    var tiendaNombre = tienda ? tienda.nombre_negocio : 'Tienda';
-
-    var items = itemsPorPedido[p.id] || [];
-    var resumenItems = '';
-    if (items.length > 0) {
-        var nombres = items.slice(0, 2).map(function (it) {
-            return it.cantidad + '× ' + escapeHTML(it.nombre_producto || 'Producto');
-        }).join(', ');
-        if (items.length > 2) {
-            nombres += ' +' + (items.length - 2) + ' más';
-        }
-        resumenItems = nombres;
-    } else {
-        resumenItems = 'Cargando productos...';
-    }
-
-    var chips = '';
-    if (p.tipo_entrega === 'pickup') {
-        chips += '<span class="mini-chip pickup"><span class="simbolo">◇</span> Recoger</span>';
-    } else {
-        chips += '<span class="mini-chip"><span class="simbolo">◆</span> Delivery</span>';
-        if (p.envio_cobrado_en_app) {
-            chips += '<span class="mini-chip envio-app"><span class="simbolo">◆</span> Envío ' + formatearPrecio(p.envio_mxn) + '</span>';
-        } else {
-            chips += '<span class="mini-chip envio-efectivo"><span class="simbolo">◇</span> Envío al repartidor</span>';
-        }
-    }
-    if (p.forma_pago) {
-        var iconPago = p.forma_pago === 'transferencia' ? '<span class="simbolo">◇</span>' : '<span class="simbolo">◆</span>';
-        chips += '<span class="mini-chip">' + iconPago + ' ' + escapeHTML(p.forma_pago) + '</span>';
-    }
-
-    return '<a href="/features/mercado/pedido.html?id=' + p.id + '" class="pedido-card ' + estado + '">' +
-        '<div class="header-pedido">' +
-            '<div>' +
-                '<div class="codigo"><span class="simbolo">✦</span> ' + escapeHTML(p.codigo || '—') + '</div>' +
-                '<div class="fecha">' + formatearFecha(p.created_at) + '</div>' +
-            '</div>' +
-            '<span class="estado-badge ' + estado + '">' + traducirEstado(estado) + '</span>' +
-        '</div>' +
-        '<div class="tienda-nombre"><span class="simbolo">◈</span> ' + escapeHTML(tiendaNombre) + '</div>' +
-        '<div class="resumen-items">' + resumenItems + '</div>' +
-        (chips ? '<div class="mini-chips">' + chips + '</div>' : '') +
-        '<div class="footer-pedido">' +
-            '<div class="total">' + formatearPrecio(p.total_mxn) + '</div>' +
-            '<div class="accion ver">' +
-                '<span data-clave="mercado_ver_detalle">Ver detalle</span> <span class="simbolo">✧</span>' +
-            '</div>' +
-        '</div>' +
-    '</a>';
-}
-
-function verTokens() { window.location.href = '/features/perfil/perfil.html'; }
-
-document.addEventListener('DOMContentLoaded', async function () {
-    await cargarUsuarioActual();
-
-    if (!sessionUser) {
-        window.location.href = '/';
-        return;
-    }
-
-    await cargarPedidos();
-
-    setTimeout(async function () {
+    function showToast(mensaje, tipo) {
         try {
-            if (typeof window.inicializarIdiomas === 'function') {
-                await window.inicializarIdiomas();
-            }
-        } catch (e) { console.warn('Error idiomas:', e); }
-    }, 400);
-});
+            var toastEl = document.getElementById('toast');
+            if (!toastEl) { console.warn(mensaje); return; }
+            toastEl.textContent = mensaje;
+            toastEl.className = 'toast show';
+            if (tipo === 'error') toastEl.classList.add('error');
+            else if (tipo === 'warning') toastEl.classList.add('warning');
+            else if (tipo === 'success') toastEl.classList.add('success');
+            clearTimeout(toastEl._timeout);
+            toastEl._timeout = setTimeout(function() { toastEl.classList.remove('show'); }, 3000);
+        } catch (e) { console.warn('Toast error:', e); }
+    }
 
-window.filtrarPedidos = filtrarPedidos;
-window.verTokens = verTokens;
-window.showToast = showToast;
-window.cargarPedidos = cargarPedidos;
-</script>
+    function escapeHTML(texto) {
+        if (!texto) return '';
+        var div = document.createElement('div');
+        div.textContent = texto;
+        return div.innerHTML;
+    }
+
+    function formatearPrecio(n) {
+        return '$' + parseFloat(n || 0).toFixed(2);
+    }
+
+    function formatearFecha(fecha) {
+        if (!fecha) return '—';
+        try {
+            var d = new Date(fecha);
+            return d.toLocaleDateString('es-MX', { day: '2-digit', month: 'short', year: 'numeric' }) +
+                ' · ' +
+                d.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
+        } catch (e) { return '—'; }
+    }
+
+    function traducirEstado(estado) {
+        var etiquetas = {
+            'pendiente': '<span class="simbolo">◈</span> Pendiente',
+            'aceptado': '<span class="simbolo">●</span> Aceptado',
+            'preparando': '<span class="simbolo">◆</span> Preparando',
+            'listo': '<span class="simbolo">✦</span> Listo',
+            'asignado': '<span class="simbolo">◆</span> Asignado',
+            'en_camino': '<span class="simbolo">✧</span> En camino',
+            'entregado': '<span class="simbolo">●</span> Entregado',
+            'cancelado': '<span class="simbolo">✶</span> Cancelado',
+            'rechazado': '<span class="simbolo">✶</span> Rechazado'
+        };
+        return etiquetas[estado] || estado;
+    }
+
+    async function cargarUsuarioActual() {
+        try {
+            var result = await sb.auth.getSession();
+            var session = result.data.session;
+            if (!session) { sessionUser = null; return null; }
+            sessionUser = session.user;
+            var u = await sb
+                .from('usuarios')
+                .select('nombre, handle, tokens')
+                .eq('id', session.user.id)
+                .single();
+            if (!u.error && u.data) {
+                var badge = document.getElementById('tokenBadgeCantidad');
+                if (badge) badge.textContent = u.data.tokens || 0;
+            }
+            return u.data || null;
+        } catch (e) { console.error('Error cargando usuario:', e); return null; }
+    }
+
+    async function cargarPedidos() {
+        var container = document.getElementById('pedidosContainer');
+        if (!container) return;
+
+        container.innerHTML = '<div class="loading-state"><div class="spinner"></div><p data-clave="mercado_cargando_pedidos">Cargando pedidos...</p></div>';
+
+        try {
+            var result = await sb
+                .from('mercado_pedidos')
+                .select('*')
+                .eq('comprador_id', sessionUser.id)
+                .order('created_at', { ascending: false })
+                .limit(100);
+
+            if (result.error) throw result.error;
+            pedidosCache = result.data || [];
+
+            var tiendaIds = [];
+            pedidosCache.forEach(function (p) {
+                if (p.tienda_id && tiendaIds.indexOf(p.tienda_id) === -1) {
+                    tiendaIds.push(p.tienda_id);
+                }
+            });
+
+            if (tiendaIds.length > 0) {
+                var tiendasResult = await sb
+                    .from('mercado_tiendas')
+                    .select('id, nombre_negocio, slug, logo_url')
+                    .in('id', tiendaIds);
+
+                if (!tiendasResult.error && tiendasResult.data) {
+                    tiendasResult.data.forEach(function (t) {
+                        tiendasCache[t.id] = t;
+                    });
+                }
+            }
+
+            await cargarItemsBatch(pedidosCache);
+
+            var contador = document.getElementById('contadorPedidos');
+            if (contador) contador.textContent = pedidosCache.length;
+
+            renderizarPedidos();
+
+        } catch (e) {
+            console.error('Error cargando pedidos:', e);
+            container.innerHTML = '<div class="empty-state"><span class="icon">✶</span><h3>Error al cargar</h3><p>' + escapeHTML(e.message) + '</p></div>';
+            showToast('✶ Error al cargar pedidos', 'error');
+        }
+    }
+
+    async function cargarItemsBatch(pedidos) {
+        if (!pedidos || pedidos.length === 0) return;
+        var ids = pedidos.map(function (p) { return p.id; });
+
+        try {
+            var result = await sb
+                .from('mercado_pedido_items')
+                .select('pedido_id, nombre_producto, cantidad')
+                .in('pedido_id', ids);
+
+            if (result.error) throw result.error;
+
+            itemsPorPedido = {};
+            (result.data || []).forEach(function (it) {
+                if (!itemsPorPedido[it.pedido_id]) itemsPorPedido[it.pedido_id] = [];
+                itemsPorPedido[it.pedido_id].push(it);
+            });
+        } catch (e) {
+            console.error('Error cargando items:', e);
+            itemsPorPedido = {};
+        }
+    }
+
+    function filtrarPedidos(filtro, btn) {
+        filtroActual = filtro;
+        document.querySelectorAll('.filtro-btn').forEach(function (b) { b.classList.remove('active'); });
+        if (btn) btn.classList.add('active');
+        renderizarPedidos();
+    }
+
+    function renderizarPedidos() {
+        var container = document.getElementById('pedidosContainer');
+        if (!container) return;
+
+        var filtrados = pedidosCache.slice();
+
+        if (filtroActual === 'activos') {
+            filtrados = filtrados.filter(function (p) {
+                return ESTADOS_ACTIVOS.indexOf(p.estado) !== -1;
+            });
+        } else if (filtroActual === 'entregados') {
+            filtrados = filtrados.filter(function (p) {
+                return ESTADOS_ENTREGADOS.indexOf(p.estado) !== -1;
+            });
+        } else if (filtroActual === 'cancelados') {
+            filtrados = filtrados.filter(function (p) {
+                return ESTADOS_CANCELADOS.indexOf(p.estado) !== -1;
+            });
+        }
+
+        if (filtrados.length === 0) {
+            var mensajeVacio = filtroActual === 'todos'
+                ? '<h3 data-clave="mercado_sin_pedidos">Aún no tienes pedidos</h3><p data-clave="mercado_sin_pedidos_desc">Cuando hagas un pedido aparecerá aquí.</p>'
+                : '<h3 data-clave="mercado_sin_pedidos_filtro">Sin pedidos en este filtro</h3><p data-clave="mercado_sin_pedidos_filtro_desc">Prueba con otro filtro.</p>';
+
+            container.innerHTML = '<div class="empty-state">' +
+                '<span class="icon">◈</span>' +
+                mensajeVacio +
+                '<a href="/features/mercado/index.html" class="btn-ir-mercado"><span class="simbolo">◆</span> <span data-clave="mercado_ir_mercado">Ir al Mercado</span></a>' +
+            '</div>';
+
+            if (typeof window.aplicarTraducciones === 'function') window.aplicarTraducciones(container);
+            return;
+        }
+
+        var html = '<div class="pedidos-lista">';
+
+        filtrados.forEach(function (p) {
+            html += renderPedidoCard(p);
+        });
+
+        html += '</div>';
+        container.innerHTML = html;
+
+        if (typeof window.aplicarTraducciones === 'function') window.aplicarTraducciones(container);
+    }
+
+    function renderPedidoCard(p) {
+        var estado = (p.estado || 'pendiente').toLowerCase();
+        var tienda = tiendasCache[p.tienda_id] || null;
+        var tiendaNombre = tienda ? tienda.nombre_negocio : 'Tienda';
+
+        var items = itemsPorPedido[p.id] || [];
+        var resumenItems = '';
+        if (items.length > 0) {
+            var nombres = items.slice(0, 2).map(function (it) {
+                return it.cantidad + '× ' + escapeHTML(it.nombre_producto || 'Producto');
+            }).join(', ');
+            if (items.length > 2) {
+                nombres += ' +' + (items.length - 2) + ' más';
+            }
+            resumenItems = nombres;
+        } else {
+            resumenItems = 'Sin detalle de productos';
+        }
+
+        var chips = '';
+        if (p.tipo_entrega === 'pickup') {
+            chips += '<span class="mini-chip pickup"><span class="simbolo">◇</span> Recoger</span>';
+        } else {
+            chips += '<span class="mini-chip"><span class="simbolo">◆</span> Delivery</span>';
+            if (p.envio_cobrado_en_app) {
+                chips += '<span class="mini-chip envio-app"><span class="simbolo">◆</span> Envío ' + formatearPrecio(p.envio_mxn) + '</span>';
+            } else {
+                chips += '<span class="mini-chip envio-efectivo"><span class="simbolo">◇</span> Envío al repartidor</span>';
+            }
+        }
+        if (p.forma_pago) {
+            var iconPago = p.forma_pago === 'transferencia' ? '<span class="simbolo">◇</span>' : '<span class="simbolo">◆</span>';
+            chips += '<span class="mini-chip">' + iconPago + ' ' + escapeHTML(p.forma_pago) + '</span>';
+        }
+
+        return '<a href="/features/mercado/pedido.html?id=' + Number(p.id) + '" class="pedido-card ' + estado + '">' +
+            '<div class="header-pedido">' +
+                '<div>' +
+                    '<div class="codigo"><span class="simbolo">✦</span> ' + escapeHTML(p.codigo || '—') + '</div>' +
+                    '<div class="fecha">' + formatearFecha(p.created_at) + '</div>' +
+                '</div>' +
+                '<span class="estado-badge ' + estado + '">' + traducirEstado(estado) + '</span>' +
+            '</div>' +
+            '<div class="tienda-nombre"><span class="simbolo">◈</span> ' + escapeHTML(tiendaNombre) + '</div>' +
+            '<div class="resumen-items">' + resumenItems + '</div>' +
+            (chips ? '<div class="mini-chips">' + chips + '</div>' : '') +
+            '<div class="footer-pedido">' +
+                '<div class="total">' + formatearPrecio(p.total_mxn) + '</div>' +
+                '<div class="accion ver">' +
+                    '<span data-clave="mercado_ver_detalle">Ver detalle</span> <span class="simbolo">✧</span>' +
+                '</div>' +
+            '</div>' +
+        '</a>';
+    }
+
+    function verTokens() { window.location.href = '/features/perfil/perfil.html'; }
+
+    document.addEventListener('DOMContentLoaded', async function () {
+        await cargarUsuarioActual();
+
+        if (!sessionUser) {
+            window.location.href = '/';
+            return;
+        }
+
+        await cargarPedidos();
+
+        setTimeout(async function () {
+            try {
+                if (typeof window.inicializarIdiomas === 'function') {
+                    await window.inicializarIdiomas();
+                }
+            } catch (e) { console.warn('Error idiomas:', e); }
+        }, 400);
+    });
+
+    window.filtrarPedidos = filtrarPedidos;
+    window.verTokens = verTokens;
+    window.showToast = showToast;
+    window.cargarPedidos = cargarPedidos;
+    </script>
+</body>
+</html>
