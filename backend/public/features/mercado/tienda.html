@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>Tienda · Csariel's</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -13,88 +13,120 @@
 <style>
 /* Fallbacks dentro de cada var(): si apariencia-global no carga, la página sigue legible. */
 *{box-sizing:border-box;margin:0;padding:0}
-body{min-height:100vh;background:var(--bg,#070B10);color:var(--text,#F3F6F8);font-family:Inter,Arial,sans-serif}
+body{min-height:100vh;min-height:100dvh;background:var(--bg,#070B10);color:var(--text,#F3F6F8);font-family:Inter,Arial,sans-serif;-webkit-tap-highlight-color:transparent}
+body.modal-open{overflow:hidden}
 button,input,textarea,select{font:inherit}
 button{cursor:pointer}
 a{color:inherit}
 .app{width:min(1120px,100% - 30px);margin:auto;padding-bottom:110px}
 .header{height:68px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line,rgba(212,175,55,.16));position:sticky;top:0;z-index:30;background:rgba(7,11,16,.94);backdrop-filter:blur(16px)}
 .logo{display:flex;align-items:center;gap:9px;text-decoration:none;color:var(--text,#F3F6F8)}
-.logo-mark{font:700 27px Orbitron;color:#D4AF37}
-.logo-name{font:700 17px Orbitron;letter-spacing:1px}.logo-name span{color:#D4AF37}
-.logo-tag{font-size:9px;letter-spacing:1px;background:#D4AF37;color:#10140e;border-radius:20px;padding:4px 8px;font-weight:800}
-.token-badge{border:1px solid rgba(212,175,55,.16);background:rgba(212,175,55,.08);color:#D4AF37;padding:9px 13px;border-radius:30px;font:600 11px Orbitron}
+.logo-mark{font:700 27px Orbitron,sans-serif;color:var(--gold,#D4AF37)}
+.logo-name{font:700 17px Orbitron,sans-serif;letter-spacing:1px}.logo-name span{color:var(--gold,#D4AF37)}
+.logo-tag{font-size:9px;letter-spacing:1px;background:var(--gold,#D4AF37);color:#10140e;border-radius:20px;padding:4px 8px;font-weight:800}
+.token-badge{border:1px solid rgba(212,175,55,.16);background:rgba(212,175,55,.08);color:var(--gold,#D4AF37);padding:9px 13px;border-radius:30px;font:600 11px Orbitron,sans-serif}
 .nav{display:flex;gap:5px;overflow:auto;padding:12px 0 16px;scrollbar-width:none}
 .nav a{flex:none;text-decoration:none;color:#91A1AD;font-size:12px;padding:9px 13px;border:1px solid transparent;border-radius:12px}
-.nav a.active,.nav a:hover{color:#D4AF37;background:rgba(212,175,55,.08);border-color:rgba(212,175,55,.16)}
+.nav a.active,.nav a:hover{color:var(--gold,#D4AF37);background:rgba(212,175,55,.08);border-color:rgba(212,175,55,.16)}
 .back{display:inline-flex;text-decoration:none;color:#91A1AD;font-size:12px;margin:5px 0 16px;gap:8px}
-.back b{color:#D4AF37}
+.back b{color:var(--gold,#D4AF37)}
 .hero{border:1px solid rgba(212,175,55,.16);border-radius:22px;overflow:hidden;background:#101820;margin-bottom:18px}
 .cover{height:190px;background:linear-gradient(120deg,#102D1D,#183E2B 50%,#17232B);position:relative;overflow:hidden}
-.cover:after{content:"◈";position:absolute;right:7%;top:8%;font:140px Orbitron;color:rgba(212,175,55,.09)}
+.cover:after{content:"◈";position:absolute;right:7%;top:8%;font:140px Orbitron,sans-serif;color:rgba(212,175,55,.09)}
 .cover img{width:100%;height:100%;object-fit:cover;position:relative;z-index:1}
 .store-info{padding:0 20px 20px;position:relative}
-.store-logo{width:76px;height:76px;border:4px solid #101820;border-radius:20px;background:#153522;margin-top:-37px;position:relative;z-index:2;display:grid;place-items:center;color:#D4AF37;font:28px Orbitron;overflow:hidden}
+.store-logo{width:76px;height:76px;border:4px solid #101820;border-radius:20px;background:#153522;margin-top:-37px;position:relative;z-index:2;display:grid;place-items:center;color:var(--gold,#D4AF37);font:28px Orbitron,sans-serif;overflow:hidden}
 .store-logo img{width:100%;height:100%;object-fit:cover}
 .store-heading{display:flex;justify-content:space-between;gap:15px;align-items:flex-start;flex-wrap:wrap;margin-top:10px}
-.store-title{font:700 clamp(18px,4vw,25px) Orbitron}
+.store-title{font:700 clamp(18px,4vw,25px) Orbitron,sans-serif}
 .store-description{font-size:13px;color:#B7C4CD;line-height:1.6;margin-top:7px;max-width:720px}
 .store-meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
 .chip{border:1px solid rgba(212,175,55,.16);border-radius:30px;padding:7px 11px;color:#B9C5CC;font-size:11px}
-.chip.gold{color:#D4AF37}
+.chip.gold{color:var(--gold,#D4AF37)}
 .btn{border:1px solid rgba(212,175,55,.16);border-radius:12px;padding:10px 14px;background:#17222B;color:#F3F6F8;font-size:12px;font-weight:700;transition:.2s}
-.btn:hover{border-color:#D4AF37;transform:translateY(-1px)}
+.btn:hover{border-color:var(--gold,#D4AF37);transform:translateY(-1px)}
 .btn:disabled{opacity:.45;cursor:not-allowed;transform:none}
-.btn.gold{background:linear-gradient(135deg,#D4AF37,#B8923A);color:#10140e;border:0}
+.btn.gold{background:linear-gradient(135deg,var(--gold,#D4AF37),#B8923A);color:#10140e;border:0}
 .btn.ghost{background:transparent}
 .btn.danger{color:#FF5574;border-color:rgba(255,85,116,.3)}
 .btn.small{padding:7px 10px;font-size:11px}
 .section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:22px 0 13px;flex-wrap:wrap}
-.section-head h2{font:600 15px Orbitron}
+.section-head h2{font:600 15px Orbitron,sans-serif}
 .section-head p{font-size:11px;color:#91A1AD;margin-top:5px}
 .search{width:min(280px,100%);padding:11px 13px;background:#101820;border:1px solid rgba(212,175,55,.16);border-radius:12px;color:#F3F6F8;outline:none}
-.search:focus,.field:focus{border-color:#D4AF37}
+.search:focus,.field:focus{border-color:var(--gold,#D4AF37)}
 .category-bar{display:flex;gap:8px;overflow:auto;padding:2px 0 12px;scrollbar-width:none}
 .category{flex:none;border:1px solid rgba(212,175,55,.16);border-radius:30px;padding:9px 15px;background:#101820;color:#AAB8C1;font-size:12px}
-.category.active{background:rgba(212,175,55,.13);border-color:#D4AF37;color:#D4AF37}
+.category.active{background:rgba(212,175,55,.13);border-color:var(--gold,#D4AF37);color:var(--gold,#D4AF37)}
 .product-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
 .product{display:grid;grid-template-columns:132px minmax(0,1fr);min-height:145px;background:linear-gradient(145deg,#131D25,#0F171E);border:1px solid rgba(255,255,255,.07);border-radius:17px;overflow:hidden;transition:.2s;cursor:pointer}
 .product:hover{border-color:rgba(212,175,55,.42);transform:translateY(-2px)}
-.product-photo{background:linear-gradient(135deg,#173724,#203E2C);position:relative;min-height:145px;display:grid;place-items:center;color:rgba(212,175,55,.5);font:30px Orbitron;overflow:hidden}
-.product-photo img{position:absolute;width:100%;height:100%;object-fit:cover}
+.product-photo{background:linear-gradient(135deg,#173724,#203E2C);position:relative;min-height:145px;display:grid;place-items:center;color:rgba(212,175,55,.5);font:30px Orbitron,sans-serif;overflow:hidden}
+.product-photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .product-content{padding:13px;display:flex;flex-direction:column;min-width:0}
 .product-name{font-size:13px;font-weight:800;line-height:1.35}
 .product-desc{font-size:11px;color:#91A1AD;line-height:1.5;margin-top:5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .product-bottom{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:auto;padding-top:12px}
-.price{font:700 15px Orbitron;color:#D4AF37}
+.price{font:700 15px Orbitron,sans-serif;color:var(--gold,#D4AF37)}
 .price-old{font-size:10px;color:#91A1AD;text-decoration:line-through;margin-top:3px}
 .stock{font-size:10px;color:#24D69A}
 .stock.out{color:#FF5574}
 .promo{position:absolute;top:9px;left:9px;background:#FF5574;color:#fff;border-radius:7px;padding:5px 7px;font-size:9px;font-weight:800;z-index:2}
 .paused{font-size:9px;color:#FF5574;border:1px solid rgba(255,85,116,.3);border-radius:20px;padding:2px 7px;margin-left:6px}
 .empty{padding:45px 18px;text-align:center;border:1px dashed rgba(212,175,55,.16);border-radius:18px;color:#91A1AD;font-size:13px;grid-column:1/-1}
-.empty strong{display:block;color:#F3F6F8;font:600 14px Orbitron;margin-bottom:8px}
+.empty strong{display:block;color:#F3F6F8;font:600 14px Orbitron,sans-serif;margin-bottom:8px}
 .manager{margin-top:24px;padding:18px;border:1px solid rgba(212,175,55,.16);border-radius:20px;background:rgba(16,24,32,.88)}
 .manager-top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
-.manager-top h2{font:600 15px Orbitron;color:#D4AF37}
+.manager-top h2{font:600 15px Orbitron,sans-serif;color:var(--gold,#D4AF37)}
 .manager-tabs{display:flex;gap:7px;margin:16px 0;flex-wrap:wrap}
 .manager-tab{padding:9px 13px;background:transparent;border:1px solid rgba(212,175,55,.16);color:#91A1AD;border-radius:10px;font-size:11px}
-.manager-tab.active{background:rgba(212,175,55,.1);color:#D4AF37;border-color:#D4AF37}
+.manager-tab.active{background:rgba(212,175,55,.1);color:var(--gold,#D4AF37);border-color:var(--gold,#D4AF37)}
 .manager-list{display:grid;gap:8px}
 .manager-row{display:flex;align-items:center;gap:12px;padding:10px;background:#131D25;border:1px solid rgba(255,255,255,.06);border-radius:13px}
-.manager-thumb{width:52px;height:52px;border-radius:10px;object-fit:cover;background:#1A3927;flex:none;display:grid;place-items:center;color:#D4AF37}
+.manager-thumb{width:52px;height:52px;border-radius:10px;object-fit:cover;background:#1A3927;flex:none;display:grid;place-items:center;color:var(--gold,#D4AF37)}
 .manager-row-info{min-width:0;flex:1}
 .manager-row-info strong{font-size:12px;display:block;overflow-wrap:anywhere}
 .manager-row-info span{font-size:10px;color:#91A1AD}
 .manager-row-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 .status{font-size:9px;padding:4px 7px;border-radius:20px;background:rgba(36,214,154,.1);color:#24D69A}
 .status.off{background:rgba(255,85,116,.1);color:#FF5574}
-.modal-backdrop{display:none;position:fixed;inset:0;background:rgba(0,0,0,.78);backdrop-filter:blur(9px);z-index:1000;padding:16px;align-items:center;justify-content:center}
+
+/* Modales base */
+.modal-backdrop{display:none;position:fixed;inset:0;background:rgba(0,0,0,.82);backdrop-filter:blur(10px);z-index:1000;padding:16px;align-items:center;justify-content:center}
 .modal-backdrop.show{display:flex}
-.modal{width:min(540px,100%);max-height:92vh;overflow:auto;background:#101820;border:1px solid rgba(212,175,55,.35);border-radius:20px;padding:20px}
+.modal{width:min(540px,100%);max-height:92vh;max-height:92dvh;overflow:auto;background:#101820;border:1px solid rgba(212,175,55,.35);border-radius:20px;padding:20px}
 .modal-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:18px}
-.modal-head h3{font:600 15px Orbitron;color:#D4AF37}
-.close{border:0;background:transparent;color:#91A1AD;font-size:25px}
+.modal-head h3{font:600 15px Orbitron,sans-serif;color:var(--gold,#D4AF37)}
+.close{border:0;background:transparent;color:#91A1AD;font-size:26px;line-height:1;padding:4px 8px;border-radius:10px}
+.close:hover{color:#F3F6F8;background:rgba(255,255,255,.06)}
+
+/* Vista a pantalla completa para DETALLE DEL PRODUCTO */
+.modal-backdrop.fullscreen{padding:0;background:var(--bg,#070B10);backdrop-filter:none;align-items:stretch;justify-content:stretch}
+.modal-backdrop.fullscreen .modal{width:100vw;max-width:100vw;height:100vh;height:100dvh;max-height:100vh;max-height:100dvh;border-radius:0;border:0;padding:0;display:flex;flex-direction:column;overflow:hidden;background:var(--bg,#070B10)}
+.modal-backdrop.fullscreen .modal-head{margin:0;padding:max(14px,env(safe-area-inset-top)) 18px 14px;border-bottom:1px solid var(--line,rgba(212,175,55,.16));background:rgba(10,16,24,.95);backdrop-filter:blur(14px);position:sticky;top:0;z-index:10}
+.modal-backdrop.fullscreen #modalProductoContenido{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:18px 18px calc(28px + env(safe-area-inset-bottom));display:flex;flex-direction:column;width:min(920px,100%);margin:0 auto}
+.detail-hero{position:relative;width:100%;height:min(44dvh,380px);min-height:220px;border-radius:18px;overflow:hidden;background:linear-gradient(135deg,#173724,#121C24);border:1px solid rgba(212,175,55,.18);display:grid;place-items:center;color:rgba(212,175,55,.5);font:48px Orbitron,sans-serif;flex-shrink:0}
+.detail-hero img{width:100%;height:100%;object-fit:cover;display:block}
+.detail-badges{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.detail-tag{font-size:11px;font-weight:700;padding:5px 11px;border-radius:999px;border:1px solid rgba(212,175,55,.22);background:rgba(212,175,55,.08);color:var(--gold,#D4AF37)}
+.detail-tag.ok{color:#24D69A;border-color:rgba(36,214,154,.3);background:rgba(36,214,154,.08)}
+.detail-tag.out{color:#FF5574;border-color:rgba(255,85,116,.35);background:rgba(255,85,116,.08)}
+.detail-title{font:700 clamp(20px,4.5vw,28px) Orbitron,sans-serif;margin-top:12px;line-height:1.25}
+.detail-desc{font-size:14px;color:#C4D0D8;line-height:1.65;margin-top:10px;max-width:740px}
+.detail-price-box{display:flex;align-items:baseline;gap:12px;margin-top:18px;flex-wrap:wrap}
+.detail-price{font:700 clamp(24px,5vw,32px) Orbitron,sans-serif;color:var(--gold,#D4AF37)}
+.detail-price-old{font-size:14px;color:#91A1AD;text-decoration:line-through}
+.detail-footer-panel{margin-top:auto;padding-top:22px;display:flex;flex-direction:column;gap:14px}
+.qty-bar{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 16px;border-radius:16px;background:#101820;border:1px solid rgba(212,175,55,.16);flex-wrap:wrap}
+.qty-controls{display:flex;align-items:center;gap:14px}
+.qty-num{font:700 20px Orbitron,sans-serif;min-width:30px;text-align:center}
+.detail-cta{width:100%;padding:15px 20px;border-radius:16px;font-size:14px;font-weight:800;letter-spacing:.4px}
+
+@media(min-width:768px){
+  .modal-backdrop.fullscreen #modalProductoContenido{padding:24px 28px 34px}
+  .detail-cta{width:auto;min-width:260px;align-self:flex-end}
+}
+
 .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .form-field{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}
 .form-field.full{grid-column:1/-1}
@@ -105,14 +137,14 @@ textarea.field{resize:vertical;min-height:90px}
 .checkline{display:flex;align-items:center;gap:8px;font-size:11px;color:#C1CBD1;margin:7px 0}
 .form-actions{display:flex;gap:8px;margin-top:15px}
 .form-actions .btn{flex:1}
-.toast{position:fixed;z-index:2000;bottom:24px;left:50%;transform:translate(-50%,100px);opacity:0;background:#12291C;border:1px solid #D4AF37;color:#F3F6F8;padding:12px 18px;border-radius:12px;font-size:12px;transition:.25s;max-width:90%;text-align:center}
+.toast{position:fixed;z-index:2000;bottom:24px;left:50%;transform:translate(-50%,100px);opacity:0;background:#12291C;border:1px solid var(--gold,#D4AF37);color:#F3F6F8;padding:12px 18px;border-radius:12px;font-size:12px;transition:.25s;max-width:90%;text-align:center}
 .toast.show{transform:translate(-50%,0);opacity:1}
 .toast.error{border-color:#FF5574}
 .loading{text-align:center;padding:45px 15px;color:#91A1AD;font-size:12px}
 .footer{border-top:1px solid rgba(212,175,55,.16);margin-top:35px;padding:18px 0;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;color:#91A1AD;font-size:11px}
-.footer strong{color:#D4AF37}
-.cart-float{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:80;text-decoration:none;display:flex;align-items:center;gap:12px;padding:12px 19px;border-radius:40px;background:linear-gradient(135deg,#D4AF37,#B8923A);color:#10140e;font-size:12px;font-weight:800;box-shadow:0 10px 35px rgba(212,175,55,.25)}
-.cart-count{background:#10140e;color:#D4AF37;border-radius:30px;min-width:23px;height:23px;display:grid;place-items:center;font-size:10px;padding:0 6px}
+.footer strong{color:var(--gold,#D4AF37)}
+.cart-float{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:80;text-decoration:none;display:flex;align-items:center;gap:12px;padding:12px 19px;border-radius:40px;background:linear-gradient(135deg,var(--gold,#D4AF37),#B8923A);color:#10140e;font-size:12px;font-weight:800;box-shadow:0 10px 35px rgba(212,175,55,.25)}
+.cart-count{background:#10140e;color:var(--gold,#D4AF37);border-radius:30px;min-width:23px;height:23px;display:grid;place-items:center;font-size:10px;padding:0 6px}
 @media(max-width:720px){.product-grid{grid-template-columns:1fr}.product{grid-template-columns:118px minmax(0,1fr)}.cover{height:155px}.store-info{padding:0 14px 16px}.manager{padding:14px}.manager-row{align-items:flex-start}.manager-row-actions{max-width:110px}.form-grid{grid-template-columns:1fr}.form-field.full{grid-column:auto}}
 @media(min-width:721px) and (max-width:980px){.product-grid{grid-template-columns:1fr 1fr}}
 </style>
@@ -144,9 +176,9 @@ textarea.field{resize:vertical;min-height:90px}
 
 <a class="cart-float" id="carritoFlotante" href="/features/mercado/carrito.html">◈ Ver carrito <span class="cart-count" id="carritoContador">0</span></a>
 
-<div class="modal-backdrop" id="modalProducto" onclick="if(event.target===this)cerrarModalProducto()">
+<div class="modal-backdrop fullscreen" id="modalProducto" role="dialog" aria-modal="true" aria-labelledby="detalleProductoTitulo" onclick="if(event.target===this)cerrarModalProducto()">
  <section class="modal">
-  <div class="modal-head"><h3>DETALLE DEL PRODUCTO</h3><button class="close" type="button" onclick="cerrarModalProducto()">×</button></div>
+  <div class="modal-head"><h3 id="detalleProductoTitulo">DETALLE DEL PRODUCTO</h3><button class="close" type="button" aria-label="Cerrar detalle" onclick="cerrarModalProducto()">×</button></div>
   <div id="modalProductoContenido"></div>
  </section>
 </div>
@@ -209,7 +241,18 @@ function esc(v) {
         return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
     });
 }
-function money(v) { return Number(v || 0).toLocaleString("es-MX", { style: "currency", currency: "MXN" }); }
+function getLocale() {
+    var lang = (document.documentElement && document.documentElement.lang) || (navigator && navigator.language) || "es-MX";
+    return /^[a-z]{2}(-[A-Z]{2})?$/.test(lang) ? lang : "es-MX";
+}
+function money(v) {
+    var num = Number(v || 0);
+    try {
+        return num.toLocaleString(getLocale(), { style: "currency", currency: "MXN" });
+    } catch (e) {
+        return "$" + num.toFixed(2);
+    }
+}
 function urlHttps(u) { return (typeof u === "string" && /^https:\/\/[^\s"'<>]+$/i.test(u)) ? u : ""; }
 
 function fotoProducto(p) {
@@ -347,8 +390,8 @@ async function iniciar() {
 
 function render() {
     var nombre = tienda.nombre_negocio || "Tienda Csariel's";
-    var cover = urlHttps(tienda.portada_url) ? '<img src="' + esc(tienda.portada_url) + '" alt="">' : "";
-    var logo = urlHttps(tienda.logo_url) ? '<img src="' + esc(tienda.logo_url) + '" alt="">' : "◈";
+    var cover = urlHttps(tienda.portada_url) ? '<img decoding="async" src="' + esc(tienda.portada_url) + '" alt="">' : "";
+    var logo = urlHttps(tienda.logo_url) ? '<img decoding="async" src="' + esc(tienda.logo_url) + '" alt="">' : "◈";
     var catTienda = categorias.find(function (c) { return String(c.id) === String(tienda.categoria_id); });
 
     var chips = [];
@@ -390,9 +433,9 @@ function render() {
         html += '<section style="margin-top:26px"><div class="section-head"><div><h2>RESEÑAS</h2><p>Opiniones de clientes</p></div></div>';
         resenas.forEach(function (r) {
             var n = Math.max(0, Math.min(5, Number(r.calificacion) || 0));
-            html += '<article class="manager-row" style="display:block;margin-bottom:8px"><div style="color:#D4AF37;font-size:12px">' +
+            html += '<article class="manager-row" style="display:block;margin-bottom:8px"><div style="color:var(--gold,#D4AF37);font-size:12px">' +
                 "★".repeat(n) + "☆".repeat(5 - n) + '</div><p style="font-size:12px;color:#C4CED4;margin-top:5px">' + esc(r.comentario || "") +
-                '</p><small style="color:#91A1AD">' + (r.created_at ? new Date(r.created_at).toLocaleDateString("es-MX") : "") + "</small></article>";
+                '</p><small style="color:#91A1AD">' + (r.created_at ? new Date(r.created_at).toLocaleDateString(getLocale()) : "") + "</small></article>";
         });
         html += "</section>";
     }
@@ -424,7 +467,7 @@ function renderProductos() {
         var agotado = !p.stock_ilimitado && Number(p.stock || 0) <= 0;
         var estado = agotado ? "Agotado" : (p.stock_ilimitado ? "Disponible" : (Number(p.stock) <= 5 ? "Últimas unidades" : "Disponible"));
         return '<article class="product" onclick="abrirProducto(\'' + esc(p.id) + '\')">' +
-            '<div class="product-photo">' + (foto ? '<img loading="lazy" src="' + esc(foto) + '" alt="' + esc(p.nombre) + '">' : "◈") +
+            '<div class="product-photo">' + (foto ? '<img loading="lazy" decoding="async" src="' + esc(foto) + '" alt="' + esc(p.nombre) + '">' : "◈") +
             (tienePromo(p) ? '<span class="promo">OFERTA</span>' : "") + "</div>" +
             '<div class="product-content"><h3 class="product-name">' + esc(p.nombre) + (p.activo === false ? '<span class="paused">PAUSADO</span>' : "") + "</h3>" +
             '<p class="product-desc">' + esc(p.descripcion || "Preparado para ti.") + "</p>" +
@@ -443,7 +486,7 @@ function filtrarCategoria(id) {
     renderProductos();
 }
 
-/* ---------- Detalle y carrito ---------- */
+/* ---------- Detalle a pantalla completa y carrito ---------- */
 
 function abrirProducto(id) {
     productoSel = productos.find(function (p) { return String(p.id) === String(id); });
@@ -451,6 +494,7 @@ function abrirProducto(id) {
     cantidadModal = 1;
     renderModalProducto();
     el("modalProducto").classList.add("show");
+    document.body.classList.add("modal-open");
 }
 function renderModalProducto() {
     var p = productoSel;
@@ -458,17 +502,36 @@ function renderModalProducto() {
     var foto = fotoProducto(p);
     var precio = precioEfectivo(p);
     var agotado = !p.stock_ilimitado && Number(p.stock || 0) <= 0;
+    var estado = agotado ? "Agotado" : (p.stock_ilimitado ? "Disponible" : (Number(p.stock) <= 5 ? "Últimas unidades (" + Number(p.stock) + ")" : "Disponible"));
+    var catNombre = getNombreCategoria(p.categoria_id);
+
     el("modalProductoContenido").innerHTML =
-        '<div class="product-photo" style="height:190px;border-radius:13px;margin-bottom:14px">' + (foto ? '<img src="' + esc(foto) + '" alt="' + esc(p.nombre) + '">' : "◈") + "</div>" +
-        '<h2 style="font:600 17px Orbitron;margin-bottom:8px">' + esc(p.nombre) + '</h2>' +
-        '<p style="font-size:12px;color:#B5C2CA;line-height:1.6">' + esc(p.descripcion || "") + "</p>" +
-        '<div class="price" style="font-size:22px;margin-top:14px">' + money(precio) + "</div>" +
-        '<div style="display:flex;align-items:center;justify-content:center;gap:20px;margin:18px 0">' +
-        '<button class="btn" type="button" onclick="cambiarCantidad(-1)" ' + (agotado ? "disabled" : "") + ">−</button>" +
-        '<strong style="font:700 18px Orbitron">' + cantidadModal + '</strong>' +
-        '<button class="btn" type="button" onclick="cambiarCantidad(1)" ' + (agotado ? "disabled" : "") + ">＋</button></div>" +
-        '<p style="text-align:center;color:#91A1AD;font-size:11px;margin-bottom:14px">Subtotal: <strong style="color:#D4AF37">' + money(precio * cantidadModal) + "</strong></p>" +
-        '<button class="btn gold" type="button" style="width:100%" ' + (agotado ? "disabled" : "") + ' onclick="agregarAlCarrito()">' + (agotado ? "Producto agotado" : "Agregar al carrito") + "</button>";
+        '<div class="detail-hero">' +
+            (foto ? '<img decoding="async" src="' + esc(foto) + '" alt="' + esc(p.nombre) + '">' : "◈") +
+            (tienePromo(p) ? '<span class="promo">OFERTA</span>' : "") +
+        "</div>" +
+        '<div class="detail-badges">' +
+            '<span class="detail-tag ' + (agotado ? "out" : "ok") + '">' + esc(estado) + "</span>" +
+            '<span class="detail-tag">' + esc(catNombre) + "</span>" +
+            (p.activo === false ? '<span class="detail-tag out">PAUSADO</span>' : "") +
+        "</div>" +
+        '<h2 class="detail-title">' + esc(p.nombre) + "</h2>" +
+        '<p class="detail-desc">' + esc(p.descripcion || "Preparado con estándares de calidad Csariel's.") + "</p>" +
+        '<div class="detail-price-box">' +
+            '<span class="detail-price">' + money(precio) + "</span>" +
+            (tienePromo(p) ? '<span class="detail-price-old">' + money(p.precio_mxn) + "</span>" : "") +
+        "</div>" +
+        '<div class="detail-footer-panel">' +
+            '<div class="qty-bar">' +
+                '<div><div style="font-size:12px;font-weight:700">Cantidad</div><div style="font-size:11px;color:#91A1AD;margin-top:2px">Subtotal: <strong style="color:var(--gold,#D4AF37)">' + money(precio * cantidadModal) + "</strong></div></div>" +
+                '<div class="qty-controls">' +
+                    '<button class="btn" type="button" aria-label="Disminuir cantidad" onclick="cambiarCantidad(-1)" ' + (agotado ? "disabled" : "") + ">−</button>" +
+                    '<strong class="qty-num">' + cantidadModal + "</strong>" +
+                    '<button class="btn" type="button" aria-label="Aumentar cantidad" onclick="cambiarCantidad(1)" ' + (agotado ? "disabled" : "") + ">＋</button>" +
+                "</div>" +
+            "</div>" +
+            '<button class="btn gold detail-cta" type="button" ' + (agotado ? "disabled" : "") + ' onclick="agregarAlCarrito()">' + (agotado ? "Producto agotado" : "Agregar al carrito · " + money(precio * cantidadModal)) + "</button>" +
+        "</div>";
 }
 function cambiarCantidad(delta) {
     if (!productoSel) return;
@@ -476,7 +539,16 @@ function cambiarCantidad(delta) {
     cantidadModal = Math.max(1, Math.min(max, cantidadModal + delta));
     renderModalProducto();
 }
-function cerrarModalProducto() { el("modalProducto").classList.remove("show"); }
+function cerrarModalProducto() {
+    el("modalProducto").classList.remove("show");
+    document.body.classList.remove("modal-open");
+}
+
+document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape" && el("modalProducto") && el("modalProducto").classList.contains("show")) {
+        cerrarModalProducto();
+    }
+});
 
 /* ---------- Gestión (solo dueño) ---------- */
 
