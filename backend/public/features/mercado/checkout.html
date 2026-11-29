@@ -3,11 +3,11 @@
      Checkout / Confirmar pedido
      Ruta: /features/mercado/checkout.html
 
-     v3:
+     v3.1:
+     - Conserva dirección, teléfono, notas y estado GPS capturado al
+       cambiar tipo de entrega o método de pago.
      - Pedido creado en el servidor (POST /api/mercado/pedidos).
-       El navegador no escribe en mercado_pedidos ni descuenta stock.
      - Cliente de Supabase renombrado a sb (no pisa window.supabase).
-     - Se quitó usuarios.direccion (la columna no existe en la base).
      - Comisión del comprador leída de mercado_configuracion
        (comision_comprador_mxn); $5 solo como respaldo.
      - Enlace de Contactos corregido a /features/contactos/contactos.html.
@@ -631,6 +631,13 @@
     var gpsTimeoutId = null;
     var procesando = false;
     var gruposTiendas = {};
+    var borradorForm = {
+        direccion: '',
+        telefono: '',
+        notas: '',
+        cripto: 'usdttrc20',
+        telefonoAutocompletado: false
+    };
 
     function mostrarErrorEnPantalla(mensaje) {
         var banner = document.getElementById('errorBanner');
@@ -682,6 +689,54 @@
         try {
             localStorage.setItem(CARRITO_KEY, JSON.stringify(items));
         } catch (e) { console.warn('Error:', e); }
+    }
+
+    function guardarBorradorActual() {
+        var dirEl = document.getElementById('inputDireccion');
+        var telEl = document.getElementById('inputTelefono');
+        var notasEl = document.getElementById('inputNotas');
+        var criptoEl = document.getElementById('inputCripto');
+
+        if (dirEl) borradorForm.direccion = dirEl.value;
+        if (telEl) borradorForm.telefono = telEl.value;
+        if (notasEl) borradorForm.notas = notasEl.value;
+        if (criptoEl) borradorForm.cripto = criptoEl.value;
+    }
+
+    function restaurarBorradorYEstadoGPS() {
+        var dirEl = document.getElementById('inputDireccion');
+        var telEl = document.getElementById('inputTelefono');
+        var notasEl = document.getElementById('inputNotas');
+        var criptoEl = document.getElementById('inputCripto');
+
+        if (dirEl && borradorForm.direccion) dirEl.value = borradorForm.direccion;
+        if (telEl && borradorForm.telefono) telEl.value = borradorForm.telefono;
+        if (notasEl && borradorForm.notas) notasEl.value = borradorForm.notas;
+        if (criptoEl && borradorForm.cripto) criptoEl.value = borradorForm.cripto;
+
+        if (tipoEntrega === 'delivery' && coordenadas.lat !== null && coordenadas.lng !== null) {
+            var btn = document.getElementById('btnGPS');
+            var bloque = document.getElementById('gpsBloque');
+            var titulo = document.getElementById('gpsTitulo');
+            var icono = document.getElementById('gpsIcono');
+            var aviso = document.getElementById('gpsAviso');
+            var coordsBox = document.getElementById('gpsCoordsBox');
+            var coords = document.getElementById('gpsCoords');
+
+            if (bloque) {
+                bloque.classList.remove('error');
+                bloque.classList.add('capturado');
+            }
+            if (icono) icono.textContent = '●';
+            if (titulo) titulo.textContent = '¡Ubicación capturada!';
+            if (aviso) aviso.style.display = 'none';
+            if (coordsBox) coordsBox.style.display = 'block';
+            if (coords) {
+                coords.innerHTML = coordenadas.lat.toFixed(6) + ', ' + coordenadas.lng.toFixed(6) +
+                    '<span class="precision">Precisión: ±' + (coordenadas.precision || 0) + 'm</span>';
+            }
+            if (btn) btn.style.display = 'none';
+        }
     }
 
     async function cargarUsuarioActual() {
@@ -962,6 +1017,7 @@
         container.innerHTML = html;
 
         autocompletarDatosUsuario();
+        restaurarBorradorYEstadoGPS();
 
         if (typeof window.aplicarTraducciones === 'function') window.aplicarTraducciones(container);
 
@@ -1120,25 +1176,52 @@
         try {
             var tel = document.getElementById('inputTelefono');
             var dir = document.getElementById('inputDireccion');
+            var notas = document.getElementById('inputNotas');
+            var cripto = document.getElementById('inputCripto');
 
-            var u = await sb
-                .from('usuarios')
-                .select('telefono')
-                .eq('id', sessionUser.id)
-                .single();
+            if (!borradorForm.telefonoAutocompletado) {
+                var u = await sb
+                    .from('usuarios')
+                    .select('telefono')
+                    .eq('id', sessionUser.id)
+                    .single();
 
-            if (!u.error && u.data && tel && u.data.telefono && !tel.value) {
-                tel.value = u.data.telefono;
+                borradorForm.telefonoAutocompletado = true;
+                if (!u.error && u.data && u.data.telefono && !borradorForm.telefono) {
+                    borradorForm.telefono = u.data.telefono;
+                    if (tel) tel.value = u.data.telefono;
+                }
             }
 
-            if (tel) tel.addEventListener('input', actualizarEstadoBotonConfirmar);
-            if (dir) dir.addEventListener('input', actualizarEstadoBotonConfirmar);
+            if (tel) {
+                tel.addEventListener('input', function () {
+                    borradorForm.telefono = tel.value;
+                    actualizarEstadoBotonConfirmar();
+                });
+            }
+            if (dir) {
+                dir.addEventListener('input', function () {
+                    borradorForm.direccion = dir.value;
+                    actualizarEstadoBotonConfirmar();
+                });
+            }
+            if (notas) {
+                notas.addEventListener('input', function () {
+                    borradorForm.notas = notas.value;
+                });
+            }
+            if (cripto) {
+                cripto.addEventListener('change', function () {
+                    borradorForm.cripto = cripto.value;
+                });
+            }
 
             actualizarEstadoBotonConfirmar();
         } catch (e) { /* silencioso */ }
     }
 
     function cambiarTipoEntrega(tipo) {
+        guardarBorradorActual();
         tipoEntrega = tipo;
         var aceptaDelivery = Object.keys(gruposTiendas).every(function (tid) {
             return tiendasCache[tid] && tiendasCache[tid].acepta_delivery;
@@ -1150,6 +1233,7 @@
     }
 
     function cambiarMetodoPago(metodo) {
+        guardarBorradorActual();
         metodoPago = metodo;
         var aceptaDelivery = Object.keys(gruposTiendas).every(function (tid) {
             return tiendasCache[tid] && tiendasCache[tid].acepta_delivery;
@@ -1277,7 +1361,8 @@
         if (procesando) return;
         if (!sessionUser) { showToast('✶ Inicia sesión primero', 'warning'); return; }
 
-        var telefono = ((document.getElementById('inputTelefono') || {}).value || '').trim();
+        guardarBorradorActual();
+        var telefono = (borradorForm.telefono || '').trim();
         if (telefono.length < 8) {
             showToast('✶ Ingresa tu teléfono de contacto', 'warning');
             return;
@@ -1287,7 +1372,7 @@
         var lat = null;
         var lng = null;
         if (tipoEntrega === 'delivery') {
-            direccion = ((document.getElementById('inputDireccion') || {}).value || '').trim();
+            direccion = (borradorForm.direccion || '').trim();
             if (direccion.length < 5) {
                 showToast('✶ Ingresa tu dirección completa', 'warning');
                 return;
@@ -1300,7 +1385,7 @@
             lng = coordenadas.lng;
         }
 
-        var notas = ((document.getElementById('inputNotas') || {}).value || '').trim();
+        var notas = (borradorForm.notas || '').trim();
 
         /* Valores que acepta el servidor. Pendiente de confirmar en el código del servidor. */
         var metodo = 'efectivo';
