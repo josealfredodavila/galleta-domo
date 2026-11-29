@@ -3,134 +3,144 @@
 // ================================================================
 // Hoja de comentarios de un video.
 // - Abrir: muestra la hoja y carga los comentarios del video.
-// - Enviar: botón #btnEnviarComentarioSheet o tecla Enter en #inputComentarioSheet.
-//   Se conecta desde este mismo archivo (no depende de videos-init.js).
-// - Eliminar: lo puede borrar el autor del comentario o el dueño del video.
-//   Permisos en Supabase (verificados):
-//     · "Videos comentarios DELETE propietario"     → autor del comentario
-//     · "Videos comentarios DELETE dueño del video" → dueño del video
-//     · "Videos comentarios INSERT autenticado"     → usuario_id = auth.uid()
+// - Enviar: inserta un comentario propio (RLS: usuario_id = auth.uid()),
+//   protegido contra dobles envíos por toques rápidos o Enter repetido.
+// - Menú ⋯ por comentario (estilo moderno):
+//     · Eliminar comentario → solo autor del comentario o dueño del video
+//       (políticas DELETE de videos_comentarios).
+//     · Denunciar video → inserta en videos_reportes con un motivo de
+//       CONFIG.MOTIVOS_REPORTE.
 // - Actualiza el contador de la tarjeta sin recargar el feed.
-// - Los errores se muestran dentro de la hoja, no solo en la consola.
 // Expuesto en window.VideosApp.comentarios y window.abrirComentarios.
+// Requiere: config, utils, feed, hojas.
 // ================================================================
 
 (function () {
     'use strict';
 
     var VA = window.VideosApp;
-    if (!VA) {
-        console.error('[Videos] videos-comentarios.js requiere window.VideosApp.');
+    if (!VA || !VA.__config || !VA.utils || !VA.feed || !VA.hojas) {
+        console.error('[Videos] videos-comentarios.js requiere config, utils, feed y hojas.');
         return;
     }
     if (VA.comentarios) return;
 
-    var CONFIG = VA.CONFIG || {};
-    var U = VA.utils || {};
-    var S = VA.state || (VA.state = {});
+    var CONFIG = VA.CONFIG;
+    var U = VA.utils;
+    var S = VA.state;
 
-    var C = {
-        TABLA_VIDEOS: CONFIG.TABLA_VIDEOS || 'videos',
-        TABLA_VIDEOS_COMENTARIOS: CONFIG.TABLA_VIDEOS_COMENTARIOS || 'videos_comentarios',
-        MAX_CARACTERES: CONFIG.MAX_CARACTERES_DESCRIPCION || 2000
-    };
-
+    // Bandera anti-doble-envío.
     var enviandoComentario = false;
+    // Token para descartar cargas viejas si el usuario cambia de video.
     var tokenCarga = 0;
+    // Comentarios de la hoja actual, indexados por id (para el menú).
+    var comentariosActuales = {};
+    // Popover del menú ⋯ abierto (solo uno a la vez).
+    var popoverActual = null;
 
-    /* ----------------------------------------------------------------
-       Helpers propios (no dependen de videos-utils.js)
-       ---------------------------------------------------------------- */
+    var ICONO_MAS = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">' +
+        '<circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>';
 
-    function escapar(v) {
-        if (typeof U.escapeHTML === 'function') return U.escapeHTML(v);
-        return String(v == null ? '' : v)
-            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-    }
-
-    function atributoSeguro(v) {
-        if (typeof U.safeAttr === 'function') return U.safeAttr(v);
-        return escapar(v);
-    }
-
-    function toast(msg, tipo) {
-        if (typeof U.showToast === 'function') U.showToast(msg, tipo);
-        else if (typeof window.csToast === 'function') window.csToast(msg, tipo);
-        else console.log('[Videos]', msg);
-    }
-
-    function sbCliente() {
-        try {
-            if (typeof VA.cliente === 'function') {
-                var c = VA.cliente();
-                if (c) return c;
-            }
-        } catch (e) {}
-        return window.supabaseClient || null;
-    }
-
-    /* Usuario actual: usa S.sessionUser o lo pide a Supabase si aún no está. */
-    async function usuarioActual() {
-        if (S.sessionUser && S.sessionUser.id) return S.sessionUser;
-        var sb = sbCliente();
-        if (!sb) return null;
-        try {
-            var r = await sb.auth.getSession();
-            var u = r && r.data && r.data.session ? r.data.session.user : null;
-            if (u) S.sessionUser = u;
-            return u;
-        } catch (e) {
-            return null;
-        }
-    }
-
-    function leerContador(texto) {
-        if (typeof U.leerContadorMostrado === 'function') return U.leerContadorMostrado(texto);
-        var n = parseInt(String(texto || '').replace(/[^0-9]/g, ''), 10);
-        return isNaN(n) ? 0 : n;
-    }
-
-    function formatearContador(n) {
-        if (typeof U.formatContador === 'function') return U.formatContador(n);
-        return String(n);
-    }
-
+    /* Fecha corta en español de México para cada comentario. */
     function formatearFecha(iso) {
         if (!iso) return '';
         return new Date(iso).toLocaleString('es-MX', {
-            day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'
+            day: 'numeric',
+            month: 'short',
+            hour: '2-digit',
+            minute: '2-digit'
         });
     }
 
-    /* Línea de estado dentro de la hoja (encima de la caja de escribir). */
-    function mostrarEstado(msg, tipo) {
-        var caja = document.querySelector('#hojaComentarios .sheet-input');
-        if (!caja || !caja.parentNode) return;
-        var el = document.getElementById('comentariosEstado');
-        if (!el) {
-            el = document.createElement('div');
-            el.id = 'comentariosEstado';
-            el.style.cssText = 'font-size:.72rem;padding:6px 12px;color:#7fdcff;';
-            caja.parentNode.insertBefore(el, caja);
-        }
-        el.style.color = tipo === 'error' ? '#ff3366' : '#7fdcff';
-        el.textContent = msg || '';
-        el.hidden = !msg;
-    }
-
+    /* Suma o resta uno al contador de comentarios de la tarjeta. */
     function ajustarContadorTarjeta(videoId, delta) {
         if (!videoId) return;
         var contEl = document.getElementById('comentCount-' + videoId);
         if (!contEl) return;
-        var actual = leerContador(contEl.textContent);
-        contEl.textContent = formatearContador(Math.max(0, actual + delta));
+        var actual = U.leerContadorMostrado(contEl.textContent);
+        contEl.textContent = U.formatContador(Math.max(0, actual + delta));
     }
 
-    /* ----------------------------------------------------------------
-       Abrir y cargar
-       ---------------------------------------------------------------- */
+    /* ---------------- Popover del menú ⋯ ---------------- */
 
+    function cerrarPopover() {
+        if (popoverActual && popoverActual.parentNode) popoverActual.parentNode.removeChild(popoverActual);
+        popoverActual = null;
+    }
+
+    /* Abre un menú flotante junto al botón. opciones: [{ texto, accion, peligro }] */
+    function abrirPopover(btn, opciones) {
+        cerrarPopover();
+        var r = btn.getBoundingClientRect();
+        var pop = document.createElement('div');
+        pop.className = 'cs-cm-pop';
+        pop.setAttribute('role', 'menu');
+        pop.style.cssText =
+            'position:fixed;z-index:100040;min-width:210px;padding:6px;' +
+            'background:#0d1117;border:1px solid #1f2733;border-radius:14px;' +
+            'box-shadow:0 14px 34px rgba(0,0,0,.6);' +
+            'top:' + Math.round(r.bottom + 6) + 'px;' +
+            'right:' + Math.max(8, Math.round(window.innerWidth - r.right)) + 'px;';
+
+        opciones.forEach(function (o) {
+            var item = document.createElement('button');
+            item.type = 'button';
+            item.setAttribute('role', 'menuitem');
+            item.textContent = o.texto;
+            item.style.cssText =
+                'display:block;width:100%;text-align:left;background:none;border:0;' +
+                'padding:12px 14px;font-size:.95rem;border-radius:10px;cursor:pointer;' +
+                'color:' + (o.peligro ? '#ff4d6d' : '#e7ecf3') + ';';
+            item.addEventListener('click', function (e) {
+                e.stopPropagation();
+                cerrarPopover();
+                o.accion();
+            });
+            pop.appendChild(item);
+        });
+
+        document.body.appendChild(pop);
+        popoverActual = pop;
+    }
+
+    /* Cierra el menú al tocar fuera de él. */
+    document.addEventListener('click', function (e) {
+        if (popoverActual && !popoverActual.contains(e.target)) cerrarPopover();
+    }, true);
+
+    /* ---------------- Denuncias (videos_reportes) ---------------- */
+
+    async function enviarReporte(videoId, motivo) {
+        if (!S.sessionUser) {
+            U.showToast('Inicia sesión para denunciar', 'error');
+            return;
+        }
+        try {
+            var sb = VA.cliente();
+            var r = await sb.from(CONFIG.TABLA_VIDEOS_REPORTES).insert({
+                usuario_id: S.sessionUser.id,
+                video_id: videoId,
+                motivo: motivo
+            });
+            if (r.error) throw r.error;
+            U.showToast('Gracias, revisaremos la denuncia', 'info');
+        } catch (e) {
+            console.warn('[Videos] Error enviando denuncia:', e && e.message ? e.message : e);
+            U.showToast('No se pudo enviar la denuncia', 'error');
+        }
+    }
+
+    /* Muestra los motivos de denuncia como un segundo menú. */
+    function abrirMotivosReporte(btn, videoId) {
+        var motivos = CONFIG.MOTIVOS_REPORTE || ['Otro'];
+        abrirPopover(btn, motivos.map(function (m) {
+            return { texto: m, accion: function () { enviarReporte(videoId, m); } };
+        }));
+    }
+
+    /* ---------------- Hoja de comentarios ---------------- */
+
+    /* Abre la hoja de comentarios y carga los del video. */
     function abrirComentarios(videoId) {
         if (!videoId) return;
         S.videoIdComentariosActual = videoId;
@@ -141,37 +151,28 @@
         var contador = document.getElementById('sheetContador');
         if (contador) contador.textContent = '0';
 
-        mostrarEstado('', '');
-
-        if (VA.hojas && typeof VA.hojas.abrirHoja === 'function') {
-            VA.hojas.abrirHoja('hojaComentarios');
-        } else {
-            var hoja = document.getElementById('hojaComentarios');
-            if (hoja) hoja.classList.add('show');
-        }
-
+        VA.hojas.abrirHoja('hojaComentarios');
         cargarComentarios(videoId);
     }
 
+    /* Consulta los comentarios con el autor y los pinta en la hoja. */
     async function cargarComentarios(videoId) {
         if (!videoId) return;
         var lista = document.getElementById('comentariosLista');
         if (!lista) return;
 
         var miToken = ++tokenCarga;
-        var sb = sbCliente();
-        if (!sb) {
-            lista.innerHTML = '<div class="vacio">Sin conexión con la base de datos.</div>';
-            return;
-        }
+        var sb = VA.cliente();
+        if (!sb) return;
 
         try {
-            var result = await sb.from(C.TABLA_VIDEOS_COMENTARIOS)
+            var result = await sb.from(CONFIG.TABLA_VIDEOS_COMENTARIOS)
                 .select('*, usuarios:usuario_id (id, nombre, handle, avatar_url)')
                 .eq('video_id', videoId)
                 .order('created_at', { ascending: true });
             if (result.error) throw result.error;
 
+            // Descartar resultados si el usuario cambió de video mientras se cargaba.
             if (miToken !== tokenCarga) return;
             if (S.videoIdComentariosActual && S.videoIdComentariosActual !== videoId) return;
 
@@ -184,38 +185,66 @@
             if (contador) contador.textContent = data.length;
 
             if (data.length === 0) {
+                comentariosActuales = {};
                 lista.innerHTML = '<div class="vacio">Sin comentarios todavía.</div>';
                 return;
             }
 
-            var user = S.sessionUser || null;
-            var videos = Array.isArray(S.videosPublicados) ? S.videosPublicados : [];
-            var videoData = videos.find(function (x) { return x.id === videoId; });
-            var soyDuenoDelVideo = !!(user && videoData && videoData.usuario_id === user.id);
+            // ¿Soy el dueño del video? Puedo borrar cualquier comentario de mi video.
+            var videoData = S.videosPublicados.find(function (x) { return x.id === videoId; });
+            var soyDuenoDelVideo = !!(S.sessionUser && videoData && videoData.usuario_id === S.sessionUser.id);
 
+            comentariosActuales = {};
             var html = '';
             data.forEach(function (c) {
+                comentariosActuales[c.id] = c;
                 var u = c.usuarios || {};
                 var avatar = u.avatar_url
-                    ? '<img src="' + atributoSeguro(u.avatar_url) + '" alt="">'
-                    : escapar((u.nombre || 'U').charAt(0).toUpperCase());
+                    ? '<img src="' + U.safeAttr(u.avatar_url) + '" alt="">'
+                    : U.escapeHTML((u.nombre || 'U').charAt(0).toUpperCase());
 
-                var puedoEliminar = !!(user && (c.usuario_id === user.id || soyDuenoDelVideo));
-
-                html += '<div class="comentario"><div class="avatar">' + avatar + '</div><div class="cuerpo">';
-                html += '<div class="nombre">' + escapar(u.nombre || 'Usuario') +
-                    (u.handle ? '<span class="handle">@' + escapar(u.handle) + '</span>' : '') + '</div>';
-                html += '<div class="texto">' + escapar(c.contenido || '') + '</div>';
-                html += '<div class="fecha">' + escapar(formatearFecha(c.created_at)) + '</div></div>';
-                if (puedoEliminar) {
-                    html += '<button type="button" class="borrar" data-borrar-comentario="' +
-                        escapar(c.id) + '">Eliminar</button>';
-                }
+                html += '<div class="comentario">';
+                html += '<div class="avatar">' + avatar + '</div>';
+                html += '<div class="cuerpo">';
+                html += '<div class="nombre">' + U.escapeHTML(u.nombre || 'Usuario') +
+                    (u.handle ? '<span class="handle">@' + U.escapeHTML(u.handle) + '</span>' : '') + '</div>';
+                html += '<div class="texto">' + U.escapeHTML(c.contenido || '') + '</div>';
+                html += '<div class="fecha">' + U.escapeHTML(formatearFecha(c.created_at)) + '</div>';
+                html += '</div>';
+                html += '<button type="button" class="cs-cm-mas" data-cm-id="' + U.escapeHTML(c.id) +
+                    '" aria-label="Más opciones del comentario">' + ICONO_MAS + '</button>';
                 html += '</div>';
             });
 
             lista.innerHTML = html;
 
+            // Menú ⋯ por comentario. Las opciones dependen de quién mira.
+            lista.querySelectorAll('.cs-cm-mas').forEach(function (btn) {
+                btn.addEventListener('click', function (e) {
+                    e.stopPropagation();
+                    var c = comentariosActuales[btn.dataset.cmId];
+                    if (!c) return;
+                    var puedoEliminar = !!(S.sessionUser &&
+                        (c.usuario_id === S.sessionUser.id || soyDuenoDelVideo));
+
+                    var opciones = [];
+                    if (puedoEliminar) {
+                        opciones.push({
+                            texto: 'Eliminar comentario',
+                            peligro: true,
+                            accion: function () { eliminarComentario(c.id, videoId); }
+                        });
+                    }
+                    opciones.push({
+                        texto: 'Denunciar video',
+                        peligro: false,
+                        accion: function () { abrirMotivosReporte(btn, videoId); }
+                    });
+                    abrirPopover(btn, opciones);
+                });
+            });
+
+            // Scroll al final con revalidación del token para evitar timers colgados.
             setTimeout(function () {
                 if (miToken !== tokenCarga) return;
                 var listaActual = document.getElementById('comentariosLista');
@@ -228,18 +257,14 @@
             console.warn('[Videos] Error cargando comentarios:', e && e.message ? e.message : e);
             var listaErr = document.getElementById('comentariosLista');
             if (listaErr) listaErr.innerHTML = '<div class="vacio">No se pudieron cargar los comentarios.</div>';
-            mostrarEstado('Error al cargar: ' + ((e && e.message) || e), 'error');
         }
     }
 
-    /* ----------------------------------------------------------------
-       Enviar
-       ---------------------------------------------------------------- */
-
+    /* Envía el texto del campo de la hoja como comentario del video abierto. */
     async function enviarComentario() {
         var videoId = S.videoIdComentariosActual;
-        if (!videoId) {
-            mostrarEstado('Abre un video para comentar.', 'error');
+        if (!videoId || !S.sessionUser) {
+            U.showToast('Inicia sesión para comentar', 'error');
             return;
         }
 
@@ -247,82 +272,66 @@
         var btn = document.getElementById('btnEnviarComentarioSheet');
         if (!input) return;
 
-        var texto = String(input.value || '').trim();
-        if (!texto) {
-            mostrarEstado('Escribe un comentario antes de enviar.', 'error');
-            return;
-        }
-        if (texto.length > C.MAX_CARACTERES) {
-            mostrarEstado('El comentario es demasiado largo.', 'error');
+        var texto = input.value.trim();
+        if (!texto) return;
+
+        if (texto.length > CONFIG.MAX_CARACTERES_DESCRIPCION) {
+            U.showToast('El comentario es demasiado largo', 'warning');
             return;
         }
 
+        // Evitar envíos simultáneos por toques rápidos o Enter repetido.
         if (enviandoComentario) return;
         enviandoComentario = true;
         if (btn) btn.disabled = true;
-        mostrarEstado('Enviando…', '');
 
         try {
-            var user = await usuarioActual();
-            if (!user) {
-                mostrarEstado('Inicia sesión para comentar.', 'error');
-                return;
-            }
-
-            var sb = sbCliente();
-            if (!sb) {
-                mostrarEstado('Sin conexión con la base de datos.', 'error');
-                return;
-            }
-
-            var ins = await sb.from(C.TABLA_VIDEOS_COMENTARIOS).insert({
+            var sb = VA.cliente();
+            var ins = await sb.from(CONFIG.TABLA_VIDEOS_COMENTARIOS).insert({
                 video_id: videoId,
-                usuario_id: user.id,
+                usuario_id: S.sessionUser.id,
                 contenido: texto
             });
             if (ins.error) throw ins.error;
 
             input.value = '';
-            mostrarEstado('', '');
             ajustarContadorTarjeta(videoId, 1);
 
             if (S.videoIdComentariosActual === videoId) {
                 await cargarComentarios(videoId);
             }
         } catch (e) {
-            var msg = (e && (e.message || e.details)) || String(e);
-            console.warn('[Videos] Error enviando comentario:', msg);
-            mostrarEstado('No se pudo enviar: ' + msg, 'error');
-            toast('No se pudo enviar el comentario', 'error');
+            console.warn('[Videos] Error enviando comentario:', e && e.message ? e.message : e);
+            U.showToast('No se pudo enviar el comentario', 'error');
         } finally {
             enviandoComentario = false;
             if (btn) btn.disabled = false;
         }
     }
 
-    /* ----------------------------------------------------------------
-       Eliminar
-       ---------------------------------------------------------------- */
-
+    /* Borra un comentario. Supabase decide si el usuario tiene permiso;
+       aquí se confirma con el usuario, se verifica el borrado y se refresca la lista. */
     async function eliminarComentario(comentarioId, videoId) {
+        if (!S.sessionUser) return;
         if (!comentarioId || !videoId) return;
-        if (!window.confirm('¿Eliminar este comentario?')) return;
+        if (!confirm('¿Eliminar este comentario?')) return;
 
         try {
-            var sb = sbCliente();
+            var sb = VA.cliente();
             if (!sb) return;
 
-            var del = await sb.from(C.TABLA_VIDEOS_COMENTARIOS)
+            var del = await sb.from(CONFIG.TABLA_VIDEOS_COMENTARIOS)
                 .delete()
                 .eq('id', comentarioId);
             if (del.error) throw del.error;
 
-            var verifica = await sb.from(C.TABLA_VIDEOS_COMENTARIOS)
+            // Comprobación: si el comentario sigue existiendo, Supabase no lo permitió.
+            var verifica = await sb.from(CONFIG.TABLA_VIDEOS_COMENTARIOS)
                 .select('id')
                 .eq('id', comentarioId)
                 .maybeSingle();
             if (verifica.data) {
-                mostrarEstado('No tienes permiso para eliminar este comentario.', 'error');
+                U.showToast('No tienes permiso para eliminar este comentario', 'error');
                 return;
             }
 
@@ -332,65 +341,19 @@
                 await cargarComentarios(videoId);
             }
         } catch (e) {
-            var msg = (e && (e.message || e.details)) || String(e);
-            console.warn('[Videos] Error eliminando comentario:', msg);
-            mostrarEstado('No se pudo eliminar: ' + msg, 'error');
+            console.warn('[Videos] Error eliminando comentario:', e && e.message ? e.message : e);
+            U.showToast('No se pudo eliminar', 'error');
         }
     }
-
-    /* ----------------------------------------------------------------
-       Conexión de botones (se hace aquí, una sola vez)
-       ---------------------------------------------------------------- */
-
-    function vincularEventos() {
-        var btn = document.getElementById('btnEnviarComentarioSheet');
-        var input = document.getElementById('inputComentarioSheet');
-        var lista = document.getElementById('comentariosLista');
-
-        if (btn && !btn.dataset.comentariosConectado) {
-            btn.dataset.comentariosConectado = '1';
-            btn.addEventListener('click', function (ev) {
-                ev.preventDefault();
-                enviarComentario();
-            });
-        }
-
-        if (input && !input.dataset.comentariosConectado) {
-            input.dataset.comentariosConectado = '1';
-            input.addEventListener('keydown', function (ev) {
-                if (ev.key === 'Enter' && !ev.isComposing) {
-                    ev.preventDefault();
-                    enviarComentario();
-                }
-            });
-        }
-
-        if (lista && !lista.dataset.comentariosConectado) {
-            lista.dataset.comentariosConectado = '1';
-            lista.addEventListener('click', function (ev) {
-                var b = ev.target.closest && ev.target.closest('[data-borrar-comentario]');
-                if (!b) return;
-                eliminarComentario(b.getAttribute('data-borrar-comentario'), S.videoIdComentariosActual);
-            });
-        }
-    }
-
-    vincularEventos();
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', vincularEventos);
-    }
-
-    /* ----------------------------------------------------------------
-       Exposición
-       ---------------------------------------------------------------- */
 
     VA.comentarios = {
         abrirComentarios: abrirComentarios,
         cargarComentarios: cargarComentarios,
         enviarComentario: enviarComentario,
-        eliminarComentario: eliminarComentario
+        eliminarComentario: eliminarComentario,
+        enviarReporte: enviarReporte
     };
 
+    /* Contrato global: los usa el HTML y videos-init.js. */
     window.abrirComentarios = abrirComentarios;
-    window.enviarComentario = enviarComentario;
 })();
