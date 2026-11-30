@@ -138,18 +138,19 @@ a{color:inherit}
 .media-viewer-placeholder.cover-mode{width:min(760px,94vw);aspect-ratio:16/9}
 .media-viewer-caption{text-align:center;font-size:12px;color:#91A1AD}
 
-/* Selector moderno de Logo y Portada con vista previa previa a subida */
+/* Selector moderno de Logo, Portada y Foto de Producto con vista previa previa a subida */
 .upload-box{border:1px dashed rgba(212,175,55,.32);background:#0A1117;border-radius:14px;padding:12px;transition:.2s}
 .upload-box:hover{border-color:var(--gold,#D4AF37)}
 .upload-top{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .upload-meta{min-width:0;flex:1}
-.upload-title{font-size:12px;font-weight:700;color:#F3F6F8;display:block}
+.upload-title{font-size:12px;font-weight:700;color:#F3F6F8;display:block;overflow-wrap:anywhere}
 .upload-hint{font-size:10px;color:#91A1AD;display:block;margin-top:2px}
 .upload-actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .upload-preview-wrap{margin-top:10px;position:relative;border-radius:12px;overflow:hidden;background:#101820;border:1px solid rgba(255,255,255,.08);display:none}
 .upload-preview-wrap.show{display:block}
 .upload-preview-wrap.logo-mode{width:92px;height:92px;border-radius:18px}
 .upload-preview-wrap.cover-mode{width:100%;height:126px}
+.upload-preview-wrap.product-mode{width:100%;height:150px}
 .upload-preview-wrap img{width:100%;height:100%;object-fit:cover;display:block}
 .upload-badge{position:absolute;bottom:6px;left:6px;background:rgba(7,11,16,.86);color:var(--gold,#D4AF37);border:1px solid rgba(212,175,55,.3);font-size:9px;font-weight:700;padding:2px 7px;border-radius:999px}
 
@@ -159,7 +160,6 @@ a{color:inherit}
 .form-field label{font-size:11px;color:#B5C2CA;font-weight:600}
 .field{width:100%;padding:11px 12px;background:#0A1117;border:1px solid rgba(255,255,255,.1);border-radius:10px;color:#F3F6F8;outline:none;font-size:12px}
 textarea.field{resize:vertical;min-height:90px}
-.photo-preview{width:100%;height:150px;border-radius:12px;background:#172D20;object-fit:cover;display:none;margin-top:8px}
 .checkline{display:flex;align-items:center;gap:8px;font-size:11px;color:#C1CBD1;margin:7px 0}
 .form-actions{display:flex;gap:8px;margin-top:15px}
 .form-actions .btn{flex:1}
@@ -231,7 +231,30 @@ textarea.field{resize:vertical;min-height:90px}
     <div class="form-field"><label for="productoPromo">Precio promocional</label><input class="field" id="productoPromo" type="number" min="0" step=".01" placeholder="Opcional"></div>
     <div class="form-field"><label for="productoCategoria">Categoría</label><select class="field" id="productoCategoria"></select></div>
     <div class="form-field"><label for="productoStock">Existencias</label><input class="field" id="productoStock" type="number" min="0" step="1" value="0"></div>
-    <div class="form-field full"><label for="productoFoto">URL pública de fotografía</label><input class="field" id="productoFoto" type="url" placeholder="https://..."><img class="photo-preview" id="fotoPreview" alt="Vista previa"></div>
+    <div class="form-field full">
+     <label>Fotografía del producto</label>
+     <div class="upload-box">
+      <div class="upload-top">
+       <div class="upload-meta">
+        <span class="upload-title" id="labelFotoProducto">Sin foto nueva seleccionada</span>
+        <span class="upload-hint">Sube desde tu dispositivo · PNG, JPG o WEBP · Máx. 3 MB</span>
+       </div>
+       <div class="upload-actions">
+        <input type="file" id="inputFotoProducto" accept="image/*" style="display:none">
+        <button type="button" class="btn gold small" onclick="el('inputFotoProducto').click()">Elegir foto</button>
+        <button type="button" class="btn ghost small" id="btnLimpiarFotoProducto" style="display:none" onclick="limpiarFotoProducto()">Quitar</button>
+       </div>
+      </div>
+      <div class="upload-preview-wrap product-mode" id="previewFotoProductoWrap">
+       <img id="fotoPreview" alt="Vista previa del producto">
+       <span class="upload-badge" id="badgeFotoProducto">ACTUAL</span>
+      </div>
+      <div style="margin-top:10px">
+       <label for="productoFoto" style="margin-bottom:4px">O pega una URL pública (https://...)</label>
+       <input class="field" id="productoFoto" type="url" placeholder="https://...">
+      </div>
+     </div>
+    </div>
    </div>
    <label class="checkline"><input type="checkbox" id="productoIlimitado"> Inventario ilimitado</label>
    <label class="checkline"><input type="checkbox" id="productoDestacado"> Marcar como destacado</label>
@@ -325,7 +348,7 @@ var MAX_FILE = 3 * 1024 * 1024;
 var tiendaId = new URLSearchParams(location.search).get("id");
 var tienda = null, productos = [], categorias = [], resenas = [], usuario = null;
 var categoriaActual = "todas", productoSel = null, cantidadModal = 1, managerTab = "productos";
-var archivoLogoSel = null, archivoPortadaSel = null;
+var archivoLogoSel = null, archivoPortadaSel = null, archivoFotoProductoSel = null, fotoProductoActualUrl = "";
 
 function el(id) { return document.getElementById(id); }
 function esc(v) {
@@ -903,9 +926,44 @@ async function recargarCategorias() {
 
 /* Productos */
 
+function limpiarFotoProducto() {
+    archivoFotoProductoSel = null;
+    el("inputFotoProducto").value = "";
+    el("btnLimpiarFotoProducto").style.display = "none";
+    el("labelFotoProducto").textContent = fotoProductoActualUrl ? "Foto actual configurada" : "Sin foto nueva seleccionada";
+    el("badgeFotoProducto").textContent = "ACTUAL";
+    actualizarPreview();
+}
+
+function prepararPreviewFotoProducto(file) {
+    if (!file) return;
+    if (file.size > MAX_FILE) {
+        toast("La foto del producto no debe superar 3 MB", "error");
+        limpiarFotoProducto();
+        return;
+    }
+    var reader = new FileReader();
+    reader.onload = function (ev) {
+        archivoFotoProductoSel = file;
+        el("labelFotoProducto").textContent = file.name;
+        el("badgeFotoProducto").textContent = "VISTA PREVIA";
+        el("btnLimpiarFotoProducto").style.display = "inline-flex";
+        el("fotoPreview").src = ev.target.result;
+        el("previewFotoProductoWrap").classList.add("show");
+    };
+    reader.readAsDataURL(file);
+}
+
 function abrirEditor(p) {
     if (!esDueno()) { toast("Solo el dueño puede gestionar el catálogo", "error"); return; }
     p = p || null;
+    archivoFotoProductoSel = null;
+    el("inputFotoProducto").value = "";
+    el("btnLimpiarFotoProducto").style.display = "none";
+
+    var fotoInicial = p ? fotoProducto(p) : "";
+    fotoProductoActualUrl = fotoInicial;
+
     el("editorTitulo").textContent = p ? "EDITAR PRODUCTO" : "NUEVO PRODUCTO";
     el("productoId").value = p ? p.id : "";
     el("productoNombre").value = p ? p.nombre || "" : "";
@@ -916,7 +974,9 @@ function abrirEditor(p) {
     el("productoIlimitado").checked = !!(p && p.stock_ilimitado);
     el("productoDestacado").checked = !!(p && p.destacado);
     el("productoActivo").checked = p ? p.activo !== false : true;
-    el("productoFoto").value = p ? fotoProducto(p) : "";
+    el("productoFoto").value = fotoInicial;
+    el("labelFotoProducto").textContent = fotoInicial ? "Foto actual configurada" : "Sin foto nueva seleccionada";
+    el("badgeFotoProducto").textContent = "ACTUAL";
 
     var select = el("productoCategoria");
     var globales = categorias.filter(function (c) { return c.tienda_id == null; });
@@ -934,12 +994,32 @@ function editarProducto(id) {
 }
 function cerrarEditor() { el("modalEditor").classList.remove("show"); }
 function actualizarPreview() {
-    var url = urlHttps(el("productoFoto").value.trim()), img = el("fotoPreview");
-    if (url) { img.src = url; img.style.display = "block"; }
-    else { img.removeAttribute("src"); img.style.display = "none"; }
+    if (archivoFotoProductoSel) return;
+    var url = urlHttps(el("productoFoto").value.trim());
+    var img = el("fotoPreview");
+    var wrap = el("previewFotoProductoWrap");
+    if (url) {
+        img.src = url;
+        wrap.classList.add("show");
+        el("badgeFotoProducto").textContent = "ACTUAL";
+    } else {
+        img.removeAttribute("src");
+        wrap.classList.remove("show");
+    }
 }
 
-el("productoFoto").addEventListener("input", actualizarPreview);
+el("inputFotoProducto").addEventListener("change", function (ev) {
+    preparPreviewFotoProducto(ev.target.files && ev.target.files[0]);
+});
+el("productoFoto").addEventListener("input", function () {
+    if (archivoFotoProductoSel) {
+        archivoFotoProductoSel = null;
+        el("inputFotoProducto").value = "";
+        el("btnLimpiarFotoProducto").style.display = "none";
+        el("labelFotoProducto").textContent = "Usando URL ingresada";
+    }
+    actualizarPreview();
+});
 el("formProducto").addEventListener("submit", async function (ev) {
     ev.preventDefault();
     if (!esDueno()) { toast("No tienes permisos para modificar esta tienda", "error"); return; }
@@ -955,25 +1035,30 @@ el("formProducto").addEventListener("submit", async function (ev) {
         toast("El precio promocional no puede superar el precio normal", "error"); return;
     }
     var foto = el("productoFoto").value.trim();
-    if (foto && !urlHttps(foto)) { toast("La fotografía debe ser una URL https", "error"); return; }
-
-    var payload = {
-        tienda_id: tienda.id,
-        nombre: el("productoNombre").value.trim(),
-        descripcion: el("productoDescripcion").value.trim(),
-        precio_mxn: precio,
-        precio_promocion: promo,
-        categoria_id: el("productoCategoria").value || null,
-        stock: Math.max(0, parseInt(el("productoStock").value, 10) || 0),
-        stock_ilimitado: el("productoIlimitado").checked,
-        destacado: el("productoDestacado").checked,
-        activo: el("productoActivo").checked,
-        fotos: foto ? [{ url: foto }] : []
-    };
+    if (!archivoFotoProductoSel && foto && !urlHttps(foto)) { toast("La fotografía debe ser una URL https", "error"); return; }
 
     var btn = el("guardarProducto");
-    btn.disabled = true; btn.textContent = "Guardando...";
+    btn.disabled = true; btn.textContent = archivoFotoProductoSel ? "Subiendo foto..." : "Guardando...";
     try {
+        var fotoFinal = foto;
+        if (archivoFotoProductoSel) {
+            fotoFinal = await subirArchivoTienda(archivoFotoProductoSel);
+        }
+
+        var payload = {
+            tienda_id: tienda.id,
+            nombre: el("productoNombre").value.trim(),
+            descripcion: el("productoDescripcion").value.trim(),
+            precio_mxn: precio,
+            precio_promocion: promo,
+            categoria_id: el("productoCategoria").value || null,
+            stock: Math.max(0, parseInt(el("productoStock").value, 10) || 0),
+            stock_ilimitado: el("productoIlimitado").checked,
+            destacado: el("productoDestacado").checked,
+            activo: el("productoActivo").checked,
+            fotos: fotoFinal ? [{ url: fotoFinal }] : []
+        };
+
         var r = id
             ? await sb.from("mercado_productos").update(payload).eq("id", id).eq("tienda_id", tienda.id)
             : await sb.from("mercado_productos").insert(payload);
@@ -1081,6 +1166,7 @@ window.cerrarVisorMedia = cerrarVisorMedia;
 window.abrirTiendaInfo = abrirTiendaInfo;
 window.cerrarTiendaInfo = cerrarTiendaInfo;
 window.limpiarSeleccionMedia = limpiarSeleccionMedia;
+window.limpiarFotoProducto = limpiarFotoProducto;
 window.abrirProducto = abrirProducto;
 window.cambiarCantidad = cambiarCantidad;
 window.agregarAlCarrito = agregarAlCarrito;
