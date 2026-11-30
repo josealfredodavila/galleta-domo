@@ -2,8 +2,13 @@
      MERCADO - CSARIEL'S ECOSYSTEM
      Carrito de compras (vista del comprador)
      Ruta: /features/mercado/carrito.html
-     Esquema real: lee carrito de localStorage, valida stock con DB
-                   y muestra si el envío se cobra por app o en efectivo.
+
+     v2 (seguridad por cuenta):
+     - El carrito guarda el id del dueño. Si entra otra cuenta en el mismo
+       dispositivo, el carrito anterior se limpia antes de mostrarse.
+     - Sin sesión no se muestra ni se modifica ningún carrito.
+     - Los precios y el stock se leen siempre de la base de datos.
+     - Los pedidos solo los crea el servidor (ya no hay INSERT desde el navegador).
      ================================================================ -->
 <!DOCTYPE html>
 <html lang="es">
@@ -553,11 +558,7 @@
         <div id="carritoContainer">
             <div class="empty-state">
                 <span class="icon">◈</span>
-                <h3 data-clave="mercado_carrito_vacio">Tu carrito está vacío</h3>
-                <p data-clave="mercado_carrito_vacio_desc">Agrega productos de tus tiendas favoritas.</p>
-                <a href="/features/mercado/index.html" class="btn-ir">
-                    <span class="simbolo">◆</span> <span data-clave="mercado_ir_comprar">Ir a comprar</span>
-                </a>
+                <h3>Cargando tu carrito...</h3>
             </div>
         </div>
 
@@ -599,6 +600,7 @@ var sb = window.supabaseClient || window.supabase.createClient(supabaseUrl, supa
 window.supabaseClient = sb;
 
 var CARRITO_KEY = 'mercado_carrito_v1';
+var CARRITO_OWNER_KEY = 'mercado_carrito_owner_v1';
 
 var sessionUser = null;
 var itemsCarrito = [];
@@ -667,6 +669,8 @@ function formatearPrecio(n) {
     return '$' + parseFloat(n || 0).toFixed(2);
 }
 
+/* ---------- Almacenamiento del carrito atado a la cuenta ---------- */
+
 function leerCarrito() {
     try {
         var raw = localStorage.getItem(CARRITO_KEY);
@@ -676,10 +680,38 @@ function leerCarrito() {
     } catch (e) { return []; }
 }
 
+function leerDuenoCarrito() {
+    try { return localStorage.getItem(CARRITO_OWNER_KEY) || null; } catch (e) { return null; }
+}
+
 function guardarCarrito(items) {
     try {
         localStorage.setItem(CARRITO_KEY, JSON.stringify(items));
+        if (sessionUser) localStorage.setItem(CARRITO_OWNER_KEY, sessionUser.id);
     } catch (e) { console.warn('Error guardando carrito:', e); }
+}
+
+function limpiarCarritoLocal() {
+    try {
+        localStorage.removeItem(CARRITO_KEY);
+        localStorage.removeItem(CARRITO_OWNER_KEY);
+    } catch (e) {}
+    itemsCarrito = [];
+}
+
+/* Si el carrito pertenece a otra cuenta, se descarta antes de mostrarlo. */
+function carritoEsDeLaSesion() {
+    if (!sessionUser) return false;
+    var dueno = leerDuenoCarrito();
+    if (dueno && dueno !== sessionUser.id) {
+        limpiarCarritoLocal();
+        showToast('◆ El carrito anterior era de otra cuenta y se limpió', 'warning');
+        return true;
+    }
+    if (!dueno) {
+        try { localStorage.setItem(CARRITO_OWNER_KEY, sessionUser.id); } catch (e) {}
+    }
+    return true;
 }
 
 async function cargarUsuarioActual() {
@@ -701,7 +733,22 @@ async function cargarUsuarioActual() {
     } catch (e) { console.error('Error cargando usuario:', e); return null; }
 }
 
+function renderSinSesion() {
+    var container = document.getElementById('carritoContainer');
+    if (!container) return;
+    document.getElementById('contadorItems').textContent = '0 items';
+    container.innerHTML = '<div class="empty-state">' +
+        '<span class="icon">●</span>' +
+        '<h3>Inicia sesión para ver tu carrito</h3>' +
+        '<p>Tu carrito es personal y solo se muestra en tu cuenta.</p>' +
+        '<a href="/" class="btn-ir"><span class="simbolo">◆</span> Iniciar sesión</a>' +
+    '</div>';
+}
+
 async function validarCarritoConDB() {
+    if (!sessionUser) { renderSinSesion(); return; }
+    if (!carritoEsDeLaSesion()) { renderSinSesion(); return; }
+
     itemsCarrito = leerCarrito();
 
     if (itemsCarrito.length === 0) {
@@ -750,7 +797,8 @@ async function validarCarritoConDB() {
         }
     }
 
-    var itemsActualizados = itemsCarrito.map(function (it) {
+    /* Precio y stock siempre desde la base de datos; lo que guarde el navegador no se confía. */
+    itemsCarrito = itemsCarrito.map(function (it) {
         var cantidadNum = Math.max(1, parseInt(it.cantidad || 1, 10) || 1);
         it.cantidad = cantidadNum;
 
@@ -770,13 +818,11 @@ async function validarCarritoConDB() {
 
         if (parseFloat(it.precio_unitario || 0) !== precioActual) {
             it.precio_unitario = precioActual;
-            it.subtotal = precioActual * it.cantidad;
             it._precio_cambio = true;
         }
 
         if (stock !== Infinity && it.cantidad > stock) {
             it.cantidad = Math.max(1, stock);
-            it.subtotal = it.precio_unitario * it.cantidad;
             it._stock_ajustado = true;
         }
 
@@ -787,6 +833,8 @@ async function validarCarritoConDB() {
         it.subtotal = parseFloat(it.precio_unitario || 0) * it.cantidad;
         it._stock_disponible = stock;
         it._stock_ilimitado = !!p.stock_ilimitado;
+        it.precio_original = Number(p.precio_mxn || 0);
+        it.tiene_promo = precioActual < it.precio_original;
         if (Array.isArray(p.fotos) && p.fotos.length > 0) {
             var prim = p.fotos[0];
             it.foto_url = typeof prim === 'string' ? prim : (prim && prim.url ? prim.url : it.foto_url);
@@ -795,9 +843,7 @@ async function validarCarritoConDB() {
         return it;
     });
 
-    itemsCarrito = itemsActualizados;
     guardarCarrito(itemsCarrito);
-
     renderCarrito();
 }
 
@@ -841,9 +887,7 @@ function calcularEnvio() {
 }
 
 function calcularTotal() {
-    var sub = calcularSubtotal();
-    var envio = calcularEnvio();
-    return sub + envio.envio_app;
+    return calcularSubtotal() + calcularEnvio().envio_app;
 }
 
 function contarItems() {
@@ -899,7 +943,6 @@ function renderCarrito() {
     var hayItemsValidos = itemsCarrito.some(function (it) { return !it._agotado && !it._eliminado; });
 
     var html = '';
-
     var grupos = agruparPorTienda();
 
     Object.keys(grupos).forEach(function (tid) {
@@ -1031,6 +1074,7 @@ function renderResumen(hayItemsInvalidos, hayItemsValidos) {
 }
 
 function cambiarCantidad(productoId, delta) {
+    if (!sessionUser || !carritoEsDeLaSesion()) return;
     var idx = itemsCarrito.findIndex(function (it) { return Number(it.producto_id) === Number(productoId); });
     if (idx === -1) return;
 
@@ -1053,6 +1097,7 @@ function cambiarCantidad(productoId, delta) {
 }
 
 function eliminarItem(productoId) {
+    if (!sessionUser || !carritoEsDeLaSesion()) return;
     itemsCarrito = itemsCarrito.filter(function (it) {
         return Number(it.producto_id) !== Number(productoId);
     });
@@ -1062,6 +1107,7 @@ function eliminarItem(productoId) {
 }
 
 function vaciarTienda(tiendaId) {
+    if (!sessionUser || !carritoEsDeLaSesion()) return;
     if (!confirm('¿Vaciar todos los productos de esta tienda del carrito?')) return;
     itemsCarrito = itemsCarrito.filter(function (it) {
         return Number(it.tienda_id) !== Number(tiendaId);
@@ -1077,6 +1123,11 @@ function irACheckout() {
         setTimeout(function () {
             window.location.href = '/';
         }, 1200);
+        return;
+    }
+
+    if (!carritoEsDeLaSesion()) {
+        renderSinSesion();
         return;
     }
 
