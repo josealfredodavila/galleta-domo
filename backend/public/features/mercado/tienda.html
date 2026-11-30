@@ -16,7 +16,7 @@
 body{min-height:100vh;min-height:100dvh;background:var(--bg,#070B10);color:var(--text,#F3F6F8);font-family:Inter,Arial,sans-serif;-webkit-tap-highlight-color:transparent}
 body.modal-open{overflow:hidden}
 button,input,textarea,select{font:inherit}
-button,label.btn{cursor:pointer}
+button{cursor:pointer}
 a{color:inherit}
 .app{width:min(1120px,100% - 30px);margin:auto;padding-bottom:110px}
 .header{height:68px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line,rgba(212,175,55,.16));position:sticky;top:0;z-index:30;background:rgba(7,11,16,.94);backdrop-filter:blur(16px)}
@@ -43,14 +43,16 @@ a{color:inherit}
 .store-meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
 .chip{border:1px solid rgba(212,175,55,.16);border-radius:30px;padding:7px 11px;color:#B9C5CC;font-size:11px}
 .chip.gold{color:var(--gold,#D4AF37)}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;border:1px solid rgba(212,175,55,.16);border-radius:12px;padding:10px 14px;background:#17222B;color:#F3F6F8;font-size:12px;font-weight:700;transition:.2s}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;border:1px solid rgba(212,175,55,.16);border-radius:12px;padding:10px 14px;background:#17222B;color:#F3F6F8;font-size:12px;font-weight:700;transition:.2s;cursor:pointer;position:relative}
 .btn:hover{border-color:var(--gold,#D4AF37);transform:translateY(-1px)}
 .btn:disabled{opacity:.45;cursor:not-allowed;transform:none}
 .btn.gold{background:linear-gradient(135deg,var(--gold,#D4AF37),#B8923A);color:#10140e;border:0}
 .btn.ghost{background:transparent}
 .btn.danger{color:#FF5574;border-color:rgba(255,85,116,.3)}
 .btn.small{padding:7px 10px;font-size:11px}
-.sr-file{position:absolute;left:-9999px;width:1px;height:1px;opacity:0;pointer-events:none}
+/* Botón de archivo: el input real cubre todo el botón, así el selector abre en cualquier móvil */
+.file-btn{overflow:hidden}
+.file-btn input[type=file]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:0}
 .section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:22px 0 13px;flex-wrap:wrap}
 .section-head h2{font:600 15px Orbitron,sans-serif}
 .section-head p{font-size:11px;color:#91A1AD;margin-top:5px}
@@ -98,7 +100,7 @@ a{color:inherit}
 .modal{width:min(540px,100%);max-height:92vh;max-height:92dvh;overflow:auto;background:#101820;border:1px solid rgba(212,175,55,.35);border-radius:20px;padding:20px}
 .modal-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:18px}
 .modal-head h3{font:600 15px Orbitron,sans-serif;color:var(--gold,#D4AF37)}
-.close{border:0;background:transparent;color:#91A1AD;font-size:26px;line-height:1;padding:4px 8px;border-radius:10px}
+.close{border:0;background:transparent;color:#91A1AD;font-size:26px;line-height:1;padding:4px 8px;border-radius:10px;cursor:pointer}
 .close:hover{color:#F3F6F8;background:rgba(255,255,255,.06)}
 
 /* Vista a pantalla completa para DETALLE DEL PRODUCTO */
@@ -122,7 +124,6 @@ a{color:inherit}
 .qty-controls{display:flex;align-items:center;gap:14px}
 .qty-num{font:700 20px Orbitron,sans-serif;min-width:30px;text-align:center}
 .detail-cta{width:100%;padding:15px 20px;border-radius:16px;font-size:14px;font-weight:800;letter-spacing:.4px}
-
 @media(min-width:768px){
   .modal-backdrop.fullscreen #modalProductoContenido{padding:24px 28px 34px}
   .detail-cta{width:auto;min-width:260px;align-self:flex-end}
@@ -139,7 +140,7 @@ a{color:inherit}
 .media-viewer-placeholder.cover-mode{width:min(760px,94vw);aspect-ratio:16/9}
 .media-viewer-caption{text-align:center;font-size:12px;color:#91A1AD}
 
-/* Selector moderno de Logo, Portada y Foto de Producto con vista previa previa a subida */
+/* Selector de Logo, Portada y Foto de Producto con vista previa antes de subir */
 .upload-box{position:relative;border:1px dashed rgba(212,175,55,.32);background:#0A1117;border-radius:14px;padding:12px;transition:.2s}
 .upload-box:hover{border-color:var(--gold,#D4AF37)}
 .upload-top{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
@@ -154,6 +155,8 @@ a{color:inherit}
 .upload-preview-wrap.product-mode{width:100%;height:150px}
 .upload-preview-wrap img{width:100%;height:100%;object-fit:cover;display:block}
 .upload-badge{position:absolute;bottom:6px;left:6px;background:rgba(7,11,16,.86);color:var(--gold,#D4AF37);border:1px solid rgba(212,175,55,.3);font-size:9px;font-weight:700;padding:2px 7px;border-radius:999px}
+.upload-error{font-size:11px;color:#FF5574;margin-top:8px;display:none}
+.upload-error.show{display:block}
 
 .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .form-field{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}
@@ -210,7 +213,7 @@ textarea.field{resize:vertical;min-height:90px}
   <button class="close" type="button" aria-label="Cerrar vista completa" onclick="cerrarVisorMedia()">×</button>
  </div>
  <div class="media-viewer-stage" id="visorMediaContenido"></div>
- <div class="media-viewer-caption" id="visorMediaSubtitulo">Toca fuera o presiona ESC para cerrar</div>
+ <div class="media-viewer-caption">Toca fuera o presiona ESC para cerrar</div>
 </div>
 
 <div class="modal-backdrop fullscreen" id="modalProducto" role="dialog" aria-modal="true" aria-labelledby="detalleProductoTitulo" onclick="if(event.target===this)cerrarModalProducto()">
@@ -238,11 +241,12 @@ textarea.field{resize:vertical;min-height:90px}
       <div class="upload-top">
        <div class="upload-meta">
         <span class="upload-title" id="labelFotoProducto">Sin foto nueva seleccionada</span>
-        <span class="upload-hint">Sube desde tu dispositivo · PNG, JPG o WEBP · Máx. 3 MB</span>
+        <span class="upload-hint">Desde tu dispositivo · PNG, JPG o WEBP · Máx. 3 MB</span>
        </div>
        <div class="upload-actions">
-        <input class="sr-file" type="file" id="inputFotoProducto" accept="image/*">
-        <label class="btn gold small" for="inputFotoProducto">Elegir foto</label>
+        <label class="btn gold small file-btn">Elegir foto
+         <input type="file" id="inputFotoProducto" accept="image/png,image/jpeg,image/webp">
+        </label>
         <button type="button" class="btn ghost small" id="btnLimpiarFotoProducto" style="display:none" onclick="limpiarFotoProducto()">Quitar</button>
        </div>
       </div>
@@ -250,8 +254,9 @@ textarea.field{resize:vertical;min-height:90px}
        <img id="fotoPreview" alt="Vista previa del producto">
        <span class="upload-badge" id="badgeFotoProducto">ACTUAL</span>
       </div>
+      <div class="upload-error" id="errorFotoProducto"></div>
       <div style="margin-top:10px">
-       <label for="productoFoto" style="margin-bottom:4px">O pega una URL pública (https://...)</label>
+       <label for="productoFoto" style="margin-bottom:4px;display:block">O pega una URL pública (https://...)</label>
        <input class="field" id="productoFoto" type="url" placeholder="https://...">
       </div>
      </div>
@@ -278,8 +283,9 @@ textarea.field{resize:vertical;min-height:90px}
        <span class="upload-hint">Formato cuadrado · PNG, JPG o WEBP · Máx. 3 MB</span>
       </div>
       <div class="upload-actions">
-       <input class="sr-file" type="file" id="inputLogoTienda" accept="image/*">
-       <label class="btn gold small" for="inputLogoTienda">Elegir logo</label>
+       <label class="btn gold small file-btn">Elegir logo
+        <input type="file" id="inputLogoTienda" accept="image/png,image/jpeg,image/webp">
+       </label>
        <button type="button" class="btn ghost small" id="btnLimpiarLogo" style="display:none" onclick="limpiarSeleccionMedia('logo')">Quitar</button>
       </div>
      </div>
@@ -287,6 +293,7 @@ textarea.field{resize:vertical;min-height:90px}
       <img id="previewLogoImg" alt="Vista previa del logo">
       <span class="upload-badge" id="badgeLogoEstado">ACTUAL</span>
      </div>
+     <div class="upload-error" id="errorLogo"></div>
     </div>
    </div>
 
@@ -299,8 +306,9 @@ textarea.field{resize:vertical;min-height:90px}
        <span class="upload-hint">Formato panorámico · PNG, JPG o WEBP · Máx. 3 MB</span>
       </div>
       <div class="upload-actions">
-       <input class="sr-file" type="file" id="inputPortadaTienda" accept="image/*">
-       <label class="btn gold small" for="inputPortadaTienda">Elegir portada</label>
+       <label class="btn gold small file-btn">Elegir portada
+        <input type="file" id="inputPortadaTienda" accept="image/png,image/jpeg,image/webp">
+       </label>
        <button type="button" class="btn ghost small" id="btnLimpiarPortada" style="display:none" onclick="limpiarSeleccionMedia('portada')">Quitar</button>
       </div>
      </div>
@@ -308,6 +316,7 @@ textarea.field{resize:vertical;min-height:90px}
       <img id="previewPortadaImg" alt="Vista previa de la portada">
       <span class="upload-badge" id="badgePortadaEstado">ACTUAL</span>
      </div>
+     <div class="upload-error" id="errorPortada"></div>
     </div>
    </div>
 
@@ -346,6 +355,7 @@ if (sb) window.supabaseClient = sb;
 
 var CARRITO_KEY = "mercado_carrito_v1";
 var MAX_FILE = 3 * 1024 * 1024;
+var TIPOS_PERMITIDOS = ["image/jpeg", "image/png", "image/webp"];
 var tiendaId = new URLSearchParams(location.search).get("id");
 var tienda = null, productos = [], categorias = [], resenas = [], usuario = null;
 var categoriaActual = "todas", productoSel = null, cantidadModal = 1, managerTab = "productos";
@@ -410,7 +420,7 @@ function abrirVisorMedia(tipo) {
     if (!tienda) return;
     var esPortada = tipo === "portada";
     var url = esPortada ? urlHttps(tienda.portada_url) : urlHttps(tienda.logo_url);
-    var titulo = esPortada ? "PORTADA · " + (tienda.nombre_negocio || "TIENDA") : "LOGO · " + (tienda.nombre_negocio || "TIENDA");
+    var titulo = (esPortada ? "PORTADA · " : "LOGO · ") + (tienda.nombre_negocio || "TIENDA");
     el("visorMediaTitulo").textContent = titulo;
     el("visorMediaContenido").innerHTML = url
         ? '<img decoding="async" src="' + esc(url) + '" alt="' + esc(titulo) + '">'
@@ -700,42 +710,91 @@ document.addEventListener("keydown", function (ev) {
     }
 });
 
-/* ---------- Compresión ligera para fotos grandes de cámara ---------- */
+/* ---------- Validación y reducción de imágenes elegidas desde el dispositivo ---------- */
 
-function optimizarImagenSiPesa(file, maxLado) {
-    return new Promise(function (resolve) {
-        if (!file || file.size <= MAX_FILE) { resolve(file); return; }
+/* Valida tipo y tamaño. Si la imagen pesa más de 3 MB (fotos de cámara), la reduce antes de subirla. */
+function prepararImagen(file, maxLado) {
+    return new Promise(function (resolve, reject) {
+        if (!file) { reject(new Error("No se seleccionó ningún archivo")); return; }
+        if (TIPOS_PERMITIDOS.indexOf(file.type) === -1) {
+            reject(new Error("Formato no permitido. Usa PNG, JPG o WEBP."));
+            return;
+        }
+        if (file.size <= MAX_FILE) { resolve(file); return; }
+
         var reader = new FileReader();
+        reader.onerror = function () { reject(new Error("No se pudo leer la imagen")); };
         reader.onload = function (ev) {
             var img = new Image();
+            img.onerror = function () { reject(new Error("No se pudo procesar la imagen")); };
             img.onload = function () {
                 var w = img.width || 1, h = img.height || 1;
                 var limite = maxLado || 1280;
                 if (w > limite || h > limite) {
-                    if (w >= h) { h = Math.round((h * limite) / w); w = limite; }
-                    else { w = Math.round((w * limite) / h); h = limite; }
+                    if (w >= h) { h = Math.round(h * limite / w); w = limite; }
+                    else { w = Math.round(w * limite / h); h = limite; }
                 }
                 var canvas = document.createElement("canvas");
                 canvas.width = w;
                 canvas.height = h;
                 var ctx = canvas.getContext("2d");
-                if (!ctx) { resolve(file); return; }
+                if (!ctx) { reject(new Error("Tu navegador no pudo reducir la imagen")); return; }
                 ctx.drawImage(img, 0, 0, w, h);
                 canvas.toBlob(function (blob) {
-                    if (!blob || blob.size > MAX_FILE) { resolve(file); return; }
-                    var nombre = (file.name || "imagen").replace(/\.[^.]+$/, "") + ".jpg";
-                    resolve(new File([blob], nombre, { type: "image/jpeg" }));
+                    if (!blob || blob.size > MAX_FILE) {
+                        reject(new Error("La imagen sigue siendo muy grande. Elige una más ligera."));
+                        return;
+                    }
+                    var base = (file.name || "imagen").replace(/\.[^.]+$/, "");
+                    resolve(new File([blob], base + ".jpg", { type: "image/jpeg" }));
                 }, "image/jpeg", 0.84);
             };
-            img.onerror = function () { resolve(file); };
             img.src = ev.target.result;
         };
-        reader.onerror = function () { resolve(file); };
         reader.readAsDataURL(file);
     });
 }
 
-/* ---------- Subida de Logo y Portada con vista previa ---------- */
+function mostrarErrorArchivo(idError, mensaje) {
+    var box = el(idError);
+    if (!box) return;
+    box.textContent = mensaje || "";
+    box.className = "upload-error" + (mensaje ? " show" : "");
+}
+
+/* ---------- Subida: solo por el servidor (conserva la moderación de contenido) ---------- */
+
+async function subirArchivoTienda(file) {
+    var ses = await sb.auth.getSession();
+    var token = ses.data && ses.data.session ? ses.data.session.access_token : null;
+    if (!token) throw new Error("Tu sesión expiró. Vuelve a entrar.");
+
+    var fd = new FormData();
+    fd.append("file", file);
+    fd.append("destino", "mercado");
+    fd.append("tipo", "imagen");
+
+    var resp;
+    try {
+        resp = await fetch("/api/media/upload", {
+            method: "POST",
+            headers: { Authorization: "Bearer " + token },
+            body: fd
+        });
+    } catch (e) {
+        throw new Error("Sin conexión con el servidor. Intenta de nuevo.");
+    }
+
+    var data = await resp.json().catch(function () { return {}; });
+    if (resp.status === 413) throw new Error("La imagen es demasiado grande (máx. 3 MB).");
+    if (resp.status === 422) throw new Error("La imagen no fue aceptada por el filtro de contenido.");
+    if (resp.status === 503) throw new Error("No pudimos revisar la imagen. Intenta de nuevo.");
+    if (!resp.ok || !data.ok) throw new Error(data.error || ("No se pudo subir la imagen (" + resp.status + ")."));
+    if (!urlHttps(data.url)) throw new Error("El servidor no devolvió una dirección válida para la imagen.");
+    return data.url;
+}
+
+/* ---------- Logo y Portada ---------- */
 
 function abrirTiendaInfo() {
     if (!esDueno() || !tienda) return;
@@ -743,32 +802,11 @@ function abrirTiendaInfo() {
     archivoPortadaSel = null;
     el("inputLogoTienda").value = "";
     el("inputPortadaTienda").value = "";
+    mostrarErrorArchivo("errorLogo", "");
+    mostrarErrorArchivo("errorPortada", "");
 
-    var logoActual = urlHttps(tienda.logo_url);
-    var portadaActual = urlHttps(tienda.portada_url);
-
-    el("labelLogoArchivo").textContent = logoActual ? "Logo actual configurado" : "Sin logo configurado";
-    el("badgeLogoEstado").textContent = "ACTUAL";
-    el("btnLimpiarLogo").style.display = "none";
-    if (logoActual) {
-        el("previewLogoImg").src = logoActual;
-        el("previewLogoWrap").classList.add("show");
-    } else {
-        el("previewLogoImg").removeAttribute("src");
-        el("previewLogoWrap").classList.remove("show");
-    }
-
-    el("labelPortadaArchivo").textContent = portadaActual ? "Portada actual configurada" : "Sin portada configurada";
-    el("badgePortadaEstado").textContent = "ACTUAL";
-    el("btnLimpiarPortada").style.display = "none";
-    if (portadaActual) {
-        el("previewPortadaImg").src = portadaActual;
-        el("previewPortadaWrap").classList.add("show");
-    } else {
-        el("previewPortadaImg").removeAttribute("src");
-        el("previewPortadaWrap").classList.remove("show");
-    }
-
+    pintarEstadoMedia("logo", urlHttps(tienda.logo_url));
+    pintarEstadoMedia("portada", urlHttps(tienda.portada_url));
     el("modalTiendaInfo").classList.add("show");
 }
 
@@ -776,111 +814,74 @@ function cerrarTiendaInfo() {
     el("modalTiendaInfo").classList.remove("show");
 }
 
+/* Muestra el estado actual de logo o portada, o la imagen elegida pendiente de guardar. */
+function pintarEstadoMedia(tipo, urlActual, previewUrl, nombreArchivo) {
+    var esLogo = tipo === "logo";
+    var wrap = el(esLogo ? "previewLogoWrap" : "previewPortadaWrap");
+    var img = el(esLogo ? "previewLogoImg" : "previewPortadaImg");
+    var badge = el(esLogo ? "badgeLogoEstado" : "badgePortadaEstado");
+    var label = el(esLogo ? "labelLogoArchivo" : "labelPortadaArchivo");
+    var btnQuitar = el(esLogo ? "btnLimpiarLogo" : "btnLimpiarPortada");
+
+    var mostrar = previewUrl || urlActual;
+    if (previewUrl) {
+        badge.textContent = "VISTA PREVIA";
+        label.textContent = nombreArchivo || "Archivo seleccionado";
+        btnQuitar.style.display = "inline-flex";
+    } else {
+        badge.textContent = "ACTUAL";
+        label.textContent = urlActual
+            ? (esLogo ? "Logo actual configurado" : "Portada actual configurada")
+            : (esLogo ? "Sin logo configurado" : "Sin portada configurada");
+        btnQuitar.style.display = "none";
+    }
+
+    if (mostrar) {
+        img.src = mostrar;
+        wrap.classList.add("show");
+    } else {
+        img.removeAttribute("src");
+        wrap.classList.remove("show");
+    }
+}
+
 function limpiarSeleccionMedia(tipo) {
     if (tipo === "logo") {
         archivoLogoSel = null;
         el("inputLogoTienda").value = "";
-        el("btnLimpiarLogo").style.display = "none";
-        var logoActual = urlHttps(tienda && tienda.logo_url);
-        el("labelLogoArchivo").textContent = logoActual ? "Logo actual configurado" : "Sin archivo nuevo seleccionado";
-        el("badgeLogoEstado").textContent = "ACTUAL";
-        if (logoActual) {
-            el("previewLogoImg").src = logoActual;
-            el("previewLogoWrap").classList.add("show");
-        } else {
-            el("previewLogoImg").removeAttribute("src");
-            el("previewLogoWrap").classList.remove("show");
-        }
+        mostrarErrorArchivo("errorLogo", "");
     } else {
         archivoPortadaSel = null;
         el("inputPortadaTienda").value = "";
-        el("btnLimpiarPortada").style.display = "none";
-        var portadaActual = urlHttps(tienda && tienda.portada_url);
-        el("labelPortadaArchivo").textContent = portadaActual ? "Portada actual configurada" : "Sin archivo nuevo seleccionado";
-        el("badgePortadaEstado").textContent = "ACTUAL";
-        if (portadaActual) {
-            el("previewPortadaImg").src = portadaActual;
-            el("previewPortadaWrap").classList.add("show");
-        } else {
-            el("previewPortadaImg").removeAttribute("src");
-            el("previewPortadaWrap").classList.remove("show");
-        }
+        mostrarErrorArchivo("errorPortada", "");
     }
+    pintarEstadoMedia(tipo, urlHttps(tienda && (tipo === "logo" ? tienda.logo_url : tienda.portada_url)));
 }
 
-async function prepararPreviewArchivo(file, tipo) {
+async function seleccionarMedia(tipo, file) {
+    var idError = tipo === "logo" ? "errorLogo" : "errorPortada";
+    mostrarErrorArchivo(idError, "");
     if (!file) return;
-    var procesado = await optimizarImagenSiPesa(file, tipo === "portada" ? 1600 : 1200);
-    if (procesado.size > MAX_FILE) {
-        toast("La imagen no debe superar 3 MB", "error");
+    try {
+        var listo = await prepararImagen(file, tipo === "portada" ? 1600 : 1200);
+        var reader = new FileReader();
+        reader.onload = function (ev) {
+            if (tipo === "logo") archivoLogoSel = listo; else archivoPortadaSel = listo;
+            pintarEstadoMedia(tipo, null, ev.target.result, listo.name);
+        };
+        reader.readAsDataURL(listo);
+    } catch (e) {
+        mostrarErrorArchivo(idError, e.message);
         limpiarSeleccionMedia(tipo);
-        return;
     }
-    var reader = new FileReader();
-    reader.onload = function (ev) {
-        if (tipo === "logo") {
-            archivoLogoSel = procesado;
-            el("labelLogoArchivo").textContent = procesado.name;
-            el("badgeLogoEstado").textContent = "VISTA PREVIA";
-            el("previewLogoImg").src = ev.target.result;
-            el("previewLogoWrap").classList.add("show");
-            el("btnLimpiarLogo").style.display = "inline-flex";
-        } else {
-            archivoPortadaSel = procesado;
-            el("labelPortadaArchivo").textContent = procesado.name;
-            el("badgePortadaEstado").textContent = "VISTA PREVIA";
-            el("previewPortadaImg").src = ev.target.result;
-            el("previewPortadaWrap").classList.add("show");
-            el("btnLimpiarPortada").style.display = "inline-flex";
-        }
-    };
-    reader.readAsDataURL(procesado);
 }
 
 el("inputLogoTienda").addEventListener("change", function (ev) {
-    preparPreviewArchivo(ev.target.files && ev.target.files[0], "logo");
+    seleccionarMedia("logo", ev.target.files && ev.target.files[0]);
 });
 el("inputPortadaTienda").addEventListener("change", function (ev) {
-    preparPreviewArchivo(ev.target.files && ev.target.files[0], "portada");
+    seleccionarMedia("portada", ev.target.files && ev.target.files[0]);
 });
-
-async function subirArchivoTienda(file) {
-    var ses = await sb.auth.getSession();
-    var token = ses.data && ses.data.session ? ses.data.session.access_token : null;
-    if (!token) throw new Error("Tu sesión expiró. Vuelve a entrar.");
-    if (file.size > MAX_FILE) throw new Error("La imagen no debe pasar de 3 MB");
-
-    try {
-        var fd = new FormData();
-        fd.append("file", file);
-        fd.append("destino", "mercado");
-        fd.append("tipo", "imagen");
-        var resp = await fetch("/api/media/upload", {
-            method: "POST",
-            headers: { Authorization: "Bearer " + token },
-            body: fd
-        });
-        var data = await resp.json().catch(function () { return {}; });
-        if (resp.ok && data.ok && urlHttps(data.url)) {
-            return data.url;
-        }
-        var errApi = data.error || ("Error al subir (" + resp.status + ")");
-        throw new Error(errApi);
-    } catch (eApi) {
-        /* Respaldo directo en Supabase Storage si existe bucket público */
-        var buckets = ["mercado-media", "mercado", "public"];
-        for (var i = 0; i < buckets.length; i++) {
-            var ext = (file.name && file.name.split(".").pop()) || "jpg";
-            var path = (usuario ? usuario.id : "tienda") + "/" + Date.now() + "-" + Math.random().toString(36).slice(2, 8) + "." + ext;
-            var up = await sb.storage.from(buckets[i]).upload(path, file, { contentType: file.type || "image/jpeg", upsert: false });
-            if (!up.error) {
-                var pub = sb.storage.from(buckets[i]).getPublicUrl(path);
-                if (pub && pub.data && urlHttps(pub.data.publicUrl)) return pub.data.publicUrl;
-            }
-        }
-        throw eApi;
-    }
-}
 
 el("formTiendaMedia").addEventListener("submit", async function (ev) {
     ev.preventDefault();
@@ -979,42 +980,49 @@ async function recargarCategorias() {
     cambiarTab("categorias");
 }
 
-/* Productos */
+/* ---------- Productos: foto desde dispositivo ---------- */
 
 function limpiarFotoProducto() {
     archivoFotoProductoSel = null;
     el("inputFotoProducto").value = "";
+    mostrarErrorArchivo("errorFotoProducto", "");
     el("btnLimpiarFotoProducto").style.display = "none";
     el("labelFotoProducto").textContent = fotoProductoActualUrl ? "Foto actual configurada" : "Sin foto nueva seleccionada";
     el("badgeFotoProducto").textContent = "ACTUAL";
     actualizarPreview();
 }
 
-async function prepararPreviewFotoProducto(file) {
+async function seleccionarFotoProducto(file) {
+    mostrarErrorArchivo("errorFotoProducto", "");
     if (!file) return;
-    var procesado = await optimizarImagenSiPesa(file, 1280);
-    if (procesado.size > MAX_FILE) {
-        toast("La foto del producto no debe superar 3 MB", "error");
+    try {
+        var listo = await prepararImagen(file, 1280);
+        var reader = new FileReader();
+        reader.onload = function (ev) {
+            archivoFotoProductoSel = listo;
+            el("labelFotoProducto").textContent = listo.name;
+            el("badgeFotoProducto").textContent = "VISTA PREVIA";
+            el("btnLimpiarFotoProducto").style.display = "inline-flex";
+            el("fotoPreview").src = ev.target.result;
+            el("previewFotoProductoWrap").classList.add("show");
+        };
+        reader.readAsDataURL(listo);
+    } catch (e) {
+        mostrarErrorArchivo("errorFotoProducto", e.message);
         limpiarFotoProducto();
-        return;
     }
-    var reader = new FileReader();
-    reader.onload = function (ev) {
-        archivoFotoProductoSel = procesado;
-        el("labelFotoProducto").textContent = procesado.name;
-        el("badgeFotoProducto").textContent = "VISTA PREVIA";
-        el("btnLimpiarFotoProducto").style.display = "inline-flex";
-        el("fotoPreview").src = ev.target.result;
-        el("previewFotoProductoWrap").classList.add("show");
-    };
-    reader.readAsDataURL(procesado);
 }
+
+el("inputFotoProducto").addEventListener("change", function (ev) {
+    seleccionarFotoProducto(ev.target.files && ev.target.files[0]);
+});
 
 function abrirEditor(p) {
     if (!esDueno()) { toast("Solo el dueño puede gestionar el catálogo", "error"); return; }
     p = p || null;
     archivoFotoProductoSel = null;
     el("inputFotoProducto").value = "";
+    mostrarErrorArchivo("errorFotoProducto", "");
     el("btnLimpiarFotoProducto").style.display = "none";
 
     var fotoInicial = p ? fotoProducto(p) : "";
@@ -1049,6 +1057,7 @@ function editarProducto(id) {
     if (p) abrirEditor(p);
 }
 function cerrarEditor() { el("modalEditor").classList.remove("show"); }
+
 function actualizarPreview() {
     if (archivoFotoProductoSel) return;
     var url = urlHttps(el("productoFoto").value.trim());
@@ -1064,9 +1073,6 @@ function actualizarPreview() {
     }
 }
 
-el("inputFotoProducto").addEventListener("change", function (ev) {
-    preparPreviewFotoProducto(ev.target.files && ev.target.files[0]);
-});
 el("productoFoto").addEventListener("input", function () {
     if (archivoFotoProductoSel) {
         archivoFotoProductoSel = null;
@@ -1076,6 +1082,7 @@ el("productoFoto").addEventListener("input", function () {
     }
     actualizarPreview();
 });
+
 el("formProducto").addEventListener("submit", async function (ev) {
     ev.preventDefault();
     if (!esDueno()) { toast("No tienes permisos para modificar esta tienda", "error"); return; }
@@ -1094,12 +1101,11 @@ el("formProducto").addEventListener("submit", async function (ev) {
     if (!archivoFotoProductoSel && foto && !urlHttps(foto)) { toast("La fotografía debe ser una URL https", "error"); return; }
 
     var btn = el("guardarProducto");
-    btn.disabled = true; btn.textContent = archivoFotoProductoSel ? "Subiendo foto..." : "Guardando...";
+    btn.disabled = true;
+    btn.textContent = archivoFotoProductoSel ? "Subiendo foto..." : "Guardando...";
     try {
         var fotoFinal = foto;
-        if (archivoFotoProductoSel) {
-            fotoFinal = await subirArchivoTienda(archivoFotoProductoSel);
-        }
+        if (archivoFotoProductoSel) fotoFinal = await subirArchivoTienda(archivoFotoProductoSel);
 
         var payload = {
             tienda_id: tienda.id,
@@ -1126,7 +1132,8 @@ el("formProducto").addEventListener("submit", async function (ev) {
         console.error(e);
         toast("No se pudo guardar: " + (e.message || "revisa permisos"), "error");
     } finally {
-        btn.disabled = false; btn.textContent = "Guardar producto";
+        btn.disabled = false;
+        btn.textContent = "Guardar producto";
     }
 });
 
@@ -1152,7 +1159,7 @@ async function eliminarProducto(id) {
     } catch (e) { toast("No se pudo eliminar: " + e.message, "error"); }
 }
 
-/* Categorías (requiere la columna tienda_id y la política aprobada) */
+/* ---------- Categorías (requiere la columna tienda_id y la política aprobada) ---------- */
 
 function abrirCategoria(c) {
     if (!esDueno()) { toast("Solo el dueño puede gestionar categorías", "error"); return; }
