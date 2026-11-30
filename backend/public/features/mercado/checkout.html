@@ -3,15 +3,15 @@
      Checkout / Confirmar pedido
      Ruta: /features/mercado/checkout.html
 
-     v3.2:
-     - Conserva dirección, teléfono, notas y estado GPS capturado al
-       cambiar tipo de entrega o método de pago.
-     - Pedido creado en el servidor (POST /api/mercado/pedidos).
-     - Cliente de Supabase renombrado a sb (no pisa window.supabase).
-     - Comisión del comprador leída de mercado_configuracion
-       (comision_comprador_mxn); $5 solo como respaldo.
-     - Enlace de Contactos corregido a /features/contactos/contactos.html.
-     - Blindaje ante errores de red, sesión y traducciones.
+     v3.3:
+     - Valida que el carrito pertenezca a la sesión activa
+       (mercado_carrito_owner_v1 contra sessionUser.id):
+         · al preparar el checkout
+         · justo antes de llamar a POST /api/mercado/pedidos
+     - Si el carrito es de otra cuenta, se limpia y no se envía nada.
+     - Antes de enviar se vuelve a leer el carrito desde localStorage,
+       así el pedido sale de lo verificado.
+     - Se mantienen GPS, tipo de entrega, método de pago, borrador y traducciones.
      ================================================================ -->
 <!DOCTYPE html>
 <html lang="es">
@@ -619,6 +619,7 @@
     window.supabaseClient = sb;
 
     var CARRITO_KEY = 'mercado_carrito_v1';
+    var CARRITO_OWNER_KEY = 'mercado_carrito_owner_v1';
     var COMISION_COMPRADOR = 5.00;
 
     var sessionUser = null;
@@ -696,6 +697,8 @@
         return '$' + parseFloat(n || 0).toFixed(2);
     }
 
+    /* ---------- Carrito: lectura y dueño ---------- */
+
     function leerCarrito() {
         try {
             var raw = localStorage.getItem(CARRITO_KEY);
@@ -709,6 +712,48 @@
         try {
             localStorage.setItem(CARRITO_KEY, JSON.stringify(items));
         } catch (e) { console.warn('Error:', e); }
+    }
+
+    function limpiarCarritoLocal() {
+        try {
+            localStorage.removeItem(CARRITO_KEY);
+            localStorage.removeItem(CARRITO_OWNER_KEY);
+        } catch (e) {}
+        itemsCarrito = [];
+        gruposTiendas = {};
+    }
+
+    /* Valida el carrito contra la sesión activa.
+       Devuelve true solo si el carrito es de esta cuenta o está vacío.
+       Si es de otra cuenta, o no tiene dueño verificable, se limpia. */
+    function verificarDuenoCarrito() {
+        if (!sessionUser || !sessionUser.id) return false;
+
+        var dueno = null;
+        try { dueno = localStorage.getItem(CARRITO_OWNER_KEY); } catch (e) {}
+        var hayItems = leerCarrito().length > 0;
+
+        if (dueno === sessionUser.id) return true;
+        if (!hayItems && !dueno) return true;
+
+        limpiarCarritoLocal();
+
+        if (dueno && dueno !== sessionUser.id) {
+            showToast('El carrito era de otra cuenta y se limpió. Vuelve a armarlo.', 'warning');
+        } else {
+            showToast('No pudimos verificar tu carrito. Vuelve a armarlo desde el Mercado.', 'warning');
+        }
+        return false;
+    }
+
+    function reconstruirGrupos() {
+        gruposTiendas = {};
+        itemsCarrito.forEach(function (it) {
+            if (!gruposTiendas[it.tienda_id]) {
+                gruposTiendas[it.tienda_id] = [];
+            }
+            gruposTiendas[it.tienda_id].push(it);
+        });
     }
 
     function guardarBorradorActual() {
@@ -792,6 +837,12 @@
     }
 
     async function prepararCheckout() {
+        /* 1) El carrito debe ser de esta sesión antes de leer nada */
+        if (!verificarDuenoCarrito()) {
+            mostrarVacio('Tu carrito no pertenece a esta sesión. Vuelve a armarlo desde el Mercado.');
+            return;
+        }
+
         itemsCarrito = leerCarrito();
 
         if (itemsCarrito.length === 0) {
@@ -844,13 +895,7 @@
         else if (todasAceptanPickup) tipoEntrega = 'pickup';
         else tipoEntrega = 'delivery';
 
-        gruposTiendas = {};
-        itemsCarrito.forEach(function (it) {
-            if (!gruposTiendas[it.tienda_id]) {
-                gruposTiendas[it.tienda_id] = [];
-            }
-            gruposTiendas[it.tienda_id].push(it);
-        });
+        reconstruirGrupos();
 
         renderCheckout(todasAceptanDelivery, todasAceptanPickup);
     }
@@ -1408,6 +1453,7 @@
         if (btn) { btn.disabled = true; btn.innerHTML = '<span class="simbolo">◈</span> Procesando...'; }
 
         try {
+            /* 2) Sesión activa y token */
             var sesionResult = await sb.auth.getSession();
             var session = sesionResult && sesionResult.data ? sesionResult.data.session : null;
             var token = session ? session.access_token : null;
@@ -1416,6 +1462,18 @@
                 throw new Error('Tu sesión expiró. Vuelve a iniciar sesión.');
             }
             sessionUser = session.user;
+
+            /* 3) El carrito debe ser de esta cuenta. Se vuelve a leer desde
+                  localStorage para que el pedido salga de lo verificado. */
+            if (!verificarDuenoCarrito()) {
+                throw new Error('El carrito no pertenece a esta cuenta.');
+            }
+
+            itemsCarrito = leerCarrito();
+            if (itemsCarrito.length === 0) {
+                throw new Error('Tu carrito está vacío.');
+            }
+            reconstruirGrupos();
 
             var pedidosCreados = [];
             var tiendasIds = Object.keys(gruposTiendas);
