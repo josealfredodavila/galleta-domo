@@ -16,7 +16,7 @@
 body{min-height:100vh;min-height:100dvh;background:var(--bg,#070B10);color:var(--text,#F3F6F8);font-family:Inter,Arial,sans-serif;-webkit-tap-highlight-color:transparent}
 body.modal-open{overflow:hidden}
 button,input,textarea,select{font:inherit}
-button{cursor:pointer}
+button,label.btn{cursor:pointer}
 a{color:inherit}
 .app{width:min(1120px,100% - 30px);margin:auto;padding-bottom:110px}
 .header{height:68px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line,rgba(212,175,55,.16));position:sticky;top:0;z-index:30;background:rgba(7,11,16,.94);backdrop-filter:blur(16px)}
@@ -43,13 +43,14 @@ a{color:inherit}
 .store-meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
 .chip{border:1px solid rgba(212,175,55,.16);border-radius:30px;padding:7px 11px;color:#B9C5CC;font-size:11px}
 .chip.gold{color:var(--gold,#D4AF37)}
-.btn{border:1px solid rgba(212,175,55,.16);border-radius:12px;padding:10px 14px;background:#17222B;color:#F3F6F8;font-size:12px;font-weight:700;transition:.2s}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;border:1px solid rgba(212,175,55,.16);border-radius:12px;padding:10px 14px;background:#17222B;color:#F3F6F8;font-size:12px;font-weight:700;transition:.2s}
 .btn:hover{border-color:var(--gold,#D4AF37);transform:translateY(-1px)}
 .btn:disabled{opacity:.45;cursor:not-allowed;transform:none}
 .btn.gold{background:linear-gradient(135deg,var(--gold,#D4AF37),#B8923A);color:#10140e;border:0}
 .btn.ghost{background:transparent}
 .btn.danger{color:#FF5574;border-color:rgba(255,85,116,.3)}
 .btn.small{padding:7px 10px;font-size:11px}
+.sr-file{position:absolute;left:-9999px;width:1px;height:1px;opacity:0;pointer-events:none}
 .section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:22px 0 13px;flex-wrap:wrap}
 .section-head h2{font:600 15px Orbitron,sans-serif}
 .section-head p{font-size:11px;color:#91A1AD;margin-top:5px}
@@ -139,7 +140,7 @@ a{color:inherit}
 .media-viewer-caption{text-align:center;font-size:12px;color:#91A1AD}
 
 /* Selector moderno de Logo, Portada y Foto de Producto con vista previa previa a subida */
-.upload-box{border:1px dashed rgba(212,175,55,.32);background:#0A1117;border-radius:14px;padding:12px;transition:.2s}
+.upload-box{position:relative;border:1px dashed rgba(212,175,55,.32);background:#0A1117;border-radius:14px;padding:12px;transition:.2s}
 .upload-box:hover{border-color:var(--gold,#D4AF37)}
 .upload-top{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .upload-meta{min-width:0;flex:1}
@@ -240,8 +241,8 @@ textarea.field{resize:vertical;min-height:90px}
         <span class="upload-hint">Sube desde tu dispositivo · PNG, JPG o WEBP · Máx. 3 MB</span>
        </div>
        <div class="upload-actions">
-        <input type="file" id="inputFotoProducto" accept="image/*" style="display:none">
-        <button type="button" class="btn gold small" onclick="el('inputFotoProducto').click()">Elegir foto</button>
+        <input class="sr-file" type="file" id="inputFotoProducto" accept="image/*">
+        <label class="btn gold small" for="inputFotoProducto">Elegir foto</label>
         <button type="button" class="btn ghost small" id="btnLimpiarFotoProducto" style="display:none" onclick="limpiarFotoProducto()">Quitar</button>
        </div>
       </div>
@@ -277,8 +278,8 @@ textarea.field{resize:vertical;min-height:90px}
        <span class="upload-hint">Formato cuadrado · PNG, JPG o WEBP · Máx. 3 MB</span>
       </div>
       <div class="upload-actions">
-       <input type="file" id="inputLogoTienda" accept="image/*" style="display:none">
-       <button type="button" class="btn gold small" onclick="el('inputLogoTienda').click()">Elegir logo</button>
+       <input class="sr-file" type="file" id="inputLogoTienda" accept="image/*">
+       <label class="btn gold small" for="inputLogoTienda">Elegir logo</label>
        <button type="button" class="btn ghost small" id="btnLimpiarLogo" style="display:none" onclick="limpiarSeleccionMedia('logo')">Quitar</button>
       </div>
      </div>
@@ -298,8 +299,8 @@ textarea.field{resize:vertical;min-height:90px}
        <span class="upload-hint">Formato panorámico · PNG, JPG o WEBP · Máx. 3 MB</span>
       </div>
       <div class="upload-actions">
-       <input type="file" id="inputPortadaTienda" accept="image/*" style="display:none">
-       <button type="button" class="btn gold small" onclick="el('inputPortadaTienda').click()">Elegir portada</button>
+       <input class="sr-file" type="file" id="inputPortadaTienda" accept="image/*">
+       <label class="btn gold small" for="inputPortadaTienda">Elegir portada</label>
        <button type="button" class="btn ghost small" id="btnLimpiarPortada" style="display:none" onclick="limpiarSeleccionMedia('portada')">Quitar</button>
       </div>
      </div>
@@ -699,6 +700,41 @@ document.addEventListener("keydown", function (ev) {
     }
 });
 
+/* ---------- Compresión ligera para fotos grandes de cámara ---------- */
+
+function optimizarImagenSiPesa(file, maxLado) {
+    return new Promise(function (resolve) {
+        if (!file || file.size <= MAX_FILE) { resolve(file); return; }
+        var reader = new FileReader();
+        reader.onload = function (ev) {
+            var img = new Image();
+            img.onload = function () {
+                var w = img.width || 1, h = img.height || 1;
+                var limite = maxLado || 1280;
+                if (w > limite || h > limite) {
+                    if (w >= h) { h = Math.round((h * limite) / w); w = limite; }
+                    else { w = Math.round((w * limite) / h); h = limite; }
+                }
+                var canvas = document.createElement("canvas");
+                canvas.width = w;
+                canvas.height = h;
+                var ctx = canvas.getContext("2d");
+                if (!ctx) { resolve(file); return; }
+                ctx.drawImage(img, 0, 0, w, h);
+                canvas.toBlob(function (blob) {
+                    if (!blob || blob.size > MAX_FILE) { resolve(file); return; }
+                    var nombre = (file.name || "imagen").replace(/\.[^.]+$/, "") + ".jpg";
+                    resolve(new File([blob], nombre, { type: "image/jpeg" }));
+                }, "image/jpeg", 0.84);
+            };
+            img.onerror = function () { resolve(file); };
+            img.src = ev.target.result;
+        };
+        reader.onerror = function () { resolve(file); };
+        reader.readAsDataURL(file);
+    });
+}
+
 /* ---------- Subida de Logo y Portada con vista previa ---------- */
 
 function abrirTiendaInfo() {
@@ -772,9 +808,10 @@ function limpiarSeleccionMedia(tipo) {
     }
 }
 
-function prepararPreviewArchivo(file, tipo) {
+async function prepararPreviewArchivo(file, tipo) {
     if (!file) return;
-    if (file.size > MAX_FILE) {
+    var procesado = await optimizarImagenSiPesa(file, tipo === "portada" ? 1600 : 1200);
+    if (procesado.size > MAX_FILE) {
         toast("La imagen no debe superar 3 MB", "error");
         limpiarSeleccionMedia(tipo);
         return;
@@ -782,22 +819,22 @@ function prepararPreviewArchivo(file, tipo) {
     var reader = new FileReader();
     reader.onload = function (ev) {
         if (tipo === "logo") {
-            archivoLogoSel = file;
-            el("labelLogoArchivo").textContent = file.name;
+            archivoLogoSel = procesado;
+            el("labelLogoArchivo").textContent = procesado.name;
             el("badgeLogoEstado").textContent = "VISTA PREVIA";
             el("previewLogoImg").src = ev.target.result;
             el("previewLogoWrap").classList.add("show");
             el("btnLimpiarLogo").style.display = "inline-flex";
         } else {
-            archivoPortadaSel = file;
-            el("labelPortadaArchivo").textContent = file.name;
+            archivoPortadaSel = procesado;
+            el("labelPortadaArchivo").textContent = procesado.name;
             el("badgePortadaEstado").textContent = "VISTA PREVIA";
             el("previewPortadaImg").src = ev.target.result;
             el("previewPortadaWrap").classList.add("show");
             el("btnLimpiarPortada").style.display = "inline-flex";
         }
     };
-    reader.readAsDataURL(file);
+    reader.readAsDataURL(procesado);
 }
 
 el("inputLogoTienda").addEventListener("change", function (ev) {
@@ -812,19 +849,37 @@ async function subirArchivoTienda(file) {
     var token = ses.data && ses.data.session ? ses.data.session.access_token : null;
     if (!token) throw new Error("Tu sesión expiró. Vuelve a entrar.");
     if (file.size > MAX_FILE) throw new Error("La imagen no debe pasar de 3 MB");
-    var fd = new FormData();
-    fd.append("file", file);
-    fd.append("destino", "mercado");
-    fd.append("tipo", "imagen");
-    var resp = await fetch("/api/media/upload", {
-        method: "POST",
-        headers: { Authorization: "Bearer " + token },
-        body: fd
-    });
-    var data = await resp.json().catch(function () { return {}; });
-    if (!resp.ok || !data.ok) throw new Error(data.error || "No se pudo subir la imagen");
-    if (!urlHttps(data.url)) throw new Error("El servidor no devolvió una URL válida");
-    return data.url;
+
+    try {
+        var fd = new FormData();
+        fd.append("file", file);
+        fd.append("destino", "mercado");
+        fd.append("tipo", "imagen");
+        var resp = await fetch("/api/media/upload", {
+            method: "POST",
+            headers: { Authorization: "Bearer " + token },
+            body: fd
+        });
+        var data = await resp.json().catch(function () { return {}; });
+        if (resp.ok && data.ok && urlHttps(data.url)) {
+            return data.url;
+        }
+        var errApi = data.error || ("Error al subir (" + resp.status + ")");
+        throw new Error(errApi);
+    } catch (eApi) {
+        /* Respaldo directo en Supabase Storage si existe bucket público */
+        var buckets = ["mercado-media", "mercado", "public"];
+        for (var i = 0; i < buckets.length; i++) {
+            var ext = (file.name && file.name.split(".").pop()) || "jpg";
+            var path = (usuario ? usuario.id : "tienda") + "/" + Date.now() + "-" + Math.random().toString(36).slice(2, 8) + "." + ext;
+            var up = await sb.storage.from(buckets[i]).upload(path, file, { contentType: file.type || "image/jpeg", upsert: false });
+            if (!up.error) {
+                var pub = sb.storage.from(buckets[i]).getPublicUrl(path);
+                if (pub && pub.data && urlHttps(pub.data.publicUrl)) return pub.data.publicUrl;
+            }
+        }
+        throw eApi;
+    }
 }
 
 el("formTiendaMedia").addEventListener("submit", async function (ev) {
@@ -935,23 +990,24 @@ function limpiarFotoProducto() {
     actualizarPreview();
 }
 
-function prepararPreviewFotoProducto(file) {
+async function prepararPreviewFotoProducto(file) {
     if (!file) return;
-    if (file.size > MAX_FILE) {
+    var procesado = await optimizarImagenSiPesa(file, 1280);
+    if (procesado.size > MAX_FILE) {
         toast("La foto del producto no debe superar 3 MB", "error");
         limpiarFotoProducto();
         return;
     }
     var reader = new FileReader();
     reader.onload = function (ev) {
-        archivoFotoProductoSel = file;
-        el("labelFotoProducto").textContent = file.name;
+        archivoFotoProductoSel = procesado;
+        el("labelFotoProducto").textContent = procesado.name;
         el("badgeFotoProducto").textContent = "VISTA PREVIA";
         el("btnLimpiarFotoProducto").style.display = "inline-flex";
         el("fotoPreview").src = ev.target.result;
         el("previewFotoProductoWrap").classList.add("show");
     };
-    reader.readAsDataURL(file);
+    reader.readAsDataURL(procesado);
 }
 
 function abrirEditor(p) {
