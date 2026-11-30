@@ -31,12 +31,12 @@ a{color:inherit}
 .back{display:inline-flex;text-decoration:none;color:#91A1AD;font-size:12px;margin:5px 0 16px;gap:8px}
 .back b{color:var(--gold,#D4AF37)}
 .hero{border:1px solid rgba(212,175,55,.16);border-radius:22px;overflow:hidden;background:#101820;margin-bottom:18px}
-.cover{height:190px;background:linear-gradient(120deg,#102D1D,#183E2B 50%,#17232B);position:relative;overflow:hidden}
+.cover{height:190px;background:linear-gradient(120deg,#102D1D,#183E2B 50%,#17232B);position:relative;overflow:hidden;cursor:pointer}
 .cover:after{content:"◈";position:absolute;right:7%;top:8%;font:140px Orbitron,sans-serif;color:rgba(212,175,55,.09)}
-.cover img{width:100%;height:100%;object-fit:cover;position:relative;z-index:1}
+.cover img{width:100%;height:100%;object-fit:cover;position:relative;z-index:1;display:block}
 .store-info{padding:0 20px 20px;position:relative}
-.store-logo{width:76px;height:76px;border:4px solid #101820;border-radius:20px;background:#153522;margin-top:-37px;position:relative;z-index:2;display:grid;place-items:center;color:var(--gold,#D4AF37);font:28px Orbitron,sans-serif;overflow:hidden}
-.store-logo img{width:100%;height:100%;object-fit:cover}
+.store-logo{width:76px;height:76px;border:4px solid #101820;border-radius:20px;background:#153522;margin-top:-37px;position:relative;z-index:2;display:grid;place-items:center;color:var(--gold,#D4AF37);font:28px Orbitron,sans-serif;overflow:hidden;cursor:pointer}
+.store-logo img{width:100%;height:100%;object-fit:cover;display:block}
 .store-heading{display:flex;justify-content:space-between;gap:15px;align-items:flex-start;flex-wrap:wrap;margin-top:10px}
 .store-title{font:700 clamp(18px,4vw,25px) Orbitron,sans-serif}
 .store-description{font-size:13px;color:#B7C4CD;line-height:1.6;margin-top:7px;max-width:720px}
@@ -127,6 +127,32 @@ a{color:inherit}
   .detail-cta{width:auto;min-width:260px;align-self:flex-end}
 }
 
+/* Visor a pantalla completa para LOGO y PORTADA */
+.media-viewer-backdrop{display:none;position:fixed;inset:0;z-index:1500;background:rgba(5,8,12,.98);flex-direction:column;justify-content:space-between;padding:max(14px,env(safe-area-inset-top)) 16px max(18px,env(safe-area-inset-bottom))}
+.media-viewer-backdrop.show{display:flex}
+.media-viewer-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.media-viewer-label{font:600 13px Orbitron,sans-serif;color:var(--gold,#D4AF37);letter-spacing:.6px}
+.media-viewer-stage{flex:1;display:flex;align-items:center;justify-content:center;overflow:hidden;padding:14px 0}
+.media-viewer-stage img{max-width:100%;max-height:100%;object-fit:contain;border-radius:14px;box-shadow:0 16px 48px rgba(0,0,0,.65)}
+.media-viewer-placeholder{width:min(360px,86vw);aspect-ratio:1;border-radius:24px;border:1px solid rgba(212,175,55,.25);background:linear-gradient(135deg,#173724,#101820);display:grid;place-items:center;font:700 72px Orbitron,sans-serif;color:var(--gold,#D4AF37)}
+.media-viewer-placeholder.cover-mode{width:min(760px,94vw);aspect-ratio:16/9}
+.media-viewer-caption{text-align:center;font-size:12px;color:#91A1AD}
+
+/* Selector moderno de Logo y Portada con vista previa previa a subida */
+.upload-box{border:1px dashed rgba(212,175,55,.32);background:#0A1117;border-radius:14px;padding:12px;transition:.2s}
+.upload-box:hover{border-color:var(--gold,#D4AF37)}
+.upload-top{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.upload-meta{min-width:0;flex:1}
+.upload-title{font-size:12px;font-weight:700;color:#F3F6F8;display:block}
+.upload-hint{font-size:10px;color:#91A1AD;display:block;margin-top:2px}
+.upload-actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.upload-preview-wrap{margin-top:10px;position:relative;border-radius:12px;overflow:hidden;background:#101820;border:1px solid rgba(255,255,255,.08);display:none}
+.upload-preview-wrap.show{display:block}
+.upload-preview-wrap.logo-mode{width:92px;height:92px;border-radius:18px}
+.upload-preview-wrap.cover-mode{width:100%;height:126px}
+.upload-preview-wrap img{width:100%;height:100%;object-fit:cover;display:block}
+.upload-badge{position:absolute;bottom:6px;left:6px;background:rgba(7,11,16,.86);color:var(--gold,#D4AF37);border:1px solid rgba(212,175,55,.3);font-size:9px;font-weight:700;padding:2px 7px;border-radius:999px}
+
 .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .form-field{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}
 .form-field.full{grid-column:1/-1}
@@ -176,6 +202,16 @@ textarea.field{resize:vertical;min-height:90px}
 
 <a class="cart-float" id="carritoFlotante" href="/features/mercado/carrito.html">◈ Ver carrito <span class="cart-count" id="carritoContador">0</span></a>
 
+<!-- Visor a pantalla completa para Logo o Portada -->
+<div class="media-viewer-backdrop" id="visorMedia" role="dialog" aria-modal="true" aria-labelledby="visorMediaTitulo" onclick="if(event.target===this||event.target.classList.contains('media-viewer-stage'))cerrarVisorMedia()">
+ <div class="media-viewer-top">
+  <span class="media-viewer-label" id="visorMediaTitulo">VISTA COMPLETA</span>
+  <button class="close" type="button" aria-label="Cerrar vista completa" onclick="cerrarVisorMedia()">×</button>
+ </div>
+ <div class="media-viewer-stage" id="visorMediaContenido"></div>
+ <div class="media-viewer-caption" id="visorMediaSubtitulo">Toca fuera o presiona ESC para cerrar</div>
+</div>
+
 <div class="modal-backdrop fullscreen" id="modalProducto" role="dialog" aria-modal="true" aria-labelledby="detalleProductoTitulo" onclick="if(event.target===this)cerrarModalProducto()">
  <section class="modal">
   <div class="modal-head"><h3 id="detalleProductoTitulo">DETALLE DEL PRODUCTO</h3><button class="close" type="button" aria-label="Cerrar detalle" onclick="cerrarModalProducto()">×</button></div>
@@ -201,6 +237,60 @@ textarea.field{resize:vertical;min-height:90px}
    <label class="checkline"><input type="checkbox" id="productoDestacado"> Marcar como destacado</label>
    <label class="checkline"><input type="checkbox" id="productoActivo" checked> Visible en el catálogo</label>
    <div class="form-actions"><button type="button" class="btn ghost" onclick="cerrarEditor()">Cancelar</button><button class="btn gold" type="submit" id="guardarProducto">Guardar producto</button></div>
+  </form>
+ </section>
+</div>
+
+<div class="modal-backdrop" id="modalTiendaInfo" onclick="if(event.target===this)cerrarTiendaInfo()">
+ <section class="modal">
+  <div class="modal-head"><h3>LOGO Y PORTADA DE TIENDA</h3><button class="close" type="button" onclick="cerrarTiendaInfo()">×</button></div>
+  <form id="formTiendaMedia">
+   <div class="form-field">
+    <label>Logo de la tienda</label>
+    <div class="upload-box">
+     <div class="upload-top">
+      <div class="upload-meta">
+       <span class="upload-title" id="labelLogoArchivo">Sin archivo nuevo seleccionado</span>
+       <span class="upload-hint">Formato cuadrado · PNG, JPG o WEBP · Máx. 3 MB</span>
+      </div>
+      <div class="upload-actions">
+       <input type="file" id="inputLogoTienda" accept="image/*" style="display:none">
+       <button type="button" class="btn gold small" onclick="el('inputLogoTienda').click()">Elegir logo</button>
+       <button type="button" class="btn ghost small" id="btnLimpiarLogo" style="display:none" onclick="limpiarSeleccionMedia('logo')">Quitar</button>
+      </div>
+     </div>
+     <div class="upload-preview-wrap logo-mode" id="previewLogoWrap">
+      <img id="previewLogoImg" alt="Vista previa del logo">
+      <span class="upload-badge" id="badgeLogoEstado">ACTUAL</span>
+     </div>
+    </div>
+   </div>
+
+   <div class="form-field">
+    <label>Portada de la tienda</label>
+    <div class="upload-box">
+     <div class="upload-top">
+      <div class="upload-meta">
+       <span class="upload-title" id="labelPortadaArchivo">Sin archivo nuevo seleccionado</span>
+       <span class="upload-hint">Formato panorámico · PNG, JPG o WEBP · Máx. 3 MB</span>
+      </div>
+      <div class="upload-actions">
+       <input type="file" id="inputPortadaTienda" accept="image/*" style="display:none">
+       <button type="button" class="btn gold small" onclick="el('inputPortadaTienda').click()">Elegir portada</button>
+       <button type="button" class="btn ghost small" id="btnLimpiarPortada" style="display:none" onclick="limpiarSeleccionMedia('portada')">Quitar</button>
+      </div>
+     </div>
+     <div class="upload-preview-wrap cover-mode" id="previewPortadaWrap">
+      <img id="previewPortadaImg" alt="Vista previa de la portada">
+      <span class="upload-badge" id="badgePortadaEstado">ACTUAL</span>
+     </div>
+    </div>
+   </div>
+
+   <div class="form-actions">
+    <button type="button" class="btn ghost" onclick="cerrarTiendaInfo()">Cancelar</button>
+    <button type="submit" class="btn gold" id="btnGuardarMediaTienda">Guardar cambios</button>
+   </div>
   </form>
  </section>
 </div>
@@ -231,9 +321,11 @@ var sb = window.supabaseClient || (window.supabase && window.supabase.createClie
 if (sb) window.supabaseClient = sb;
 
 var CARRITO_KEY = "mercado_carrito_v1";
+var MAX_FILE = 3 * 1024 * 1024;
 var tiendaId = new URLSearchParams(location.search).get("id");
 var tienda = null, productos = [], categorias = [], resenas = [], usuario = null;
 var categoriaActual = "todas", productoSel = null, cantidadModal = 1, managerTab = "productos";
+var archivoLogoSel = null, archivoPortadaSel = null;
 
 function el(id) { return document.getElementById(id); }
 function esc(v) {
@@ -286,6 +378,28 @@ function toast(msg, tipo) {
 function mostrarError(msg) {
     el("tiendaContainer").innerHTML = '<div class="empty"><strong>No se pudo cargar la tienda</strong>' + esc(msg) +
         '<br><br><button class="btn" onclick="location.reload()">Reintentar</button></div>';
+}
+
+/* ---------- Visor pantalla completa para Logo y Portada ---------- */
+
+function abrirVisorMedia(tipo) {
+    if (!tienda) return;
+    var esPortada = tipo === "portada";
+    var url = esPortada ? urlHttps(tienda.portada_url) : urlHttps(tienda.logo_url);
+    var titulo = esPortada ? "PORTADA · " + (tienda.nombre_negocio || "TIENDA") : "LOGO · " + (tienda.nombre_negocio || "TIENDA");
+    el("visorMediaTitulo").textContent = titulo;
+    el("visorMediaContenido").innerHTML = url
+        ? '<img decoding="async" src="' + esc(url) + '" alt="' + esc(titulo) + '">'
+        : '<div class="media-viewer-placeholder ' + (esPortada ? "cover-mode" : "") + '">◈</div>';
+    el("visorMedia").classList.add("show");
+    document.body.classList.add("modal-open");
+}
+
+function cerrarVisorMedia() {
+    el("visorMedia").classList.remove("show");
+    if (!el("modalProducto").classList.contains("show")) {
+        document.body.classList.remove("modal-open");
+    }
 }
 
 /* ---------- Carrito (misma forma de ítem que espera checkout.html) ---------- */
@@ -390,8 +504,8 @@ async function iniciar() {
 
 function render() {
     var nombre = tienda.nombre_negocio || "Tienda Csariel's";
-    var cover = urlHttps(tienda.portada_url) ? '<img decoding="async" src="' + esc(tienda.portada_url) + '" alt="">' : "";
-    var logo = urlHttps(tienda.logo_url) ? '<img decoding="async" src="' + esc(tienda.logo_url) + '" alt="">' : "◈";
+    var cover = urlHttps(tienda.portada_url) ? '<img decoding="async" src="' + esc(tienda.portada_url) + '" alt="Portada de ' + esc(nombre) + '">' : "";
+    var logo = urlHttps(tienda.logo_url) ? '<img decoding="async" src="' + esc(tienda.logo_url) + '" alt="Logo de ' + esc(nombre) + '">' : "◈";
     var catTienda = categorias.find(function (c) { return String(c.id) === String(tienda.categoria_id); });
 
     var chips = [];
@@ -402,11 +516,17 @@ function render() {
         chips.push('<span class="chip gold">★ ' + Number(tienda.calificacion_promedio).toFixed(1) + " · " + Number(tienda.total_resenas || 0) + " reseñas</span>");
     }
 
-    var html = '<section class="hero"><div class="cover">' + cover + '</div><div class="store-info">' +
-        '<div class="store-logo">' + logo + '</div>' +
+    var accionesDerecha = '<div class="actions" style="display:flex;gap:8px;flex-wrap:wrap">' +
+        (esDueno() ? '<button class="btn gold small" type="button" onclick="abrirTiendaInfo()">Logo y portada</button>' : '') +
+        '<a class="btn" href="/features/mercado/index.html">Explorar Mercado</a></div>';
+
+    var html = '<section class="hero">' +
+        '<div class="cover" role="button" tabindex="0" aria-label="Ver portada a pantalla completa" onclick="abrirVisorMedia(\'portada\')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();abrirVisorMedia(\'portada\')}">' + cover + '</div>' +
+        '<div class="store-info">' +
+        '<div class="store-logo" role="button" tabindex="0" aria-label="Ver logo a pantalla completa" onclick="abrirVisorMedia(\'logo\')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();abrirVisorMedia(\'logo\')}">' + logo + '</div>' +
         '<div class="store-heading"><div><h1 class="store-title">' + esc(nombre) + '</h1>' +
         '<p class="store-description">' + esc(tienda.descripcion || "Descubre el catálogo de esta tienda.") + '</p></div>' +
-        '<div class="actions"><a class="btn" href="/features/mercado/index.html">Explorar Mercado</a></div></div>' +
+        accionesDerecha + '</div>' +
         '<div class="store-meta">' + (catTienda ? '<span class="chip">' + esc(catTienda.nombre) + '</span>' : "") + chips.join("") + '</div>' +
         '</div></section>';
 
@@ -541,12 +661,180 @@ function cambiarCantidad(delta) {
 }
 function cerrarModalProducto() {
     el("modalProducto").classList.remove("show");
-    document.body.classList.remove("modal-open");
+    if (!el("visorMedia").classList.contains("show")) {
+        document.body.classList.remove("modal-open");
+    }
 }
 
 document.addEventListener("keydown", function (ev) {
-    if (ev.key === "Escape" && el("modalProducto") && el("modalProducto").classList.contains("show")) {
-        cerrarModalProducto();
+    if (ev.key === "Escape") {
+        if (el("visorMedia") && el("visorMedia").classList.contains("show")) {
+            cerrarVisorMedia();
+        } else if (el("modalProducto") && el("modalProducto").classList.contains("show")) {
+            cerrarModalProducto();
+        }
+    }
+});
+
+/* ---------- Subida de Logo y Portada con vista previa ---------- */
+
+function abrirTiendaInfo() {
+    if (!esDueno() || !tienda) return;
+    archivoLogoSel = null;
+    archivoPortadaSel = null;
+    el("inputLogoTienda").value = "";
+    el("inputPortadaTienda").value = "";
+
+    var logoActual = urlHttps(tienda.logo_url);
+    var portadaActual = urlHttps(tienda.portada_url);
+
+    el("labelLogoArchivo").textContent = logoActual ? "Logo actual configurado" : "Sin logo configurado";
+    el("badgeLogoEstado").textContent = "ACTUAL";
+    el("btnLimpiarLogo").style.display = "none";
+    if (logoActual) {
+        el("previewLogoImg").src = logoActual;
+        el("previewLogoWrap").classList.add("show");
+    } else {
+        el("previewLogoImg").removeAttribute("src");
+        el("previewLogoWrap").classList.remove("show");
+    }
+
+    el("labelPortadaArchivo").textContent = portadaActual ? "Portada actual configurada" : "Sin portada configurada";
+    el("badgePortadaEstado").textContent = "ACTUAL";
+    el("btnLimpiarPortada").style.display = "none";
+    if (portadaActual) {
+        el("previewPortadaImg").src = portadaActual;
+        el("previewPortadaWrap").classList.add("show");
+    } else {
+        el("previewPortadaImg").removeAttribute("src");
+        el("previewPortadaWrap").classList.remove("show");
+    }
+
+    el("modalTiendaInfo").classList.add("show");
+}
+
+function cerrarTiendaInfo() {
+    el("modalTiendaInfo").classList.remove("show");
+}
+
+function limpiarSeleccionMedia(tipo) {
+    if (tipo === "logo") {
+        archivoLogoSel = null;
+        el("inputLogoTienda").value = "";
+        el("btnLimpiarLogo").style.display = "none";
+        var logoActual = urlHttps(tienda && tienda.logo_url);
+        el("labelLogoArchivo").textContent = logoActual ? "Logo actual configurado" : "Sin archivo nuevo seleccionado";
+        el("badgeLogoEstado").textContent = "ACTUAL";
+        if (logoActual) {
+            el("previewLogoImg").src = logoActual;
+            el("previewLogoWrap").classList.add("show");
+        } else {
+            el("previewLogoImg").removeAttribute("src");
+            el("previewLogoWrap").classList.remove("show");
+        }
+    } else {
+        archivoPortadaSel = null;
+        el("inputPortadaTienda").value = "";
+        el("btnLimpiarPortada").style.display = "none";
+        var portadaActual = urlHttps(tienda && tienda.portada_url);
+        el("labelPortadaArchivo").textContent = portadaActual ? "Portada actual configurada" : "Sin archivo nuevo seleccionado";
+        el("badgePortadaEstado").textContent = "ACTUAL";
+        if (portadaActual) {
+            el("previewPortadaImg").src = portadaActual;
+            el("previewPortadaWrap").classList.add("show");
+        } else {
+            el("previewPortadaImg").removeAttribute("src");
+            el("previewPortadaWrap").classList.remove("show");
+        }
+    }
+}
+
+function prepararPreviewArchivo(file, tipo) {
+    if (!file) return;
+    if (file.size > MAX_FILE) {
+        toast("La imagen no debe superar 3 MB", "error");
+        limpiarSeleccionMedia(tipo);
+        return;
+    }
+    var reader = new FileReader();
+    reader.onload = function (ev) {
+        if (tipo === "logo") {
+            archivoLogoSel = file;
+            el("labelLogoArchivo").textContent = file.name;
+            el("badgeLogoEstado").textContent = "VISTA PREVIA";
+            el("previewLogoImg").src = ev.target.result;
+            el("previewLogoWrap").classList.add("show");
+            el("btnLimpiarLogo").style.display = "inline-flex";
+        } else {
+            archivoPortadaSel = file;
+            el("labelPortadaArchivo").textContent = file.name;
+            el("badgePortadaEstado").textContent = "VISTA PREVIA";
+            el("previewPortadaImg").src = ev.target.result;
+            el("previewPortadaWrap").classList.add("show");
+            el("btnLimpiarPortada").style.display = "inline-flex";
+        }
+    };
+    reader.readAsDataURL(file);
+}
+
+el("inputLogoTienda").addEventListener("change", function (ev) {
+    preparPreviewArchivo(ev.target.files && ev.target.files[0], "logo");
+});
+el("inputPortadaTienda").addEventListener("change", function (ev) {
+    preparPreviewArchivo(ev.target.files && ev.target.files[0], "portada");
+});
+
+async function subirArchivoTienda(file) {
+    var ses = await sb.auth.getSession();
+    var token = ses.data && ses.data.session ? ses.data.session.access_token : null;
+    if (!token) throw new Error("Tu sesión expiró. Vuelve a entrar.");
+    if (file.size > MAX_FILE) throw new Error("La imagen no debe pasar de 3 MB");
+    var fd = new FormData();
+    fd.append("file", file);
+    fd.append("destino", "mercado");
+    fd.append("tipo", "imagen");
+    var resp = await fetch("/api/media/upload", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token },
+        body: fd
+    });
+    var data = await resp.json().catch(function () { return {}; });
+    if (!resp.ok || !data.ok) throw new Error(data.error || "No se pudo subir la imagen");
+    if (!urlHttps(data.url)) throw new Error("El servidor no devolvió una URL válida");
+    return data.url;
+}
+
+el("formTiendaMedia").addEventListener("submit", async function (ev) {
+    ev.preventDefault();
+    if (!esDueno() || !tienda) return;
+    if (!archivoLogoSel && !archivoPortadaSel) {
+        toast("Selecciona un nuevo logo o portada para actualizar", "error");
+        return;
+    }
+
+    var btn = el("btnGuardarMediaTienda");
+    btn.disabled = true;
+    btn.textContent = "Subiendo...";
+    try {
+        var updates = {};
+        if (archivoLogoSel) updates.logo_url = await subirArchivoTienda(archivoLogoSel);
+        if (archivoPortadaSel) updates.portada_url = await subirArchivoTienda(archivoPortadaSel);
+
+        var r = await sb.from("mercado_tiendas").update(updates).eq("id", tienda.id).eq("usuario_id", usuario.id);
+        if (r.error) throw r.error;
+
+        if (updates.logo_url) tienda.logo_url = updates.logo_url;
+        if (updates.portada_url) tienda.portada_url = updates.portada_url;
+
+        toast("Logo y portada actualizados");
+        cerrarTiendaInfo();
+        render();
+    } catch (e) {
+        console.error(e);
+        toast("No se pudo guardar: " + (e.message || "error de subida"), "error");
+    } finally {
+        btn.disabled = false;
+        btn.textContent = "Guardar cambios";
     }
 });
 
@@ -788,6 +1076,11 @@ async function eliminarCategoria(id) {
 }
 
 window.verTokens = function () { location.href = "/features/perfil/perfil.html"; };
+window.abrirVisorMedia = abrirVisorMedia;
+window.cerrarVisorMedia = cerrarVisorMedia;
+window.abrirTiendaInfo = abrirTiendaInfo;
+window.cerrarTiendaInfo = cerrarTiendaInfo;
+window.limpiarSeleccionMedia = limpiarSeleccionMedia;
 window.abrirProducto = abrirProducto;
 window.cambiarCantidad = cambiarCantidad;
 window.agregarAlCarrito = agregarAlCarrito;
