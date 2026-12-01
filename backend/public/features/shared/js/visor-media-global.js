@@ -1,20 +1,21 @@
 /* ================================================================
-   VISOR-MEDIA-GLOBAL.JS · Csariel's · v2.4
+   VISOR-MEDIA-GLOBAL.JS · Csariel's · v2.5
    Visor de pantalla completa compartido para fotos y videos.
 
-   CAMBIOS v2.4:
-   · Solo el botón central transparente pausa o reproduce. Tocar
-     cualquier otra parte del video únicamente muestra controles.
-   · El botón central siempre está disponible mientras hay video:
-     muestra play en pausa y pausa en reproducción. Se desvanece tras
-     unos segundos sin interacción y vuelve al tocar la pantalla.
-   · Los toques en los bordes ya no cambian de video (evita cambios
-     accidentales). Deslizar sigue cambiando de video.
+   CAMBIOS v2.5 (auditoría quirúrgica):
+   · Al abrir, pausa cualquier video o audio externo que esté sonando
+     (evita escuchar dos versiones del mismo video).
+   · Mientras el visor está abierto, cualquier video o audio externo
+     que intente reproducirse se pausa automáticamente.
+   · enviarComentario: el campo de texto se reactiva siempre aunque la
+     red falle (antes podía quedar deshabilitado).
 
-   CAMBIOS v2.3 (conservados): botón central y toque sin arrastre.
-   CAMBIOS v2.2 (conservados): conteo de comentarios con una consulta,
-   cancelación con AbortController, comentarios con avatar y nombre,
-   barra de reacciones transparente.
+   CAMBIOS v2.4 (conservados): solo el botón central pausa o reproduce;
+   tocar el resto del video solo muestra controles; deslizar cambia de
+   video; el botón central se desvanece al reproducir.
+   CAMBIOS v2.3 y v2.2 (conservados): botón central, conteo de
+   comentarios, cancelación con AbortController, avatar y nombre en
+   comentarios, barra de reacciones transparente.
 
    API pública (sin cambios):
      VisorMediaGlobal.abrir, cerrar, estaAbierto, contieneVideo, version.
@@ -22,7 +23,7 @@
 (function () {
     'use strict';
 
-    var VERSION = '2.4';
+    var VERSION = '2.5';
 
     if (window.VisorMediaGlobal && window.VisorMediaGlobal.version === VERSION) return;
 
@@ -202,6 +203,14 @@
     function inicialDe(nombre) {
         var t = String(nombre || '').trim();
         return t ? t.charAt(0).toUpperCase() : '•';
+    }
+
+    /* Pausa todo video o audio de la página que no pertenezca al visor. */
+    function pausarMediaExterna() {
+        document.querySelectorAll('video, audio').forEach(function (m) {
+            if (st.root && st.root.contains(m)) return;
+            try { m.pause(); } catch (e) {}
+        });
     }
 
     function asegurarCss() {
@@ -600,6 +609,16 @@
                 togglePlay();
             }
         });
+
+        /* play no burbujea: se escucha en captura para detener cualquier
+           video o audio externo que intente sonar mientras el visor está abierto. */
+        document.addEventListener('play', function (e) {
+            if (!st.abierto || !st.root) return;
+            var m = e.target;
+            if (!m || (m.tagName !== 'VIDEO' && m.tagName !== 'AUDIO')) return;
+            if (st.root.contains(m)) return;
+            try { m.pause(); } catch (x) {}
+        }, true);
 
         window.addEventListener('resize', function () {
             if (!st.abierto) return;
@@ -1356,18 +1375,24 @@
         var postId = String(item.postId);
 
         if (!st.uid) st.uid = await uidActual(c);
-        if (!st.uid) {
+        if (!st.uid || !c) {
             toast('Inicia sesión para comentar', 'error');
             return;
         }
 
         input.disabled = true;
-        var r = await c.from('publicaciones_comentarios').insert({
-            publicacion_id: item.postId,
-            usuario_id: st.uid,
-            contenido: texto
-        });
-        input.disabled = false;
+        var r;
+        try {
+            r = await c.from('publicaciones_comentarios').insert({
+                publicacion_id: item.postId,
+                usuario_id: st.uid,
+                contenido: texto
+            });
+        } catch (e) {
+            r = { error: e };
+        } finally {
+            input.disabled = false;
+        }
 
         if (r.error) {
             toast('No se pudo comentar', 'error');
@@ -1715,6 +1740,9 @@
                 }
             }
         }
+
+        /* Detiene el video de la tarjeta u otros medios antes de abrir el visor. */
+        pausarMediaExterna();
 
         st.scrollY = window.scrollY || window.pageYOffset || 0;
 
