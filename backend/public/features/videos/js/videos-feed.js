@@ -1,7 +1,12 @@
 // ================================================================
-// CSARIEL'S · VIDEOS · FEED (v7)
+// CSARIEL'S · VIDEOS · FEED (v8)
 // ================================================================
 // Carga y render del carrusel de videos.
+//
+// v8 · Autores del video:
+// - Ya no se usa el embed usuarios:usuario_id (solo deja ver la fila
+//   propia). Los autores se leen de perfiles_publicos en un solo lote.
+//   Así cada tarjeta muestra el nombre, el handle y el avatar reales.
 //
 // v7 · Reproducción, menú y comentarios:
 // - Al cambiar de tarjeta (scroll del carrusel) se pausan todos los
@@ -40,6 +45,7 @@
     var ENDPOINT_EVENTOS = '/api/recomendacion/eventos';
     var ENDPOINT_INTERES = '/api/recomendacion/interes';
     var TABLA_INTERES = 'recomendacion_interes';
+    var TABLA_PERFILES = 'perfiles_publicos';
     var LIMITE_FEED_REC = 20;
     var TIMEOUT_REC_MS = 8000;
 
@@ -141,6 +147,46 @@
         var s = await sesionActual();
         tokenCache = s ? s.access_token : null;
         return tokenCache;
+    }
+
+    /* ---------------- Autores (perfiles_publicos, en lote) ---------------- */
+
+    /* Rellena v.usuarios con nombre, handle y avatar desde perfiles_publicos.
+       Una sola consulta por lote. Solo toca los videos que aún no tienen nombre. */
+    async function adjuntarAutores(lista) {
+        var sb = VA.cliente();
+        if (!sb || !lista || !lista.length) return;
+
+        var pendientes = lista.filter(function (v) {
+            return v && v.usuario_id && !(v.usuarios && v.usuarios.nombre);
+        });
+        if (!pendientes.length) return;
+
+        var ids = Array.from(new Set(pendientes.map(function (v) { return String(v.usuario_id); })));
+
+        try {
+            var r = await sb.from(TABLA_PERFILES)
+                .select('id, nombre, handle, avatar_url')
+                .in('id', ids);
+            if (r.error) throw r.error;
+
+            var mapa = new Map();
+            (r.data || []).forEach(function (p) {
+                mapa.set(String(p.id), {
+                    id: p.id,
+                    nombre: p.nombre || null,
+                    handle: p.handle || null,
+                    avatar_url: p.avatar_url || null
+                });
+            });
+
+            pendientes.forEach(function (v) {
+                var p = mapa.get(String(v.usuario_id));
+                if (p) v.usuarios = p;
+            });
+        } catch (e) {
+            console.warn('[Videos] Autores no disponibles:', e && e.message ? e.message : e);
+        }
     }
 
     /* ---------------- Reacciones: cache de lectura ---------------- */
@@ -274,11 +320,10 @@
             return;
         }
 
-        var columnasConAutor = COLUMNAS_VIDEO_COMPLETAS + ', usuarios:usuario_id (id, nombre, handle, avatar_url)';
-
         try {
+            /* Sin embed contra usuarios: los autores llegan por adjuntarAutores. */
             var result = await sb.from(CONFIG.TABLA_VIDEOS)
-                .select(columnasConAutor)
+                .select(COLUMNAS_VIDEO_COMPLETAS)
                 .eq('estado', 'publicado')
                 .eq('es_borrador', false)
                 .order('created_at', { ascending: false })
@@ -299,6 +344,7 @@
             }
 
             S.videosPublicados = data || [];
+            await adjuntarAutores(S.videosPublicados);
             S.errorCarga = false;
         } catch (e) {
             console.error('[Videos] Error al cargar:', e);
@@ -373,6 +419,9 @@
             var row = porUrl.get(it.media_url);
             if (row) lista.push(tarjetaDesdeRecomendacion(row, it));
         });
+
+        /* Si la API no trajo autor, se completa desde perfiles_publicos. */
+        await adjuntarAutores(lista);
 
         return {
             lista: lista,
@@ -611,7 +660,7 @@
         });
     }
 
-    /* Pausa todos los videos del carrusel que no son el de la tarjeta activa. */
+    /* Pausa todos los videos del carrusel que no son la tarjeta activa. */
     function pausarVideosNoActivos(indiceActivo) {
         document.querySelectorAll('#videosContainer .video-card').forEach(function (card, i) {
             if (i === indiceActivo) return;
@@ -714,7 +763,7 @@
         var autorHandle = U.escapeHTML(autor.handle || 'usuario');
         var avatar = autor.avatar_url
             ? '<img src="' + U.safeAttr(autor.avatar_url) + '" alt="">'
-            : U.escapeHTML((autor.nombre || '◈').charAt(0).toUpperCase());
+            : U.escapeHTML((autor.nombre || autor.handle || '◈').charAt(0).toUpperCase());
         var titulo = U.escapeHTML(v.titulo || '');
         var desc = U.escapeHTML((v.descripcion || '').substring(0, 140));
 
@@ -727,7 +776,7 @@
 
         html += '<div class="overlay-info">';
         html += '<div class="autor-row"><div class="autor-avatar">' + avatar + '</div>' +
-            '<div class="autor-nombre">@' + autorHandle + '</div></div>';
+            '<div class="autor-nombre">' + (autor.nombre ? U.escapeHTML(autor.nombre) + ' · ' : '') + '@' + autorHandle + '</div></div>';
         if (titulo) html += '<div class="titulo">' + titulo + '</div>';
         if (desc) html += '<div class="descripcion-corta">' + desc + '</div>';
         var chips = chipsDeVideo(v);
@@ -1208,8 +1257,9 @@
         return fuentes.find(function (x) { return x.id === id; }) || null;
     }
 
-    function insertarVideoArriba(nuevoVideo) {
+    async function insertarVideoArriba(nuevoVideo) {
         if (!nuevoVideo || !nuevoVideo.id) return;
+        await adjuntarAutores([nuevoVideo]);
         var existente = S.videosPublicados.findIndex(function (x) { return x.id === nuevoVideo.id; });
         if (existente !== -1) S.videosPublicados.splice(existente, 1);
         S.videosPublicados.unshift(nuevoVideo);
@@ -1299,6 +1349,7 @@
         crearVideoCard: crearVideoCard,
         buscarVideoPorId: buscarVideoPorId,
         insertarVideoArriba: insertarVideoArriba,
+        adjuntarAutores: adjuntarAutores,
         votoDe: votoDe,
         votarInteres: votarInteres,
         flushEventos: flushEventos,
