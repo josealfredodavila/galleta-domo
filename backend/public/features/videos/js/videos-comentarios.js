@@ -1,13 +1,14 @@
 // ================================================================
-// CSARIEL'S · VIDEOS · COMENTARIOS (v3)
+// CSARIEL'S · VIDEOS · COMENTARIOS (v4)
 // ================================================================
 // Hoja de comentarios de un video.
 // - Abrir: muestra la hoja y carga los comentarios del video.
+// - Autores: se leen desde perfiles_publicos en una sola consulta por
+//   lote (no con embed contra usuarios, que solo deja ver la fila propia).
 // - Enviar: inserta un comentario propio (RLS: usuario_id = auth.uid()),
 //   protegido contra dobles envíos por toques rápidos o Enter repetido.
-// - Menú ⋯ por comentario (estilo moderno):
-//     · Eliminar comentario → solo autor del comentario o dueño del video
-//       (políticas DELETE de videos_comentarios).
+// - Menú ⋯ por comentario:
+//     · Eliminar comentario → solo autor del comentario o dueño del video.
 //     · Denunciar video → inserta en videos_reportes con un motivo de
 //       CONFIG.MOTIVOS_REPORTE.
 // - Actualiza el contador de la tarjeta sin recargar el feed.
@@ -59,6 +60,32 @@
         if (!contEl) return;
         var actual = U.leerContadorMostrado(contEl.textContent);
         contEl.textContent = U.formatContador(Math.max(0, actual + delta));
+    }
+
+    /* Autores de comentarios desde perfiles_publicos (una consulta por lote).
+       Devuelve un Map: usuario_id → { id, nombre, handle, avatar_url }. */
+    async function cargarAutores(sb, usuarioIds) {
+        var mapa = new Map();
+        var ids = Array.from(new Set((usuarioIds || []).filter(Boolean).map(String)));
+        if (!ids.length) return mapa;
+
+        try {
+            var r = await sb.from('perfiles_publicos')
+                .select('id, nombre, handle, avatar_url')
+                .in('id', ids);
+            if (r.error) throw r.error;
+            (r.data || []).forEach(function (p) {
+                mapa.set(String(p.id), {
+                    id: p.id,
+                    nombre: p.nombre || null,
+                    handle: p.handle || null,
+                    avatar_url: p.avatar_url || null
+                });
+            });
+        } catch (e) {
+            console.warn('[Videos] Error cargando autores de comentarios:', e && e.message ? e.message : e);
+        }
+        return mapa;
     }
 
     /* ---------------- Popover del menú ⋯ ---------------- */
@@ -155,7 +182,7 @@
         cargarComentarios(videoId);
     }
 
-    /* Consulta los comentarios con el autor y los pinta en la hoja. */
+    /* Consulta los comentarios, luego sus autores, y los pinta en la hoja. */
     async function cargarComentarios(videoId) {
         if (!videoId) return;
         var lista = document.getElementById('comentariosLista');
@@ -167,7 +194,7 @@
 
         try {
             var result = await sb.from(CONFIG.TABLA_VIDEOS_COMENTARIOS)
-                .select('*, usuarios:usuario_id (id, nombre, handle, avatar_url)')
+                .select('*')
                 .eq('video_id', videoId)
                 .order('created_at', { ascending: true });
             if (result.error) throw result.error;
@@ -176,10 +203,19 @@
             if (miToken !== tokenCarga) return;
             if (S.videoIdComentariosActual && S.videoIdComentariosActual !== videoId) return;
 
+            var data = result.data || [];
+
+            // Autores desde perfiles_publicos (visible para todos los viewers).
+            var autores = await cargarAutores(sb, data.map(function (c) { return c.usuario_id; }));
+            if (miToken !== tokenCarga) return;
+            if (S.videoIdComentariosActual && S.videoIdComentariosActual !== videoId) return;
+
+            data.forEach(function (c) {
+                c.usuarios = autores.get(String(c.usuario_id)) || null;
+            });
+
             lista = document.getElementById('comentariosLista');
             if (!lista) return;
-
-            var data = result.data || [];
 
             var contador = document.getElementById('sheetContador');
             if (contador) contador.textContent = data.length;
@@ -199,14 +235,15 @@
             data.forEach(function (c) {
                 comentariosActuales[c.id] = c;
                 var u = c.usuarios || {};
+                var nombre = u.nombre || u.handle || 'Miembro';
                 var avatar = u.avatar_url
                     ? '<img src="' + U.safeAttr(u.avatar_url) + '" alt="">'
-                    : U.escapeHTML((u.nombre || 'U').charAt(0).toUpperCase());
+                    : U.escapeHTML(nombre.charAt(0).toUpperCase());
 
                 html += '<div class="comentario">';
                 html += '<div class="avatar">' + avatar + '</div>';
                 html += '<div class="cuerpo">';
-                html += '<div class="nombre">' + U.escapeHTML(u.nombre || 'Usuario') +
+                html += '<div class="nombre">' + U.escapeHTML(nombre) +
                     (u.handle ? '<span class="handle">@' + U.escapeHTML(u.handle) + '</span>' : '') + '</div>';
                 html += '<div class="texto">' + U.escapeHTML(c.contenido || '') + '</div>';
                 html += '<div class="fecha">' + U.escapeHTML(formatearFecha(c.created_at)) + '</div>';
