@@ -1,12 +1,16 @@
 // ================================================================
-// MENSAJES · INIT v2.2 · MÓDULO 8 DE 8
+// MENSAJES · INIT v2.3 · MÓDULO 8 DE 8
 // Ruta: frontend/features/mensajes/js/mensajes-init.js
 // Depende de: core, scroll-media, chats, bot, estados, canales,
 //             llamadas, llamadas-ui y teclado-emojis.js
+// Cambios v2.3:
+//  - Al llegar con ?usuario=, el chat se abre de inmediato. Antes
+//    se esperaba a cargar toda la lista y había un retardo de 800 ms,
+//    por eso se veía la lista antes del chat.
+//  - La lista de conversaciones carga en paralelo, sin bloquear.
 // Cambios v2.2:
 //  - Se elimina la declaración duplicada «let incomingId». Ya la
-//    declara mensajes-llamadas.js. Dos «let» con el mismo nombre en
-//    scripts clásicos provocan un SyntaxError y el archivo no se ejecuta.
+//    declara mensajes-llamadas.js.
 // Cambios v2.1: sin cambios funcionales; se quitan los icon vacíos
 //               en los NeonModal de inicio de llamada.
 // ================================================================
@@ -240,8 +244,44 @@ async function init() {
     const audioBtn = $('audioCall');
     if (audioBtn) audioBtn.disabled = !window.__livekitReady;
 
+    /* Destino de la URL: se lee antes de cargar la lista para abrir el chat directo. */
+    const urlObj = new URL(window.location.href);
+    const usuarioParam = urlObj.searchParams.get('usuario');
+    const accionParam = urlObj.searchParams.get('accion');
+
     await cargarFotoHeader();
-    await loadConversations();
+
+    /* La lista carga en paralelo. El chat no espera a que termine. */
+    const cargaConversaciones = loadConversations();
+
+    if (user && user.id && usuarioParam && usuarioParam.length > 10) {
+        try {
+            await openConversation(usuarioParam);
+            if (accionParam === 'llamada') {
+                setTimeout(async () => {
+                    const ok = await NeonModal.confirm({
+                        title: 'Iniciar videollamada',
+                        message: '¿Quieres llamar a este usuario ahora?',
+                        confirmText: 'Llamar',
+                        cancelText: 'Cancelar'
+                    });
+                    if (ok) {
+                        try { await startCall('video'); }
+                        catch (e) { console.error('[Llamadas] Error en inicio automático:', e); }
+                    }
+                }, 1000);
+            }
+        } catch (e) { console.error('[Mensajes] Error al abrir conversación desde URL:', e); }
+    }
+
+    if (usuarioParam || accionParam) {
+        urlObj.searchParams.delete('usuario');
+        urlObj.searchParams.delete('accion');
+        try { window.history.replaceState({}, '', urlObj.pathname + urlObj.search + urlObj.hash); }
+        catch (e) { console.warn('No se pudo limpiar la URL:', e); }
+    }
+
+    await cargaConversaciones;
     await cargarEstados();
 
     let ultimoUserId = user?.id || null;
@@ -280,41 +320,6 @@ async function init() {
     setInterval(() => { if (document.hidden) return; cargarEstados(); }, 10 * 60 * 1000);
 
     registrarPushYServiceWorker().catch(err => console.warn('[Push] No se pudo registrar:', err));
-
-    if (user && user.id) {
-        const urlObj = new URL(window.location.href);
-        const usuarioParam = urlObj.searchParams.get('usuario');
-        const accionParam = urlObj.searchParams.get('accion');
-
-        if (usuarioParam && usuarioParam.length > 10) {
-            setTimeout(async () => {
-                try {
-                    await openConversation(usuarioParam);
-                    if (accionParam === 'llamada') {
-                        setTimeout(async () => {
-                            const ok = await NeonModal.confirm({
-                                title: 'Iniciar videollamada',
-                                message: '¿Quieres llamar a este usuario ahora?',
-                                confirmText: 'Llamar',
-                                cancelText: 'Cancelar'
-                            });
-                            if (ok) {
-                                try { await startCall('video'); }
-                                catch (e) { console.error('[Llamadas] Error en inicio automático:', e); }
-                            }
-                        }, 1000);
-                    }
-                } catch (e) { console.error('[Mensajes] Error al abrir conversación desde URL:', e); }
-            }, 800);
-        }
-
-        if (usuarioParam || accionParam) {
-            urlObj.searchParams.delete('usuario');
-            urlObj.searchParams.delete('accion');
-            try { window.history.replaceState({}, '', urlObj.pathname + urlObj.search + urlObj.hash); }
-            catch (e) { console.warn('No se pudo limpiar la URL:', e); }
-        }
-    }
 
     configurarLongPressMensajes();
 
