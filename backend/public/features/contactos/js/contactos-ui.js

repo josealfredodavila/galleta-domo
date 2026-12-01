@@ -1,5 +1,5 @@
 /* ============================================================
-   CSARIEL'S · CONTACTOS · contactos-ui.js · v1.0
+   CSARIEL'S · CONTACTOS · contactos-ui.js · v1.1
    ============================================================
    Módulo: capa de interfaz de usuario para la vista Contactos.
    - Buscador global (input principal) y buscador del modal.
@@ -8,6 +8,11 @@
      solicitudes, sugerencias, bloqueados, confirmaciones.
    - Toasts, avisos inline y estados visuales.
    - Expone helpers que usa la vista (window.ContactosUI).
+
+   v1.1 (auditoría):
+   - ctx arranca como objeto vacío. Antes, si init() no se llamaba,
+     cualquier clic de búsqueda o acción lanzaba TypeError.
+   - Sin otros cambios de comportamiento.
 
    NO reimplementa lógica de negocio: delega en
      - window.ContactosAmigos
@@ -54,7 +59,9 @@
 
     if (window.ContactosUI) return;
 
-    var ctx = null;
+    /* ctx nunca es null: así los typeof y las llamadas no fallan
+       si init() todavía no se ejecutó. */
+    var ctx = {};
     var estado = {
         toastTimer: null,
         busquedaVersion: 0,
@@ -75,40 +82,40 @@
        ============================================================ */
 
     function _sb() {
-        if (ctx && typeof ctx.getClient === 'function') return ctx.getClient();
+        if (typeof ctx.getClient === 'function') return ctx.getClient();
         return window.supabaseClient || null;
     }
 
     function _session() {
-        if (ctx && typeof ctx.getSession === 'function') return ctx.getSession();
+        if (typeof ctx.getSession === 'function') return ctx.getSession();
         return Promise.resolve(null);
     }
 
     function _err(err) {
-        if (ctx && typeof ctx.detalleError === 'function') return ctx.detalleError(err);
+        if (typeof ctx.detalleError === 'function') return ctx.detalleError(err);
         if (!err) return 'error desconocido';
         return (err.code ? err.code + ': ' : '') + (err.message || String(err));
     }
 
     function _escape(v) {
-        if (ctx && typeof ctx.escapeHtml === 'function') return ctx.escapeHtml(v);
+        if (typeof ctx.escapeHtml === 'function') return ctx.escapeHtml(v);
         return String(v == null ? '' : v)
             .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
             .replace(/"/g, '&quot;').replace(/'/g, '&#039;');
     }
 
     function _withRetry(fn, contexto) {
-        if (ctx && typeof ctx.withRetry === 'function') return ctx.withRetry(fn, contexto);
+        if (typeof ctx.withRetry === 'function') return ctx.withRetry(fn, contexto);
         return fn();
     }
 
     function _refrescar(opts) {
-        if (ctx && typeof ctx.refrescarTodo === 'function') return ctx.refrescarTodo(opts || { reset: true });
+        if (typeof ctx.refrescarTodo === 'function') return ctx.refrescarTodo(opts || { reset: true });
         return Promise.resolve();
     }
 
     function _refrescarReset() {
-        if (ctx && typeof ctx.refrescarTodoReset === 'function') return ctx.refrescarTodoReset();
+        if (typeof ctx.refrescarTodoReset === 'function') return ctx.refrescarTodoReset();
         return _refrescar({ reset: true });
     }
 
@@ -670,7 +677,7 @@
        ============================================================ */
 
     function init(contexto) {
-        ctx = contexto || null;
+        ctx = contexto || {};
         return { ok: true, api: window.ContactosUI };
     }
 
