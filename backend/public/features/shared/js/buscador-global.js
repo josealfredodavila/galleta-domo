@@ -1,13 +1,26 @@
 // ================================================================
-// BUSCADOR GLOBAL DEL ECOSISTEMA · v1.3
-// Requiere: #globalSearchInput y #globalSearchResults en la página.
-// Cambios v1.3:
-//  - El listener de cambio de sesión se registra una sola vez
-//  - Antes de agregar revisa la relación (contactos, pendiente en
-//    cualquiera de los dos sentidos) para no crear duplicados
-//  - Mensajes correctos según la relación real
-//  - Se quita el "@" inicial de la consulta (y de la caché)
-//  - Sin emojis en la interfaz
+// BUSCADOR GLOBAL DEL ECOSISTEMA · v2.0
+// ================================================================
+// Busca personas, grupos y #etiquetas desde la barra de búsqueda.
+//
+// - Personas: @usuario, nombre, correo y teléfono (estos dos solo si
+//   la persona lo permite). Muestra la relación, los amigos y grupos
+//   en común, y el motivo de la coincidencia.
+// - Grupos: nombre, slug y descripción de los grupos públicos, y de
+//   los privados en los que ya estás.
+// - #etiqueta: abre las publicaciones de esa etiqueta (muro-busqueda.js).
+//
+// Usa la función buscar_todo. Si todavía no existe en la base, usa
+// buscar_usuarios, así que la barra nunca deja de funcionar.
+//
+// v2.0:
+//  - Resultados en dos secciones: personas y grupos.
+//  - Relación con cada persona: Contacto, Solicitud enviada,
+//    Revisar solicitud, Agregar.
+//  - Amigos y grupos en común, y motivo de la coincidencia.
+//  - #etiqueta conectada con buscarHashtag.
+//  - Respaldo automático a buscar_usuarios.
+//  - Sin innerHTML con datos de usuarios. Sin emojis.
 // ================================================================
 (function () {
     'use strict';
@@ -19,17 +32,29 @@
     if (!input || !caja) return;
     window.__buscadorGlobalIniciado = true;
 
-    var DEBOUNCE_MS = 350;
+    var DEBOUNCE_MS = 300;
     var MIN_CHARS = 2;
+    var LIMITE = 12;
     var MAX_CACHE = 50;
     var CACHE_TTL_MS = 60 * 1000;
     var ESPERA_CLIENTE_MS = 5000;
 
+    var RPC_NUEVA = 'buscar_todo';
+    var RPC_RESPALDO = 'buscar_usuarios';
+
     var timer = null;
     var ultimaBusqueda = 0;
-    var miIdCache = undefined; // undefined = no leído, null = sin sesión
+    var miIdCache = undefined;   // undefined = no leído, null = sin sesión
     var sesionEnganchada = false;
-    var cache = new Map();     // query -> { t, lista }
+    var rpcNuevaDisponible = true;
+    var cache = new Map();
+
+    var ETIQUETA_COINCIDENCIA = {
+        handle: 'Coincide por @usuario',
+        nombre: 'Coincide por nombre',
+        email: 'Coincide por correo',
+        telefono: 'Coincide por teléfono'
+    };
 
     // ------------------------------------------------------------
     // UTILIDADES
@@ -38,14 +63,34 @@
         if (typeof window.showToast === 'function') window.showToast(msg, tipo);
     }
 
-    function normalizarQuery(valor) {
+    function quitarArroba(valor) {
         return String(valor || '').trim().replace(/^@+/, '').trim();
     }
 
-    function marcarBoton(boton, texto) {
-        if (!boton) return;
-        boton.textContent = texto;
-        boton.disabled = true;
+    function esEtiqueta(valor) {
+        return String(valor || '').trim().charAt(0) === '#';
+    }
+
+    function limpiarEtiqueta(valor) {
+        return String(valor || '').trim().replace(/^#+/, '').trim();
+    }
+
+    function iniciales(nombre) {
+        return String(nombre || 'U').charAt(0).toUpperCase();
+    }
+
+    function urlSegura(url) {
+        if (!url || typeof url !== 'string') return null;
+        try {
+            var u = new URL(url, window.location.origin);
+            return (u.protocol === 'https:' || u.protocol === 'http:') ? u.href : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function textoPlural(n, singular, plural) {
+        return n + ' ' + (n === 1 ? singular : plural);
     }
 
     // ------------------------------------------------------------
@@ -73,7 +118,6 @@
         return miIdCache;
     }
 
-    // Se registra una sola vez por página
     function engancharCambioSesion(client) {
         if (sesionEnganchada || !client.auth || !client.auth.onAuthStateChange) return;
         sesionEnganchada = true;
@@ -84,8 +128,44 @@
     }
 
     // ------------------------------------------------------------
-    // UI (sin innerHTML con datos de usuarios)
+    // NAVEGACIÓN
     // ------------------------------------------------------------
+    function verPerfil(id, handle) {
+        var param = handle
+            ? '?u=' + encodeURIComponent(handle)
+            : '?id=' + encodeURIComponent(id);
+        window.location.href = '/features/perfil/perfil-publico.html' + param;
+    }
+
+    function verGrupo(slug) {
+        if (!slug) return;
+        window.location.href = '/features/grupos/grupos.html?slug=' + encodeURIComponent(slug);
+    }
+
+    // ------------------------------------------------------------
+    // ERRORES
+    // ------------------------------------------------------------
+    function traducirError(err) {
+        var msg = (err && (err.message || err.code)) || '';
+        if (/no_autenticado|42501|JWT|auth/i.test(msg)) return 'Inicia sesión para buscar.';
+        if (/rate|429|54000|too many/i.test(msg)) return 'Demasiadas búsquedas. Espera un momento.';
+        if (/network|Failed to fetch/i.test(msg)) return 'Sin conexión. Revisa tu internet.';
+        return 'Error al buscar. Intenta de nuevo.';
+    }
+
+    function esRpcInexistente(err) {
+        var msg = (err && (err.message || '') + ' ' + (err.code || '')) || '';
+        return /42883|PGRST202|does not exist|no existe/i.test(msg);
+    }
+
+    // ------------------------------------------------------------
+    // INTERFAZ
+    // ------------------------------------------------------------
+    function cerrar() {
+        caja.classList.remove('active');
+        caja.replaceChildren();
+    }
+
     function mostrarMensaje(texto, color) {
         var d = document.createElement('div');
         d.className = 'gs-msg';
@@ -98,39 +178,43 @@
         caja.classList.add('active');
     }
 
-    function cerrar() {
-        caja.classList.remove('active');
-        caja.replaceChildren();
+    function crearTitulo(texto) {
+        var t = document.createElement('div');
+        t.className = 'gs-seccion-titulo';
+        t.textContent = texto;
+        t.style.padding = '8px 10px 4px';
+        t.style.fontSize = '0.66rem';
+        t.style.letterSpacing = '1.2px';
+        t.style.textTransform = 'uppercase';
+        t.style.color = '#8c949c';
+        return t;
     }
 
-    function urlAvatarSegura(url) {
-        if (!url || typeof url !== 'string') return null;
-        try {
-            var u = new URL(url, window.location.origin);
-            return (u.protocol === 'https:' || u.protocol === 'http:') ? u.href : null;
-        } catch (e) {
-            return null;
+    function crearAvatar(nombre, url) {
+        var avatar = document.createElement('div');
+        avatar.className = 'search-user-avatar';
+        var seguro = urlSegura(url);
+        if (seguro) {
+            var img = document.createElement('img');
+            img.alt = '';
+            img.loading = 'lazy';
+            img.src = seguro;
+            avatar.appendChild(img);
+        } else {
+            avatar.textContent = iniciales(nombre);
         }
+        return avatar;
     }
 
-    function verPerfil(id, handle) {
-        var param = handle
-            ? '?u=' + encodeURIComponent(handle)
-            : '?id=' + encodeURIComponent(id);
-        window.location.href = '/features/perfil/perfil-publico.html' + param;
-    }
-
-    function traducirError(err) {
-        var msg = (err && (err.message || err.code)) || '';
-        if (/no_autenticado|42501|JWT|auth/i.test(msg)) return 'Inicia sesión para buscar.';
-        if (/rate|429|too many/i.test(msg)) return 'Demasiadas búsquedas. Espera un momento.';
-        if (/network|Failed to fetch/i.test(msg)) return 'Sin conexión. Revisa tu internet.';
-        return 'Error al buscar usuarios.';
+    function crearLinea(texto, extra) {
+        var d = document.createElement('div');
+        d.className = extra || 'search-user-handle';
+        d.textContent = texto;
+        return d;
     }
 
     // ------------------------------------------------------------
-    // RELACIÓN ENTRE DOS USUARIOS
-    // Devuelve: 'contactos' | 'pendiente_mia' | 'pendiente_recibida' | 'ninguna'
+    // ACCIONES
     // ------------------------------------------------------------
     async function estadoRelacion(client, miId, otroId) {
         var propia = await client
@@ -141,7 +225,7 @@
             .maybeSingle();
         if (propia.error) throw propia.error;
         if (propia.data) {
-            return propia.data.estado === 'activo' ? 'contactos' : 'pendiente_mia';
+            return propia.data.estado === 'activo' ? 'contacto' : 'pendiente_mia';
         }
 
         var recibida = await client
@@ -157,11 +241,13 @@
         return 'ninguna';
     }
 
-    // ------------------------------------------------------------
-    // ACCIONES
-    // Devuelve true si el botón debe quedar marcado; false si debe
-    // volver a estar disponible.
-    // ------------------------------------------------------------
+    function etiquetaRelacion(rel) {
+        if (rel === 'contacto') return 'Contacto';
+        if (rel === 'pendiente_mia') return 'Enviada';
+        if (rel === 'pendiente_recibida') return 'Revisar';
+        return 'Agregar';
+    }
+
     async function agregarContacto(client, contactoId, boton) {
         var miId = await obtenerMiId(client);
         if (!miId) {
@@ -176,7 +262,7 @@
         try {
             var rel = await estadoRelacion(client, miId, contactoId);
 
-            if (rel === 'contactos') {
+            if (rel === 'contacto') {
                 notificar('Ya están en tus contactos.', 'warning');
                 marcarBoton(boton, 'Contacto');
                 return true;
@@ -188,7 +274,8 @@
             }
             if (rel === 'pendiente_recibida') {
                 notificar('Esta persona ya te envió una solicitud. Revísala en Contactos.', 'warning');
-                return false;
+                marcarBoton(boton, 'Revisar');
+                return true;
             }
 
             var res = await client.from('contactos').insert({
@@ -217,80 +304,157 @@
         }
     }
 
+    function marcarBoton(boton, texto) {
+        if (!boton) return;
+        boton.textContent = texto;
+        boton.disabled = true;
+    }
+
     // ------------------------------------------------------------
-    // FILA DE RESULTADO
+    // FILAS DE RESULTADOS
     // ------------------------------------------------------------
-    function filaUsuario(client, u) {
-        var handleRaw = u.handle || u.usuario_handle || '';
-        var nombre = u.nombre || handleRaw || 'Usuario';
-        var avatarUrl = urlAvatarSegura(u.avatar_url || u.avatar || null);
+    function filaPersona(client, p) {
+        var handleRaw = p.handle || '';
+        var nombre = p.nombre || handleRaw || 'Usuario';
 
         var fila = document.createElement('div');
         fila.className = 'search-user-item';
-        fila.addEventListener('click', function () { verPerfil(u.id, handleRaw); });
-
-        var avatar = document.createElement('div');
-        avatar.className = 'search-user-avatar';
-        if (avatarUrl) {
-            var img = document.createElement('img');
-            img.alt = '';
-            img.loading = 'lazy';
-            img.src = avatarUrl;
-            avatar.appendChild(img);
-        } else {
-            avatar.textContent = nombre.charAt(0).toUpperCase();
-        }
+        fila.addEventListener('click', function () { verPerfil(p.id, handleRaw); });
 
         var info = document.createElement('div');
         info.className = 'search-user-info';
 
         var nom = document.createElement('div');
         nom.className = 'search-user-name';
-        nom.textContent = nombre;
-
-        var handle = document.createElement('div');
-        handle.className = 'search-user-handle';
-        handle.textContent = handleRaw ? '@' + String(handleRaw).replace(/^@/, '') : '';
-
+        nom.textContent = nombre + (p.verificado ? '  ·  Verificado' : '');
         info.appendChild(nom);
-        info.appendChild(handle);
+
+        if (handleRaw) info.appendChild(crearLinea('@' + handleRaw));
+
+        var pistas = [];
+        if (p.coincidencia && ETIQUETA_COINCIDENCIA[p.coincidencia]) {
+            pistas.push(ETIQUETA_COINCIDENCIA[p.coincidencia]);
+        }
+        if (p.amigos_en_comun > 0) pistas.push(textoPlural(p.amigos_en_comun, 'amigo en común', 'amigos en común'));
+        if (p.grupos_en_comun > 0) pistas.push(textoPlural(p.grupos_en_comun, 'grupo en común', 'grupos en común'));
+        if (pistas.length) info.appendChild(crearLinea(pistas.join(' · '), 'search-user-pista'));
+
+        var rel = p.relacion || 'ninguna';
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'search-user-action';
+        btn.textContent = etiquetaRelacion(rel);
+
+        if (rel !== 'ninguna') {
+            btn.disabled = true;
+            if (rel === 'pendiente_recibida') {
+                btn.disabled = false;
+                btn.addEventListener('click', function (e) {
+                    e.stopPropagation();
+                    window.location.href = '/features/contactos/contactos.html';
+                });
+            }
+        } else {
+            btn.addEventListener('click', function (e) {
+                e.stopPropagation();
+                if (btn.disabled) return;
+                btn.disabled = true;
+                agregarContacto(client, p.id, btn).then(function (marcado) {
+                    if (!marcado) btn.disabled = false;
+                });
+            });
+        }
+
+        fila.appendChild(crearAvatar(nombre, p.avatar_url));
+        fila.appendChild(info);
+        fila.appendChild(btn);
+        return fila;
+    }
+
+    function filaGrupo(g) {
+        var fila = document.createElement('div');
+        fila.className = 'search-user-item';
+        fila.addEventListener('click', function () { verGrupo(g.slug); });
+
+        var info = document.createElement('div');
+        info.className = 'search-user-info';
+
+        var nom = document.createElement('div');
+        nom.className = 'search-user-name';
+        nom.textContent = g.nombre || 'Grupo';
+        info.appendChild(nom);
+
+        var detalle = [textoPlural(Number(g.miembros) || 0, 'miembro', 'miembros')];
+        if (g.ciudad) detalle.push(g.ciudad);
+        info.appendChild(crearLinea(detalle.join(' · ')));
 
         var btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'search-user-action';
-        btn.textContent = 'Agregar';
+        btn.textContent = g.soy_miembro ? 'Miembro' : 'Ver grupo';
         btn.addEventListener('click', function (e) {
             e.stopPropagation();
-            if (btn.disabled) return;
-            btn.disabled = true;
-            agregarContacto(client, u.id, btn).then(function (marcado) {
-                if (!marcado) btn.disabled = false;
-            });
+            verGrupo(g.slug);
         });
 
-        fila.appendChild(avatar);
+        fila.appendChild(crearAvatar(g.nombre, g.avatar_url));
         fila.appendChild(info);
         fila.appendChild(btn);
         return fila;
     }
 
     // ------------------------------------------------------------
-    // BÚSQUEDA Y CACHÉ
+    // BÚSQUEDA
     // ------------------------------------------------------------
     function leerCache(q) {
         var hit = cache.get(q);
         if (!hit) return null;
         if (Date.now() - hit.t > CACHE_TTL_MS) { cache.delete(q); return null; }
-        return hit.lista;
+        return hit.datos;
     }
 
-    function guardarCache(q, lista) {
+    function guardarCache(q, datos) {
         if (cache.size >= MAX_CACHE) cache.delete(cache.keys().next().value);
-        cache.set(q, { t: Date.now(), lista: lista });
+        cache.set(q, { t: Date.now(), datos: datos });
     }
 
-    async function buscar(client, query) {
-        var reqId = ++ultimaBusqueda;
+    async function llamarBusquedaNueva(client, query) {
+        var res = await client.rpc(RPC_NUEVA, { p_query: query, p_limite: LIMITE });
+        if (res.error) throw res.error;
+        var d = res.data || {};
+        return {
+            personas: Array.isArray(d.personas) ? d.personas : [],
+            grupos: Array.isArray(d.grupos) ? d.grupos : []
+        };
+    }
+
+    async function llamarBusquedaRespaldo(client, query) {
+        var res = await client.rpc(RPC_RESPALDO, { p_query: query });
+        if (res.error) throw res.error;
+        var raw = res.data;
+        var lista = Array.isArray(raw) ? raw
+                  : (raw && Array.isArray(raw.data)) ? raw.data
+                  : [];
+        return {
+            personas: lista.slice(0, LIMITE).map(function (u) {
+                return {
+                    id: u.id,
+                    nombre: u.nombre,
+                    handle: u.handle,
+                    avatar_url: u.avatar_url,
+                    online: u.online,
+                    verificado: false,
+                    coincidencia: 'nombre',
+                    relacion: 'ninguna',
+                    amigos_en_comun: 0,
+                    grupos_en_comun: 0
+                };
+            }),
+            grupos: []
+        };
+    }
+
+    async function buscar(client, query, reqId) {
         var q = query.toLowerCase();
 
         var enCache = leerCache(q);
@@ -302,20 +466,29 @@
         mostrarMensaje('Buscando en Csariel\'s…');
 
         try {
-            var res = await client.rpc('buscar_usuarios', { p_query: query });
-            if (reqId !== ultimaBusqueda) return;
-            if (res.error) throw res.error;
+            var datos;
+            if (rpcNuevaDisponible) {
+                try {
+                    datos = await llamarBusquedaNueva(client, query);
+                } catch (e) {
+                    if (esRpcInexistente(e)) {
+                        rpcNuevaDisponible = false;
+                        datos = await llamarBusquedaRespaldo(client, query);
+                    } else {
+                        throw e;
+                    }
+                }
+            } else {
+                datos = await llamarBusquedaRespaldo(client, query);
+            }
 
-            var raw = res.data;
-            var lista = Array.isArray(raw) ? raw
-                      : (raw && Array.isArray(raw.data)) ? raw.data
-                      : [];
+            if (reqId !== ultimaBusqueda) return;
 
             var miId = await obtenerMiId(client);
-            lista = lista.filter(function (u) { return u && u.id !== miId; });
+            datos.personas = datos.personas.filter(function (p) { return p && p.id !== miId; });
 
-            guardarCache(q, lista);
-            pintar(client, lista, reqId);
+            guardarCache(q, datos);
+            pintar(client, datos, reqId);
         } catch (e) {
             if (reqId !== ultimaBusqueda) return;
             console.error('[Buscador] RPC:', e && e.code, e && e.message);
@@ -323,40 +496,102 @@
         }
     }
 
-    function pintar(client, lista, reqId) {
+    function pintar(client, datos, reqId) {
         if (reqId !== ultimaBusqueda) return;
-        if (!lista.length) {
-            mostrarMensaje('No se encontraron usuarios.');
+
+        var hayPersonas = datos.personas.length > 0;
+        var hayGrupos = datos.grupos.length > 0;
+
+        if (!hayPersonas && !hayGrupos) {
+            mostrarMensaje('No se encontraron resultados.');
             return;
         }
+
         caja.replaceChildren();
-        lista.forEach(function (u) { caja.appendChild(filaUsuario(client, u)); });
+
+        if (hayPersonas) {
+            caja.appendChild(crearTitulo('Personas'));
+            datos.personas.forEach(function (p) {
+                caja.appendChild(filaPersona(client, p));
+            });
+        }
+
+        if (hayGrupos) {
+            caja.appendChild(crearTitulo('Grupos'));
+            datos.grupos.forEach(function (g) {
+                caja.appendChild(filaGrupo(g));
+            });
+        }
+
         caja.classList.add('active');
+    }
+
+    // ------------------------------------------------------------
+    // ETIQUETAS (#tema): se abren en el muro con buscarHashtag
+    // ------------------------------------------------------------
+    function buscarEtiqueta(tag) {
+        cerrar();
+        if (!tag || tag.length < 2) return;
+        if (typeof window.buscarHashtag === 'function') {
+            window.buscarHashtag(tag);
+        } else {
+            notificar('La búsqueda por etiqueta no está disponible.', 'warning');
+        }
     }
 
     // ------------------------------------------------------------
     // EVENTOS
     // ------------------------------------------------------------
-    input.addEventListener('input', function (e) {
-        var query = normalizarQuery(e.target.value);
-        clearTimeout(timer);
+    function ejecutarBusqueda(valor) {
+        var raw = String(valor || '').trim();
+
+        if (esEtiqueta(raw)) {
+            buscarEtiqueta(limpiarEtiqueta(raw));
+            return;
+        }
+
+        var query = quitarArroba(raw);
         if (query.length < MIN_CHARS) {
             ultimaBusqueda++;
             cerrar();
             return;
         }
-        timer = setTimeout(async function () {
-            var client = await esperarCliente();
+
+        var reqId = ++ultimaBusqueda;
+        esperarCliente().then(function (client) {
+            if (reqId !== ultimaBusqueda) return;
             if (!client) {
                 mostrarMensaje('No se pudo conectar. Recarga la página.', '#ff3366');
                 return;
             }
             engancharCambioSesion(client);
-            buscar(client, query);
-        }, DEBOUNCE_MS);
+            buscar(client, query, reqId);
+        });
+    }
+
+    input.addEventListener('input', function (e) {
+        var raw = String(e.target.value || '').trim();
+        clearTimeout(timer);
+
+        if (esEtiqueta(raw)) {
+            timer = setTimeout(function () { buscarEtiqueta(limpiarEtiqueta(raw)); }, DEBOUNCE_MS);
+            return;
+        }
+
+        if (quitarArroba(raw).length < MIN_CHARS) {
+            ultimaBusqueda++;
+            cerrar();
+            return;
+        }
+
+        timer = setTimeout(function () { ejecutarBusqueda(raw); }, DEBOUNCE_MS);
     });
 
     input.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+            clearTimeout(timer);
+            ejecutarBusqueda(e.target.value);
+        }
         if (e.key === 'Escape') {
             clearTimeout(timer);
             input.value = '';
