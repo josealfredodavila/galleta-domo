@@ -1,8 +1,13 @@
 // ================================================================
-// GRUPOS · VISTA INTERNA DEL CANAL (v4.1)
+// GRUPOS · VISTA INTERNA DEL CANAL (v4.2)
 // ================================================================
 // Abrir canal, membresía, feed de publicaciones, reacciones,
 // interacciones, reportes, etiquetas, comentarios y acciones del canal.
+//
+// v4.2:
+//  - Alineado quirúrgicamente con ReaccionesGlobal v5.2 (clases rg-emo /
+//    rg-*, aplicarMotor y catálogo activo) sin alterar el resto del
+//    módulo ni romper llamadas existentes.
 //
 // v4.1:
 //  - abrirGrupo() devuelve true/false. Si el canal no abre (privado,
@@ -15,7 +20,7 @@
 //
 // v4 (conservado):
 //  - Emojis decorativos reemplazados por SVG.
-//  - Las 5 reacciones compartidas: ❤️ 😂 🥺 💎 🤩.
+//  - Reacciones compartidas sincronizadas con ReaccionesGlobal.
 //  - Videos en contenedor 9:16 con marca de agua "C".
 //  - Fotos con clase .post-imagen.
 //  - volverALista() desconecta la sala con desconectarSalaLive().
@@ -44,19 +49,19 @@ var GRP_MARCA_AGUA =
     '</span>';
 
 // ================================================================
-// EMOJIS · REACCIONES COMPARTIDAS CON PERFIL
+// EMOJIS · REACCIONES COMPARTIDAS CON ReaccionesGlobal v5.2
 // ================================================================
-var GRP_CSS_EMOJIS = '/features/perfil/css/emojis-animations.css';
+var GRP_CSS_EMOJIS = '/features/shared/css/reacciones-global.css';
 
 var GRP_CLASES_EMOJI = {
-    '❤️': 'emo-corazon',
-    '😂': 'emo-risa',
-    '🥺': 'emo-brillo',
-    '💎': 'emo-diamante',
-    '🤩': 'emo-estrellas'
+    '❤️': 'rg-corazon',
+    '😂': 'rg-risa',
+    '🥺': 'rg-brillo',
+    '💎': 'rg-diamante',
+    '🤩': 'rg-estrellas'
 };
 
-var GRP_CLASES_EMOJI_TODAS = ['emo-corazon', 'emo-risa', 'emo-brillo', 'emo-diamante', 'emo-estrellas', 'emo-fluido'];
+var GRP_CLASES_EMOJI_TODAS = ['rg-corazon', 'rg-risa', 'rg-brillo', 'rg-diamante', 'rg-estrellas', 'rg-fluido'];
 
 // Picker de emojis para el texto de la publicación (contenido del usuario, no decorativo)
 var GRP_EMOJIS_PICKER_DEFAULT = [
@@ -68,6 +73,10 @@ var GRP_EMOJIS_PICKER_DEFAULT = [
 ];
 
 function grpCargarCssEmojis() {
+    if (window.ReaccionesGlobal && typeof window.ReaccionesGlobal.asegurarCss === 'function') {
+        window.ReaccionesGlobal.asegurarCss();
+        return;
+    }
     if (document.querySelector('link[href="' + GRP_CSS_EMOJIS + '"]')) return;
     var link = document.createElement('link');
     link.rel = 'stylesheet';
@@ -77,11 +86,15 @@ function grpCargarCssEmojis() {
 grpCargarCssEmojis();
 
 function grpClaseEmoji(emoji) {
-    return GRP_CLASES_EMOJI[emoji] || 'emo-fluido';
+    if (window.ReaccionesGlobal && typeof window.ReaccionesGlobal.claseEmoji === 'function') {
+        return window.ReaccionesGlobal.claseEmoji(emoji);
+    }
+    return GRP_CLASES_EMOJI[emoji] || 'rg-fluido';
 }
 
 function grpAplicarMotorEmojiLocal(el, emoji) {
     if (!el) return;
+    el.classList.add('rg-emo');
     GRP_CLASES_EMOJI_TODAS.forEach(function (clase) { el.classList.remove(clase); });
     el.classList.add(grpClaseEmoji(emoji));
     var duracion = 1.6 + Math.random() * 1.2;
@@ -94,21 +107,34 @@ function grpAplicarMotorEmojiLocal(el, emoji) {
 // REACCIONES Y AVATARES
 // ================================================================
 var RG_GRUPOS = window.ReaccionesGlobal;
-// Las 5 reacciones compartidas. ReaccionesGlobal es la fuente de verdad.
-var REACCIONES_DISPONIBLES = RG_GRUPOS
-    ? RG_GRUPOS.EMOJIS.slice()
-    : ['❤️', '😂', '🥺', '💎', '🤩'];
+
+function obtenerReaccionesDisponibles() {
+    var rg = window.ReaccionesGlobal || RG_GRUPOS;
+    if (rg && typeof rg.emojis === 'function') {
+        var lista = rg.emojis();
+        if (Array.isArray(lista) && lista.length) return lista.slice();
+    }
+    if (rg && Array.isArray(rg.EMOJIS) && rg.EMOJIS.length) {
+        return rg.EMOJIS.slice();
+    }
+    return ['❤️', '😂', '🥺', '💎'];
+}
+
+var REACCIONES_DISPONIBLES = obtenerReaccionesDisponibles();
 var misReacciones = {};
 
 function normalizarReaccion(tipo) {
-    if (RG_GRUPOS) return RG_GRUPOS.normalizar(tipo);
-    return REACCIONES_DISPONIBLES.indexOf(tipo) !== -1 ? tipo : '❤️';
+    var rg = window.ReaccionesGlobal || RG_GRUPOS;
+    if (rg && typeof rg.normalizar === 'function') return rg.normalizar(tipo);
+    var disp = obtenerReaccionesDisponibles();
+    return disp.indexOf(tipo) !== -1 ? tipo : (disp[0] || '❤️');
 }
 
 function animarEmojiGrupo(el, emoji) {
     if (!el) return;
-    if (RG_GRUPOS && typeof RG_GRUPOS.aplicarMotor === 'function') {
-        RG_GRUPOS.aplicarMotor(el, emoji);
+    var rg = window.ReaccionesGlobal || RG_GRUPOS;
+    if (rg && typeof rg.aplicarMotor === 'function') {
+        rg.aplicarMotor(el, emoji);
     } else {
         grpAplicarMotorEmojiLocal(el, emoji);
     }
@@ -128,6 +154,11 @@ async function cargarMisReacciones() {
     misReacciones = {};
     if (!sessionUser) return;
     try {
+        var rg = window.ReaccionesGlobal || RG_GRUPOS;
+        if (rg && typeof rg.preparar === 'function') {
+            await rg.preparar(window.supabaseClient);
+            REACCIONES_DISPONIBLES = obtenerReaccionesDisponibles();
+        }
         var result = await window.supabaseClient
             .from('grupos_video_reacciones')
             .select('publicacion_id, tipo')
@@ -613,7 +644,10 @@ function renderizarPublicacionesCache() {
 // REACCIONES · barra y conteo
 // ================================================================
 function htmlBarraReacciones(p) {
-    var mia = misReacciones[p.id] || null;
+    var disponibles = obtenerReaccionesDisponibles();
+    REACCIONES_DISPONIBLES = disponibles.slice();
+
+    var mia = misReacciones[p.id] ? normalizarReaccion(misReacciones[p.id]) : null;
     var total = p.likes_count || 0;
 
     var resumen = {};
@@ -627,7 +661,7 @@ function htmlBarraReacciones(p) {
         .map(function (e) { return e + ' ' + resumen[e]; })
         .join('  ');
 
-    var opciones = REACCIONES_DISPONIBLES.map(function (e) {
+    var opciones = disponibles.map(function (e) {
         var activa = mia === e ? ' activa' : '';
         return '<button type="button" data-emoji="' + grpEscapeHTML(e) + '" class="' + activa.trim() + '" ' +
             'onclick="reaccionarPublicacion(' + Number(p.id) + ', \'' + e + '\')">' + e + '</button>';
@@ -658,7 +692,8 @@ function toggleReaccionPicker(publicacionId) {
 // Una reacción por persona: la misma la quita; otra la cambia; ninguna la agrega
 async function reaccionarPublicacion(publicacionId, emoji) {
     if (!sessionUser) { grpShowToast('Inicia sesión', 'error'); return; }
-    if (REACCIONES_DISPONIBLES.indexOf(emoji) === -1) return;
+    var disponibles = obtenerReaccionesDisponibles();
+    if (disponibles.indexOf(emoji) === -1) return;
     document.querySelectorAll('.grp-react-picker').forEach(function (p) { p.style.display = 'none'; });
 
     var actual = misReacciones[publicacionId] || null;
