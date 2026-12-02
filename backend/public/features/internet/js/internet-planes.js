@@ -4,6 +4,11 @@
 // Cargar planes, renderizar packs, selector de paquete,
 // filtrado de redes de pago por monto mínimo.
 // Depende de: internet-config.js, internet-utils.js
+//
+// v1.1:
+// - Muestra los minutos de voz (minutos_voz) en cada paquete.
+// - Un paquete con 0 GB se muestra como "Solo llamadas".
+// - Sin otros cambios de comportamiento.
 // ================================================================
 
 // ================================================================
@@ -32,6 +37,19 @@ async function cargarPlanes() {
 }
 
 // ================================================================
+// TEXTO DE DATOS Y MINUTOS (compartido por tarjetas y resumen)
+// ================================================================
+function textoDatosPlan(p) {
+    var gb = Number(p.datos_gb) || 0;
+    return gb > 0 ? escapeHTML(p.datos_gb) + ' <span>GB</span>' : '<span>Solo llamadas</span>';
+}
+
+function textoMinutosPlan(p) {
+    var min = Number(p.minutos_voz) || 0;
+    return min > 0 ? escapeHTML(min) + ' min de llamadas' : '';
+}
+
+// ================================================================
 // RENDERIZAR TARJETAS DE PACKS
 // ================================================================
 function renderPacks() {
@@ -49,16 +67,18 @@ function renderPacks() {
     }
 
     grid.innerHTML = planes.map(function(p, index) {
+        var minutos = textoMinutosPlan(p);
         return '<div onclick="selectPack(' + Number(p.id) + ')" id="pack-' + Number(p.id) + '" class="pack-card ' + (index === 2 ? 'popular' : '') + '">' +
             (index === 2 ? '<div class="popular-badge">◈ POPULAR</div>' : '') +
             '<div class="pack-header">' +
                 '<span class="pack-name">' + escapeHTML(p.nombre) + '</span>' +
-                '<span class="pack-vel">4G/5G</span>' +
+                '<span class="pack-vel">' + ((Number(p.datos_gb) || 0) > 0 ? '4G/5G' : 'Voz') + '</span>' +
             '</div>' +
             '<div class="pack-data">' +
-                '<span class="size">' + escapeHTML(p.datos_gb) + ' <span>GB</span></span>' +
+                '<span class="size">' + textoDatosPlan(p) + '</span>' +
                 '<span class="days"> / ' + escapeHTML(p.duracion_dias) + ' días</span>' +
             '</div>' +
+            (minutos ? '<div class="pack-data"><span class="days">' + minutos + '</span></div>' : '') +
             '<div class="pack-price">' +
                 '<span style="font-size:0.7rem;color:var(--text-muted);">MXN</span> $' + escapeHTML(p.precio_mxn) +
                 ' <span style="font-size:0.6rem;color:var(--text-muted);margin-left:8px;">·</span> ' +
@@ -143,8 +163,13 @@ function selectPack(id) {
     var phone = document.getElementById('netPhone').value.trim() || 'tu número';
     var resumen = document.getElementById('internetResumen');
     if (resumen) {
+        var minutos = textoMinutosPlan(selectedPack);
+        var datos = (Number(selectedPack.datos_gb) || 0) > 0
+            ? escapeHTML(selectedPack.datos_gb) + ' GB'
+            : 'Solo llamadas';
         resumen.innerHTML =
-            '<strong>' + escapeHTML(selectedPack.nombre) + '</strong> - ' + escapeHTML(selectedPack.datos_gb) + ' GB<br>' +
+            '<strong>' + escapeHTML(selectedPack.nombre) + '</strong> - ' + datos + '<br>' +
+            (minutos ? minutos + '<br>' : '') +
             escapeHTML(selectedPack.duracion_dias) + ' días<br><br>' +
             '<span class="precio-final">$' + escapeHTML(selectedPack.precio_mxn) + ' MXN</span><br>' +
             '<span style="font-size:0.65rem;">Contacto: ' + escapeHTML(phone) + '</span>';
