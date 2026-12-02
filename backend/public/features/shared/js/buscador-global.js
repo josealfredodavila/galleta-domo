@@ -1,38 +1,23 @@
 // ================================================================
-// BUSCADOR GLOBAL DEL ECOSISTEMA · v2.1
+// BUSCADOR GLOBAL DEL ECOSISTEMA · v2.2
 // ================================================================
 // Busca personas, grupos y #etiquetas desde la barra de búsqueda.
 //
-// - Personas: @usuario, nombre, correo y teléfono (estos dos solo si
-//   la persona lo permite). Muestra la relación, los amigos y grupos
-//   en común, y el motivo de la coincidencia.
-// - Grupos: nombre, slug y descripción de los grupos públicos, y de
-//   los privados en los que ya estás.
-// - #etiqueta: abre las publicaciones de esa etiqueta (muro-busqueda.js).
-//
-// Usa la función buscar_todo. Si no existe, usa buscar_usuarios.
-//
-// v2.1:
-//  - Localiza el cliente de Supabase de cualquier forma en que la
-//    página lo haya dejado: window.supabaseClient, la variable global
-//    supabaseClient o window.supabase. Si no hay ninguno, lo crea.
-//    Antes solo miraba window.supabaseClient, y en Muro esa variable
-//    no siempre existe.
-//  - Muestra la caja de resultados con display explícito, para que
-//    ningún CSS la oculte.
-//  - Si no hay conexión, muestra el motivo en la caja (no se queda en
-//    silencio).
+// v2.2:
+//  - Al escribir, muestra de inmediato "Buscador v2.2" o "Buscando…".
+//    Así se ve en el móvil si el archivo nuevo está corriendo.
+//  - El arranque espera a que el DOM esté listo, por si el script
+//    se ejecuta antes de que exista la barra de búsqueda.
+//  - Cada paso anota en la caja qué está pasando (cliente, consulta,
+//    resultado). Si algo falla, se ve el motivo en pantalla.
 //  - Sin otros cambios de comportamiento.
 // ================================================================
 (function () {
     'use strict';
 
-    if (window.__buscadorGlobalIniciado) return;
+    var VERSION = 'v2.2';
 
-    var input = document.getElementById('globalSearchInput');
-    var caja = document.getElementById('globalSearchResults');
-    if (!input || !caja) return;
-    window.__buscadorGlobalIniciado = true;
+    if (window.__buscadorGlobalIniciado) return;
 
     var DEBOUNCE_MS = 300;
     var MIN_CHARS = 2;
@@ -47,19 +32,22 @@
     var RPC_NUEVA = 'buscar_todo';
     var RPC_RESPALDO = 'buscar_usuarios';
 
-    var timer = null;
-    var ultimaBusqueda = 0;
-    var miIdCache = undefined;   // undefined = no leído, null = sin sesión
-    var sesionEnganchada = false;
-    var rpcNuevaDisponible = true;
-    var cache = new Map();
-
     var ETIQUETA_COINCIDENCIA = {
         handle: 'Coincide por @usuario',
         nombre: 'Coincide por nombre',
         email: 'Coincide por correo',
         telefono: 'Coincide por teléfono'
     };
+
+    var timer = null;
+    var ultimaBusqueda = 0;
+    var miIdCache = undefined;
+    var sesionEnganchada = false;
+    var rpcNuevaDisponible = true;
+    var cache = new Map();
+
+    var input = null;
+    var caja = null;
 
     // ------------------------------------------------------------
     // UTILIDADES
@@ -98,11 +86,13 @@
         return n + ' ' + (n === 1 ? singular : plural);
     }
 
+    function textoError(e) {
+        if (!e) return 'error desconocido';
+        return (e.code ? e.code + ': ' : '') + (e.message || String(e));
+    }
+
     // ------------------------------------------------------------
     // CLIENTE DE SUPABASE
-    // Busca el cliente en todos los lugares donde la página puede
-    // dejarlo. Si no existe ninguno, crea uno con la misma URL y
-    // clave pública que usa el resto del ecosistema.
     // ------------------------------------------------------------
     function obtenerClienteSupabase() {
         try {
@@ -185,7 +175,7 @@
         if (/no_autenticado|42501|JWT|auth/i.test(msg)) return 'Inicia sesión para buscar.';
         if (/rate|429|54000|too many/i.test(msg)) return 'Demasiadas búsquedas. Espera un momento.';
         if (/network|Failed to fetch/i.test(msg)) return 'Sin conexión. Revisa tu internet.';
-        return 'Error al buscar. Intenta de nuevo.';
+        return 'Error al buscar: ' + textoError(err);
     }
 
     function esRpcInexistente(err) {
@@ -345,7 +335,7 @@
             marcarBoton(boton, 'Enviada');
             return true;
         } catch (e) {
-            console.error('[Buscador] Error al agregar:', e && e.code, e && e.message);
+            console.error('[Buscador] Error al agregar:', textoError(e));
             notificar('No se pudo enviar la solicitud.', 'error');
             return false;
         }
@@ -504,8 +494,6 @@
             return;
         }
 
-        mostrarMensaje('Buscando en Csariel\'s…');
-
         try {
             var datos;
             if (rpcNuevaDisponible) {
@@ -532,7 +520,7 @@
             pintar(client, datos, reqId);
         } catch (e) {
             if (reqId !== ultimaBusqueda) return;
-            console.error('[Buscador] RPC:', e && e.code, e && e.message);
+            console.error('[Buscador] RPC:', textoError(e));
             mostrarMensaje(traducirError(e), '#ff3366');
         }
     }
@@ -568,7 +556,7 @@
     }
 
     // ------------------------------------------------------------
-    // ETIQUETAS (#tema): se abren en el muro con buscarHashtag
+    // ETIQUETAS (#tema)
     // ------------------------------------------------------------
     function buscarEtiqueta(tag) {
         cerrar();
@@ -581,7 +569,7 @@
     }
 
     // ------------------------------------------------------------
-    // EVENTOS
+    // EJECUCIÓN
     // ------------------------------------------------------------
     function ejecutarBusqueda(valor) {
         var raw = String(valor || '').trim();
@@ -604,48 +592,82 @@
         esperarCliente().then(function (client) {
             if (reqId !== ultimaBusqueda) return;
             if (!client) {
-                mostrarMensaje('No se pudo conectar con la base de datos. Recarga la página.', '#ff3366');
+                mostrarMensaje('No se pudo conectar con la base de datos. Recarga la página. (' + VERSION + ')', '#ff3366');
                 return;
             }
             engancharCambioSesion(client);
             buscar(client, query, reqId);
+        }).catch(function (e) {
+            console.error('[Buscador] Ejecución:', textoError(e));
+            mostrarMensaje('Error interno del buscador: ' + textoError(e), '#ff3366');
         });
     }
 
-    input.addEventListener('input', function (e) {
-        var raw = String(e.target.value || '').trim();
-        clearTimeout(timer);
+    // ------------------------------------------------------------
+    // EVENTOS (se enlazan al cargar el DOM)
+    // ------------------------------------------------------------
+    function enlazarEventos() {
+        input.addEventListener('input', function (e) {
+            var raw = String(e.target.value || '').trim();
+            clearTimeout(timer);
 
-        if (esEtiqueta(raw)) {
-            timer = setTimeout(function () { buscarEtiqueta(limpiarEtiqueta(raw)); }, DEBOUNCE_MS);
+            if (!raw) {
+                ultimaBusqueda++;
+                cerrar();
+                return;
+            }
+
+            if (esEtiqueta(raw)) {
+                timer = setTimeout(function () { buscarEtiqueta(limpiarEtiqueta(raw)); }, DEBOUNCE_MS);
+                return;
+            }
+
+            if (quitarArroba(raw).length < MIN_CHARS) {
+                ultimaBusqueda++;
+                mostrarMensaje('Escribe al menos 2 letras. (' + VERSION + ')');
+                return;
+            }
+
+            mostrarMensaje('Buscando en Csariel\'s… (' + VERSION + ')');
+            timer = setTimeout(function () { ejecutarBusqueda(raw); }, DEBOUNCE_MS);
+        });
+
+        input.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') {
+                clearTimeout(timer);
+                ejecutarBusqueda(e.target.value);
+            }
+            if (e.key === 'Escape') {
+                clearTimeout(timer);
+                input.value = '';
+                ultimaBusqueda++;
+                cerrar();
+            }
+        });
+
+        document.addEventListener('click', function (e) {
+            if (!e.target.closest('.global-search-container')) cerrar();
+        });
+    }
+
+    function arrancar() {
+        input = document.getElementById('globalSearchInput');
+        caja = document.getElementById('globalSearchResults');
+
+        if (!input || !caja) {
+            console.error('[Buscador] No se encontró la barra de búsqueda en la página.');
             return;
         }
 
-        if (quitarArroba(raw).length < MIN_CHARS) {
-            ultimaBusqueda++;
-            cerrar();
-            return;
-        }
+        window.__buscadorGlobalIniciado = true;
+        input.setAttribute('data-buscador-version', VERSION);
+        enlazarEventos();
+        cerrar();
+    }
 
-        timer = setTimeout(function () { ejecutarBusqueda(raw); }, DEBOUNCE_MS);
-    });
-
-    input.addEventListener('keydown', function (e) {
-        if (e.key === 'Enter') {
-            clearTimeout(timer);
-            ejecutarBusqueda(e.target.value);
-        }
-        if (e.key === 'Escape') {
-            clearTimeout(timer);
-            input.value = '';
-            ultimaBusqueda++;
-            cerrar();
-        }
-    });
-
-    document.addEventListener('click', function (e) {
-        if (!e.target.closest('.global-search-container')) cerrar();
-    });
-
-    cerrar();
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', arrancar);
+    } else {
+        arrancar();
+    }
 })();
