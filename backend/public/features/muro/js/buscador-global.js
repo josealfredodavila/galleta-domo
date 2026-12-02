@@ -1,5 +1,5 @@
 // ================================================================
-// BUSCADOR GLOBAL DEL ECOSISTEMA · v2.3
+// BUSCADOR GLOBAL DEL ECOSISTEMA · v2.4
 // ================================================================
 // Busca personas, grupos y #etiquetas desde la barra de búsqueda.
 //
@@ -12,16 +12,19 @@
 //
 // Usa la función buscar_todo. Si no existe, usa buscar_usuarios.
 //
-// v2.3:
-//  - Corrige la ruta del perfil público: ahora abre
-//    /features/perfil-publico/perfil-publico.html (antes apuntaba a
-//    /features/perfil/perfil-publico.html, que no existe).
-//  - Sin otros cambios de comportamiento.
+// v2.4:
+//  - Historial de búsquedas guardado en Supabase (tabla
+//    busquedas_recientes), por cuenta. Se ve en cualquier dispositivo
+//    donde inicies sesión.
+//  - Al enfocar la barra vacía se muestran las búsquedas recientes.
+//  - Se guarda una búsqueda cuando tocas un resultado o una #etiqueta.
+//  - Cada búsqueda se puede quitar con su "×", o borrar todo.
+//  - Sin cambios en la búsqueda, relaciones ni rutas.
 // ================================================================
 (function () {
     'use strict';
 
-    var VERSION = 'v2.3';
+    var VERSION = 'v2.4';
 
     if (window.__buscadorGlobalIniciado) return;
 
@@ -31,6 +34,11 @@
     var MAX_CACHE = 50;
     var CACHE_TTL_MS = 60 * 1000;
     var ESPERA_CLIENTE_MS = 5000;
+    var ESPERA_GUARDADO_MS = 1500;
+
+    var HISTORIAL_LIMITE = 8;
+    var HISTORIAL_TERMINO_MAX = 80;
+    var TABLA_HISTORIAL = 'busquedas_recientes';
 
     var SUPABASE_URL = 'https://zultnlogdoajehbswlih.supabase.co';
     var SUPABASE_KEY = 'sb_publishable_S3jONAz3mRO4JKBRhUdI1A_-nsyVhKu';
@@ -54,6 +62,7 @@
     var sesionEnganchada = false;
     var rpcNuevaDisponible = true;
     var cache = new Map();
+    var historialCache = null;
 
     var input = null;
     var caja = null;
@@ -158,7 +167,205 @@
         client.auth.onAuthStateChange(function () {
             miIdCache = undefined;
             cache.clear();
+            historialCache = null;
         });
+    }
+
+    // ------------------------------------------------------------
+    // HISTORIAL DE BÚSQUEDAS (tabla busquedas_recientes)
+    // ------------------------------------------------------------
+    async function cargarHistorial(client) {
+        var miId = await obtenerMiId(client);
+        if (!miId) return [];
+        if (historialCache) return historialCache;
+
+        var res = await client
+            .from(TABLA_HISTORIAL)
+            .select('id, termino, tipo')
+            .eq('usuario_id', miId)
+            .order('created_at', { ascending: false })
+            .limit(HISTORIAL_LIMITE);
+        if (res.error) throw res.error;
+
+        historialCache = res.data || [];
+        return historialCache;
+    }
+
+    function guardarHistorial(client, termino, tipo) {
+        var t = String(termino || '').trim().slice(0, HISTORIAL_TERMINO_MAX);
+        if (!t) return Promise.resolve();
+
+        return obtenerMiId(client).then(function (miId) {
+            if (!miId) return null;
+            return client
+                .from(TABLA_HISTORIAL)
+                .upsert(
+                    {
+                        usuario_id: miId,
+                        termino: t,
+                        tipo: tipo === 'etiqueta' ? 'etiqueta' : 'texto',
+                        created_at: new Date().toISOString()
+                    },
+                    { onConflict: 'usuario_id,termino_norm' }
+                );
+        }).then(function (res) {
+            if (res && res.error) console.warn('[Buscador] No se guardó el historial:', textoError(res.error));
+            historialCache = null;
+        }).catch(function (e) {
+            console.warn('[Buscador] Error guardando historial:', textoError(e));
+        });
+    }
+
+    async function borrarEntradaHistorial(client, id) {
+        var miId = await obtenerMiId(client);
+        if (!miId) return;
+        var res = await client
+            .from(TABLA_HISTORIAL)
+            .delete()
+            .eq('id', id)
+            .eq('usuario_id', miId);
+        if (res.error) throw res.error;
+        historialCache = null;
+    }
+
+    async function borrarTodoHistorial(client) {
+        var miId = await obtenerMiId(client);
+        if (!miId) return;
+        var res = await client
+            .from(TABLA_HISTORIAL)
+            .delete()
+            .eq('usuario_id', miId);
+        if (res.error) throw res.error;
+        historialCache = null;
+    }
+
+    // Guarda la búsqueda y luego continúa. Si la red tarda, continúa igual.
+    function guardarYContinuar(termino, tipo, continuar) {
+        esperarCliente().then(function (client) {
+            if (!client || !termino) { continuar(); return; }
+            var hecho = false;
+            var limite = setTimeout(function () {
+                if (!hecho) { hecho = true; continuar(); }
+            }, ESPERA_GUARDADO_MS);
+            guardarHistorial(client, termino, tipo).then(function () {
+                if (!hecho) { hecho = true; clearTimeout(limite); continuar(); }
+            });
+        }).catch(function () {
+            continuar();
+        });
+    }
+
+    function abrirHistorial() {
+        esperarCliente().then(function (client) {
+            if (!client) return;
+            engancharCambioSesion(client);
+            return obtenerMiId(client).then(function (miId) {
+                if (!miId) { cerrar(); return; }
+                return cargarHistorial(client).then(function (lista) {
+                    if (input.value.trim()) return;
+                    pintarHistorial(client, lista);
+                });
+            });
+        }).catch(function (e) {
+            console.warn('[Buscador] No se pudo cargar el historial:', textoError(e));
+        });
+    }
+
+    function usarHistorial(h) {
+        input.value = h.termino;
+        ejecutarBusqueda(h.termino);
+    }
+
+    function confirmarBorrarTodo(client) {
+        if (!confirm('¿Borrar todo tu historial de búsqueda?')) return;
+        borrarTodoHistorial(client).then(function () {
+            cerrar();
+            notificar('Historial borrado.', 'success');
+        }).catch(function (e) {
+            notificar('No se pudo borrar el historial.', 'error');
+            console.warn('[Buscador] Borrar todo:', textoError(e));
+        });
+    }
+
+    function filaHistorial(client, h) {
+        var fila = document.createElement('div');
+        fila.className = 'search-user-item';
+        fila.addEventListener('click', function () { usarHistorial(h); });
+
+        var icono = document.createElement('div');
+        icono.className = 'search-user-avatar';
+        icono.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>';
+
+        var info = document.createElement('div');
+        info.className = 'search-user-info';
+
+        var texto = document.createElement('div');
+        texto.className = 'search-user-name';
+        texto.textContent = h.termino;
+        info.appendChild(texto);
+
+        var quitar = document.createElement('button');
+        quitar.type = 'button';
+        quitar.className = 'search-user-action';
+        quitar.setAttribute('aria-label', 'Quitar de recientes');
+        quitar.textContent = '×';
+        quitar.addEventListener('click', function (e) {
+            e.stopPropagation();
+            borrarEntradaHistorial(client, h.id).then(function () {
+                abrirHistorial();
+            }).catch(function (err) {
+                notificar('No se pudo quitar la búsqueda.', 'error');
+                console.warn('[Buscador] Quitar historial:', textoError(err));
+            });
+        });
+
+        fila.appendChild(icono);
+        fila.appendChild(info);
+        fila.appendChild(quitar);
+        return fila;
+    }
+
+    function pintarHistorial(client, lista) {
+        if (!lista || !lista.length) { cerrar(); return; }
+
+        caja.replaceChildren();
+
+        var cab = document.createElement('div');
+        cab.style.display = 'flex';
+        cab.style.justifyContent = 'space-between';
+        cab.style.alignItems = 'center';
+        cab.style.padding = '8px 10px 4px';
+
+        var titulo = document.createElement('span');
+        titulo.className = 'gs-seccion-titulo';
+        titulo.textContent = 'Recientes';
+        titulo.style.fontSize = '0.66rem';
+        titulo.style.letterSpacing = '1.2px';
+        titulo.style.textTransform = 'uppercase';
+        titulo.style.color = '#8c949c';
+
+        var borrarTodo = document.createElement('button');
+        borrarTodo.type = 'button';
+        borrarTodo.textContent = 'Borrar todo';
+        borrarTodo.style.background = 'none';
+        borrarTodo.style.border = '0';
+        borrarTodo.style.color = '#1d9bf0';
+        borrarTodo.style.fontSize = '0.8rem';
+        borrarTodo.style.cursor = 'pointer';
+        borrarTodo.addEventListener('click', function (e) {
+            e.stopPropagation();
+            confirmarBorrarTodo(client);
+        });
+
+        cab.appendChild(titulo);
+        cab.appendChild(borrarTodo);
+        caja.appendChild(cab);
+
+        lista.forEach(function (h) {
+            caja.appendChild(filaHistorial(client, h));
+        });
+
+        mostrarCaja();
     }
 
     // ------------------------------------------------------------
@@ -359,7 +566,10 @@
 
         var fila = document.createElement('div');
         fila.className = 'search-user-item';
-        fila.addEventListener('click', function () { verPerfil(p.id, handleRaw); });
+        fila.addEventListener('click', function () {
+            var termino = quitarArroba(input.value) || handleRaw || nombre;
+            guardarYContinuar(termino, 'texto', function () { verPerfil(p.id, handleRaw); });
+        });
 
         var info = document.createElement('div');
         info.className = 'search-user-info';
@@ -414,7 +624,10 @@
     function filaGrupo(g) {
         var fila = document.createElement('div');
         fila.className = 'search-user-item';
-        fila.addEventListener('click', function () { verGrupo(g.slug); });
+        fila.addEventListener('click', function () {
+            var termino = quitarArroba(input.value) || g.nombre || g.slug;
+            guardarYContinuar(termino, 'texto', function () { verGrupo(g.slug); });
+        });
 
         var info = document.createElement('div');
         info.className = 'search-user-info';
@@ -434,7 +647,8 @@
         btn.textContent = g.soy_miembro ? 'Miembro' : 'Ver grupo';
         btn.addEventListener('click', function (e) {
             e.stopPropagation();
-            verGrupo(g.slug);
+            var termino = quitarArroba(input.value) || g.nombre || g.slug;
+            guardarYContinuar(termino, 'texto', function () { verGrupo(g.slug); });
         });
 
         fila.appendChild(crearAvatar(g.nombre, g.avatar_url));
@@ -570,11 +784,13 @@
     function buscarEtiqueta(tag) {
         cerrar();
         if (!tag || tag.length < 2) return;
-        if (typeof window.buscarHashtag === 'function') {
-            window.buscarHashtag(tag);
-        } else {
-            notificar('La búsqueda por etiqueta no está disponible.', 'warning');
-        }
+        guardarYContinuar('#' + tag, 'etiqueta', function () {
+            if (typeof window.buscarHashtag === 'function') {
+                window.buscarHashtag(tag);
+            } else {
+                notificar('La búsqueda por etiqueta no está disponible.', 'warning');
+            }
+        });
     }
 
     // ------------------------------------------------------------
@@ -616,13 +832,17 @@
     // EVENTOS
     // ------------------------------------------------------------
     function enlazarEventos() {
+        input.addEventListener('focus', function () {
+            if (!input.value.trim()) abrirHistorial();
+        });
+
         input.addEventListener('input', function (e) {
             var raw = String(e.target.value || '').trim();
             clearTimeout(timer);
 
             if (!raw) {
                 ultimaBusqueda++;
-                cerrar();
+                abrirHistorial();
                 return;
             }
 
