@@ -4,7 +4,55 @@
 // Arranque del módulo: carga inicial, eventos globales y exposición
 // de todas las funciones a window para los onclick del HTML.
 // Depende de: TODOS los archivos anteriores.
+//
+// v2.0:
+//  - Enlaces directos: acepta ?grupo=<id> y ?slug=<slug>.
+//    El buscador global usa ?slug=; ahora se resuelve y se abre el canal.
+//  - Si el canal no abre (privado, eliminado o sin acceso), vuelve a la
+//    lista en vez de dejar la pantalla en blanco.
+//  - El botón Atrás (popstate) también cae a la lista si el canal no abre.
 // ================================================================
+
+// ================================================================
+// ENLACES DIRECTOS A UN CANAL
+// ================================================================
+async function abrirDesdeUrl() {
+    var params = new URLSearchParams(window.location.search);
+    var grupoId = params.get('grupo');
+    var slug = params.get('slug');
+
+    if (!grupoId && !slug) {
+        await cargarGrupos();
+        return;
+    }
+
+    var idDestino = grupoId;
+
+    if (!idDestino && slug) {
+        try {
+            var r = await window.supabaseClient
+                .from('grupos_video')
+                .select('id')
+                .eq('slug', slug)
+                .eq('activo', true)
+                .maybeSingle();
+            if (r.error) throw r.error;
+            idDestino = r.data ? r.data.id : null;
+        } catch (e) {
+            console.warn('[Grupos] No se pudo resolver el slug:', e && e.message ? e.message : e);
+            idDestino = null;
+        }
+
+        if (!idDestino) {
+            grpShowToast('Ese canal no existe o ya no está disponible', 'warning');
+            await cargarGrupos();
+            return;
+        }
+    }
+
+    var ok = await abrirGrupo(idDestino);
+    if (!ok) await cargarGrupos();
+}
 
 // ================================================================
 // INICIALIZACIÓN AL CARGAR EL DOM
@@ -35,14 +83,7 @@ document.addEventListener('DOMContentLoaded', async function() {
 
         try { await cargarDashboard(); } catch (e) { console.warn('[Grupos] Dash:', e.message); }
 
-        var params = new URLSearchParams(window.location.search);
-        var grupoIdDesdeUrl = params.get('grupo');
-
-        if (grupoIdDesdeUrl) {
-            await abrirGrupo(grupoIdDesdeUrl);
-        } else {
-            await cargarGrupos();
-        }
+        await abrirDesdeUrl();
 
         clearTimeout(timeoutGlobal);
     } catch (e) {
@@ -92,7 +133,10 @@ document.addEventListener('DOMContentLoaded', async function() {
         var params = new URLSearchParams(window.location.search);
         var grupoId = params.get('grupo');
         if (grupoId) {
-            if (grupoId !== grupoActualId) await abrirGrupo(grupoId);
+            if (grupoId !== grupoActualId) {
+                var ok = await abrirGrupo(grupoId);
+                if (!ok) await cargarGrupos();
+            }
         } else {
             volverALista();
         }
