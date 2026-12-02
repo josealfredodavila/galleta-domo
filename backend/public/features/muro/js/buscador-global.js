@@ -1,5 +1,5 @@
 // ================================================================
-// BUSCADOR GLOBAL DEL ECOSISTEMA · v2.2
+// BUSCADOR GLOBAL DEL ECOSISTEMA · v2.3
 // ================================================================
 // Busca personas, grupos y #etiquetas desde la barra de búsqueda.
 //
@@ -12,19 +12,16 @@
 //
 // Usa la función buscar_todo. Si no existe, usa buscar_usuarios.
 //
-// v2.2:
-//  - Al escribir, muestra de inmediato "Buscador v2.2" o "Buscando…".
-//    Así se ve en el móvil si el archivo nuevo está corriendo.
-//  - El arranque espera a que el DOM esté listo, por si el script
-//    se ejecuta antes de que exista la barra de búsqueda.
-//  - Cada paso anota en la caja qué está pasando (cliente, consulta,
-//    resultado). Si algo falla, se ve el motivo en pantalla.
+// v2.3:
+//  - Corrige la ruta del perfil público: ahora abre
+//    /features/perfil-publico/perfil-publico.html (antes apuntaba a
+//    /features/perfil/perfil-publico.html, que no existe).
 //  - Sin otros cambios de comportamiento.
 // ================================================================
 (function () {
     'use strict';
 
-    var VERSION = 'v2.2';
+    var VERSION = 'v2.3';
 
     if (window.__buscadorGlobalIniciado) return;
 
@@ -37,6 +34,9 @@
 
     var SUPABASE_URL = 'https://zultnlogdoajehbswlih.supabase.co';
     var SUPABASE_KEY = 'sb_publishable_S3jONAz3mRO4JKBRhUdI1A_-nsyVhKu';
+
+    var RUTA_PERFIL_PUBLICO = '/features/perfil-publico/perfil-publico.html';
+    var RUTA_GRUPOS = '/features/grupos/grupos.html';
 
     var RPC_NUEVA = 'buscar_todo';
     var RPC_RESPALDO = 'buscar_usuarios';
@@ -168,12 +168,12 @@
         var param = handle
             ? '?u=' + encodeURIComponent(handle)
             : '?id=' + encodeURIComponent(id);
-        window.location.href = '/features/perfil/perfil-publico.html' + param;
+        window.location.href = RUTA_PERFIL_PUBLICO + param;
     }
 
     function verGrupo(slug) {
         if (!slug) return;
-        window.location.href = '/features/grupos/grupos.html?slug=' + encodeURIComponent(slug);
+        window.location.href = RUTA_GRUPOS + '?slug=' + encodeURIComponent(slug);
     }
 
     // ------------------------------------------------------------
