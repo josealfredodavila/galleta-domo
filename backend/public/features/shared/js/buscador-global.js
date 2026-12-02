@@ -1,5 +1,5 @@
 // ================================================================
-// BUSCADOR GLOBAL DEL ECOSISTEMA · v2.0
+// BUSCADOR GLOBAL DEL ECOSISTEMA · v2.1
 // ================================================================
 // Busca personas, grupos y #etiquetas desde la barra de búsqueda.
 //
@@ -10,17 +10,19 @@
 //   los privados en los que ya estás.
 // - #etiqueta: abre las publicaciones de esa etiqueta (muro-busqueda.js).
 //
-// Usa la función buscar_todo. Si todavía no existe en la base, usa
-// buscar_usuarios, así que la barra nunca deja de funcionar.
+// Usa la función buscar_todo. Si no existe, usa buscar_usuarios.
 //
-// v2.0:
-//  - Resultados en dos secciones: personas y grupos.
-//  - Relación con cada persona: Contacto, Solicitud enviada,
-//    Revisar solicitud, Agregar.
-//  - Amigos y grupos en común, y motivo de la coincidencia.
-//  - #etiqueta conectada con buscarHashtag.
-//  - Respaldo automático a buscar_usuarios.
-//  - Sin innerHTML con datos de usuarios. Sin emojis.
+// v2.1:
+//  - Localiza el cliente de Supabase de cualquier forma en que la
+//    página lo haya dejado: window.supabaseClient, la variable global
+//    supabaseClient o window.supabase. Si no hay ninguno, lo crea.
+//    Antes solo miraba window.supabaseClient, y en Muro esa variable
+//    no siempre existe.
+//  - Muestra la caja de resultados con display explícito, para que
+//    ningún CSS la oculte.
+//  - Si no hay conexión, muestra el motivo en la caja (no se queda en
+//    silencio).
+//  - Sin otros cambios de comportamiento.
 // ================================================================
 (function () {
     'use strict';
@@ -38,6 +40,9 @@
     var MAX_CACHE = 50;
     var CACHE_TTL_MS = 60 * 1000;
     var ESPERA_CLIENTE_MS = 5000;
+
+    var SUPABASE_URL = 'https://zultnlogdoajehbswlih.supabase.co';
+    var SUPABASE_KEY = 'sb_publishable_S3jONAz3mRO4JKBRhUdI1A_-nsyVhKu';
 
     var RPC_NUEVA = 'buscar_todo';
     var RPC_RESPALDO = 'buscar_usuarios';
@@ -94,13 +99,43 @@
     }
 
     // ------------------------------------------------------------
-    // CLIENTE Y SESIÓN
+    // CLIENTE DE SUPABASE
+    // Busca el cliente en todos los lugares donde la página puede
+    // dejarlo. Si no existe ninguno, crea uno con la misma URL y
+    // clave pública que usa el resto del ecosistema.
     // ------------------------------------------------------------
+    function obtenerClienteSupabase() {
+        try {
+            if (window.supabaseClient && typeof window.supabaseClient.rpc === 'function') {
+                return window.supabaseClient;
+            }
+        } catch (e) { /* ignorar */ }
+
+        try {
+            if (typeof supabaseClient !== 'undefined' && supabaseClient && typeof supabaseClient.rpc === 'function') {
+                window.supabaseClient = supabaseClient;
+                return supabaseClient;
+            }
+        } catch (e) { /* ignorar */ }
+
+        try {
+            if (window.supabase && typeof window.supabase.createClient === 'function') {
+                window.supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+                return window.supabaseClient;
+            }
+        } catch (e) {
+            console.warn('[Buscador] No se pudo crear el cliente de Supabase:', e);
+        }
+
+        return null;
+    }
+
     function esperarCliente() {
         return new Promise(function (resolve) {
             var inicio = Date.now();
             (function revisar() {
-                if (window.supabaseClient) return resolve(window.supabaseClient);
+                var c = obtenerClienteSupabase();
+                if (c) return resolve(c);
                 if (Date.now() - inicio > ESPERA_CLIENTE_MS) return resolve(null);
                 setTimeout(revisar, 100);
             })();
@@ -161,8 +196,14 @@
     // ------------------------------------------------------------
     // INTERFAZ
     // ------------------------------------------------------------
+    function mostrarCaja() {
+        caja.classList.add('active');
+        caja.style.display = 'block';
+    }
+
     function cerrar() {
         caja.classList.remove('active');
+        caja.style.display = 'none';
         caja.replaceChildren();
     }
 
@@ -175,7 +216,7 @@
         d.style.color = color || '#8c949c';
         d.textContent = texto;
         caja.replaceChildren(d);
-        caja.classList.add('active');
+        mostrarCaja();
     }
 
     function crearTitulo(texto) {
@@ -248,6 +289,12 @@
         return 'Agregar';
     }
 
+    function marcarBoton(boton, texto) {
+        if (!boton) return;
+        boton.textContent = texto;
+        boton.disabled = true;
+    }
+
     async function agregarContacto(client, contactoId, boton) {
         var miId = await obtenerMiId(client);
         if (!miId) {
@@ -302,12 +349,6 @@
             notificar('No se pudo enviar la solicitud.', 'error');
             return false;
         }
-    }
-
-    function marcarBoton(boton, texto) {
-        if (!boton) return;
-        boton.textContent = texto;
-        boton.disabled = true;
     }
 
     // ------------------------------------------------------------
@@ -523,7 +564,7 @@
             });
         }
 
-        caja.classList.add('active');
+        mostrarCaja();
     }
 
     // ------------------------------------------------------------
@@ -558,10 +599,12 @@
         }
 
         var reqId = ++ultimaBusqueda;
+        mostrarMensaje('Buscando en Csariel\'s…');
+
         esperarCliente().then(function (client) {
             if (reqId !== ultimaBusqueda) return;
             if (!client) {
-                mostrarMensaje('No se pudo conectar. Recarga la página.', '#ff3366');
+                mostrarMensaje('No se pudo conectar con la base de datos. Recarga la página.', '#ff3366');
                 return;
             }
             engancharCambioSesion(client);
@@ -603,4 +646,6 @@
     document.addEventListener('click', function (e) {
         if (!e.target.closest('.global-search-container')) cerrar();
     });
+
+    cerrar();
 })();
