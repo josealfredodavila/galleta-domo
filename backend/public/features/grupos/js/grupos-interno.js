@@ -1,14 +1,23 @@
 // ================================================================
-// GRUPOS · VISTA INTERNA DEL CANAL (v4)
+// GRUPOS · VISTA INTERNA DEL CANAL (v4.1)
 // ================================================================
 // Abrir canal, membresía, feed de publicaciones, reacciones,
 // interacciones, reportes, etiquetas, comentarios y acciones del canal.
-// v4:
-//  - Emojis decorativos reemplazados por SVG (rayo, alerta, menú, sonrisa).
-//  - Las 5 reacciones compartidas se mantienen: ❤️ 😂 🥺 💎 🤩.
+//
+// v4.1:
+//  - abrirGrupo() devuelve true/false. Si el canal no abre (privado,
+//    eliminado o sin acceso) muestra el motivo y devuelve false, para
+//    que la lista se pueda mostrar en su lugar.
+//  - Enlaces ?publicacion=<id>: al abrir el canal se desplaza a esa
+//    publicación y la resalta. Si ya no está, avisa.
+//  - Al abrir un canal se quita ?slug= de la URL (ya se resolvió).
+//  - volverALista() limpia grupo, slug y publicacion de la URL.
+//
+// v4 (conservado):
+//  - Emojis decorativos reemplazados por SVG.
+//  - Las 5 reacciones compartidas: ❤️ 😂 🥺 💎 🤩.
 //  - Videos en contenedor 9:16 con marca de agua "C".
-//  - Fotos con clase .post-imagen (ancho completo, max-height 560 px).
-//  - Estilos inline eliminados: se usan las clases de grupos.css.
+//  - Fotos con clase .post-imagen.
 //  - volverALista() desconecta la sala con desconectarSalaLive().
 // Depende de: grupos-config.js, grupos-utils.js, grupos-anuncios.js,
 //             grupos-marketplace.js (mkTarjetaCompraHTML),
@@ -239,6 +248,8 @@ async function obtenerTokenSesion() {
 
 // ================================================================
 // ABRIR CANAL
+// Devuelve true si el canal se abrió, false si no (privado, eliminado
+// o sin acceso). Quien llama decide qué mostrar en su lugar.
 // ================================================================
 async function abrirGrupo(grupoId) {
     try {
@@ -247,13 +258,16 @@ async function abrirGrupo(grupoId) {
             .select('*, miembros:grupos_video_miembros(count)')
             .eq('id', grupoId)
             .single();
-        if (result.error) throw result.error;
+        if (result.error || !result.data) {
+            throw result.error || new Error('Canal no disponible');
+        }
 
         grupoActual = result.data;
         grupoActualId = grupoId;
 
         var url = new URL(window.location);
         url.searchParams.set('grupo', grupoId);
+        url.searchParams.delete('slug');
         window.history.replaceState({ grupoId: grupoId }, '', url);
 
         await verificarMembresia(grupoId);
@@ -319,12 +333,43 @@ async function abrirGrupo(grupoId) {
         reconstruirBotonesAcciones();
 
         await cargarPublicacionesGrupo(grupoId);
+        enfocarPublicacionPendiente();
+
         adCerrado = false;
         iniciarRefrescoAnuncios();
+        return true;
     } catch (e) {
-        console.error('[Grupos] Error abriendo canal:', e);
-        grpShowToast('Error al abrir canal', 'error');
+        console.error('[Grupos] Error abriendo canal:', e && e.message ? e.message : e);
+        grpShowToast('No se pudo abrir el canal. Puede que sea privado o ya no exista.', 'error');
+        return false;
     }
+}
+
+// ================================================================
+// ENLACE DE PUBLICACIÓN: desplaza y resalta la publicación indicada
+// ================================================================
+function enfocarPublicacionPendiente() {
+    var params = new URLSearchParams(window.location.search);
+    var pid = params.get('publicacion');
+    if (!pid) return;
+
+    var tarjeta = null;
+    document.querySelectorAll('#publicacionesContainer .publicacion-card').forEach(function (c) {
+        if (c.getAttribute('data-pub-id') === String(pid)) tarjeta = c;
+    });
+
+    if (tarjeta) {
+        var fondoAnterior = tarjeta.style.boxShadow;
+        tarjeta.style.boxShadow = '0 0 0 2px #ffffff';
+        tarjeta.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        setTimeout(function () { tarjeta.style.boxShadow = fondoAnterior; }, 2500);
+    } else {
+        grpShowToast('Esa publicación ya no está disponible en el canal', 'warning');
+    }
+
+    var url = new URL(window.location);
+    url.searchParams.delete('publicacion');
+    window.history.replaceState(window.history.state, '', url);
 }
 
 // ================================================================
@@ -1371,6 +1416,7 @@ function insertarHashtagGrupo() {
 
 // ================================================================
 // VOLVER A LA LISTA
+// Limpia de la URL los parámetros del canal (grupo, slug, publicacion).
 // ================================================================
 async function volverALista() {
     document.getElementById('vistaLista').style.display = 'block';
@@ -1395,6 +1441,8 @@ async function volverALista() {
 
     var url = new URL(window.location);
     url.searchParams.delete('grupo');
+    url.searchParams.delete('slug');
+    url.searchParams.delete('publicacion');
     window.history.replaceState({}, '', url);
     cargarGrupos();
 }
@@ -1519,6 +1567,8 @@ async function ejecutarEliminarGrupo() {
 
         var url = new URL(window.location);
         url.searchParams.delete('grupo');
+        url.searchParams.delete('slug');
+        url.searchParams.delete('publicacion');
         window.history.replaceState({}, '', url);
 
         await cargarGrupos();
