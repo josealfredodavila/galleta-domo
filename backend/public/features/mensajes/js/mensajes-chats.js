@@ -47,6 +47,11 @@ const ICO_ESTRELLA_CHAT = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="tru
 let conversationFilter = '';
 let aperturaSecuencia = 0;
 
+const CHAT_PAGINA_INICIAL = 25;
+const BANDEJA_CACHE_PREFIJO = 'cs_msg_bandeja_v1_';
+const BANDEJA_CACHE_ULTIMO_UID = 'cs_msg_bandeja_ultimo_uid';
+const BANDEJA_CACHE_MAX_FILAS = 60;
+
 // ================================================================
 // RECONCILIACIÓN, LECTURA Y PRESENCIA · ESTADO
 // ================================================================
@@ -110,11 +115,46 @@ function textoPresencia(p) {
     return p && p.online ? 'En línea' : 'Desconectado';
 }
 
-async function loadConversations() {
-    const list = $('conversationList');
-    if (!list) return;
-    list.innerHTML = '';
+/* ---------------- Bandeja: caché local y render inmediato ---------------- */
 
+function bandejaLeerCache(uid) {
+    try {
+        if (!uid) return null;
+        const raw = localStorage.getItem(BANDEJA_CACHE_PREFIJO + uid);
+        if (!raw) return null;
+        const d = JSON.parse(raw);
+        return d && d.uid === uid ? d : null;
+    } catch (e) { return null; }
+}
+
+/* Guarda solo lo necesario para pintar la bandeja. El texto del último mensaje se recorta. */
+function bandejaGuardarCache(uid, conversaciones, contactos) {
+    try {
+        localStorage.setItem(BANDEJA_CACHE_PREFIJO + uid, JSON.stringify({
+            uid: uid,
+            ts: Date.now(),
+            conversaciones: (conversaciones || []).slice(0, BANDEJA_CACHE_MAX_FILAS).map(c => ({
+                otro_id: c.otro_id,
+                nombre: c.nombre,
+                handle: c.handle,
+                avatar_url: c.avatar_url,
+                ultimo_tipo: c.ultimo_tipo,
+                ultimo_contenido: typeof c.ultimo_contenido === 'string' ? c.ultimo_contenido.slice(0, 60) : null,
+                ultimo_at: c.ultimo_at,
+                no_leidos: c.no_leidos
+            })),
+            contactos: (contactos || []).slice(0, BANDEJA_CACHE_MAX_FILAS).map(c => ({
+                contacto_id: c.contacto_id,
+                nombre: c.nombre,
+                handle: c.handle,
+                avatar_url: c.avatar_url
+            }))
+        }));
+        localStorage.setItem(BANDEJA_CACHE_ULTIMO_UID, uid);
+    } catch (e) { /* almacenamiento lleno o bloqueado: no afecta el funcionamiento */ }
+}
+
+function crearFilaBot() {
     const botEl = document.createElement('div');
     botEl.className = 'conv conv-bot' + (current?.id === BOT_ID ? ' active' : '');
     botEl.dataset.id = BOT_ID;
@@ -127,10 +167,108 @@ async function loadConversations() {
         </div>
         <div class="convtime" id="botBadge">IA</div>`;
     botEl.onclick = () => openConversation(BOT_ID);
-    list.appendChild(botEl);
+    return botEl;
+}
+
+function filaConversacion(conv) {
+    const otherId = conv.otro_id;
+    const nombre = conv.nombre || 'Usuario';
+    const handle = conv.handle || 'usuario';
+    const noLeidos = Number(conv.no_leidos) || 0;
+    const preview = etiquetaPreview(conv.ultimo_tipo, conv.ultimo_contenido);
+    const hora = conv.ultimo_at ? new Date(conv.ultimo_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+
+    const el = document.createElement('div');
+    el.className = 'conv' + (current?.id === otherId ? ' active' : '');
+    el.dataset.id = otherId;
+    el.dataset.name = ((nombre || '').toLowerCase() + ' ' + (handle || '').toLowerCase()).trim();
+    el.innerHTML = avatar(nombre, conv.avatar_url || null) + `
+        <div class="convinfo">
+            <div class="convname">${esc(nombre)}</div>
+            <div class="convmsg">${esc(preview)}</div>
+        </div>
+        <div class="convtime">
+            ${esc(hora)}
+            ${noLeidos > 0 ? `<span class="badge-unread">${noLeidos > 9 ? '9+' : noLeidos}</span>` : ''}
+        </div>`;
+    el.onclick = () => openConversation(otherId);
+    return el;
+}
+
+function filaContactoSinChat(c) {
+    const uid = String(c.contacto_id);
+    const nombre = c.nombre || 'Usuario';
+    const handle = c.handle || '';
+
+    const el = document.createElement('div');
+    el.className = 'conv conv-contacto' + (current?.id === uid ? ' active' : '');
+    el.dataset.id = uid;
+    el.dataset.name = ((nombre || '').toLowerCase() + ' ' + (handle || '').toLowerCase()).trim();
+    el.innerHTML = avatar(nombre, c.avatar_url || null) + `
+        <div class="convinfo">
+            <div class="convname">${esc(nombre)}</div>
+            <div class="convmsg">${c.online ? 'En línea · Escribe para empezar' : 'Escribe para empezar'}</div>
+        </div>
+        <div class="convtime"></div>`;
+    el.onclick = () => openConversation(uid);
+    return el;
+}
+
+/* Reemplaza solo las filas de conversación y de contacto. La fila de Marquinhos se conserva. */
+function pintarBandeja(list, conversaciones, contactos) {
+    list.querySelectorAll('.conv:not(.conv-bot)').forEach(n => n.remove());
+
+    const idsConChat = new Set();
+    conversaciones.forEach(conv => {
+        if (!conv || !conv.otro_id) return;
+        idsConChat.add(String(conv.otro_id));
+        list.appendChild(filaConversacion(conv));
+    });
+
+    (contactos || []).forEach(c => {
+        const uid = c && c.contacto_id ? String(c.contacto_id) : '';
+        if (!uid || uid === BOT_UUID || uid === String(user?.id) || idsConChat.has(uid)) return;
+        list.appendChild(filaContactoSinChat(c));
+    });
+
+    aplicarFiltroConversaciones();
+}
+
+async function loadConversations() {
+    const list = $('conversationList');
+    if (!list) return;
+
+    if (!list.querySelector('.conv-bot')) list.appendChild(crearFilaBot());
+
+    /* 1) Pinta de inmediato lo guardado en este dispositivo. */
+    const uidCache = (user && user.id) || localStorage.getItem(BANDEJA_CACHE_ULTIMO_UID);
+    const enCache = bandejaLeerCache(uidCache);
+    if (enCache) pintarBandeja(list, enCache.conversaciones || [], enCache.contactos || []);
 
     if (!await auth()) return;
 
+    /* 2) Actualiza desde la red en paralelo. Si falla, se conserva lo que ya se ve. */
+    const consulta = async (fn) => { try { return await fn(); } catch (e) { return { error: e }; } };
+
+    try {
+        const [resConv, resCont] = await Promise.all([
+            consulta(() => db.rpc('listar_conversaciones', { p_limite: 50 })),
+            consulta(() => db.rpc('obtener_contactos_con_estado', { p_usuario_id: user.id }))
+        ]);
+
+        if (resConv.error) console.error('Error listar_conversaciones:', resConv.error);
+        if (resCont.error) console.warn('[Mensajes] No se cargaron contactos:', resCont.error.message || resCont.error);
+
+        const convOk = !resConv.error && Array.isArray(resConv.data);
+        const contOk = !resCont.error && Array.isArray(resCont.data);
+        const conversaciones = convOk ? resConv.data : (enCache ? (enCache.conversaciones || []) : []);
+        const contactos = contOk ? resCont.data : (enCache ? (enCache.contactos || []) : []);
+
+        pintarBandeja(list, conversaciones, contactos);
+        if (convOk) bandejaGuardarCache(user.id, conversaciones, contactos);
+    } catch (e) { console.error('Error en loadConversations:', e); }
+
+    /* 3) Resumen de Marquinhos (con caché de 30 s). */
     try {
         const ahora = Date.now();
         if (ahora - botResumenCache.ts > BOT_RESUMEN_TTL_MS) {
@@ -148,85 +286,6 @@ async function loadConversations() {
             badge.innerHTML = `<span class="badge-unread">${noLeidos > 9 ? '9+' : noLeidos}</span>`;
         }
     } catch (e) { console.warn('Error cargando badge bot:', e); }
-
-    try {
-        const { data: filas, error } = await db.rpc('listar_conversaciones', { p_limite: 50 });
-        if (error) { console.error('Error listar_conversaciones:', error); }
-        const conversaciones = (!error && Array.isArray(filas)) ? filas : [];
-
-        conversaciones.forEach(conv => {
-            const otherId = conv.otro_id;
-            if (!otherId) return;
-
-            const nombre = conv.nombre || 'Usuario';
-            const handle = conv.handle || 'usuario';
-            const avatarUrl = conv.avatar_url || null;
-            const noLeidos = Number(conv.no_leidos) || 0;
-            const preview = etiquetaPreview(conv.ultimo_tipo, conv.ultimo_contenido);
-            const hora = conv.ultimo_at ? new Date(conv.ultimo_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
-
-            const el = document.createElement('div');
-            el.className = 'conv' + (current?.id === otherId ? ' active' : '');
-            el.dataset.id = otherId;
-            el.dataset.name = ((nombre || '').toLowerCase() + ' ' + (handle || '').toLowerCase()).trim();
-            el.innerHTML = avatar(nombre, avatarUrl) + `
-                <div class="convinfo">
-                    <div class="convname">${esc(nombre)}</div>
-                    <div class="convmsg">${esc(preview)}</div>
-                </div>
-                <div class="convtime">
-                    ${esc(hora)}
-                    ${noLeidos > 0 ? `<span class="badge-unread">${noLeidos > 9 ? '9+' : noLeidos}</span>` : ''}
-                </div>`;
-            el.onclick = () => openConversation(otherId);
-            list.appendChild(el);
-        });
-
-        const idsConChat = new Set(conversaciones.map(c => String(c.otro_id)).filter(Boolean));
-        await agregarContactosSinChat(list, idsConChat);
-
-        aplicarFiltroConversaciones();
-    } catch (e) { console.error('Error en loadConversations:', e); }
-}
-
-/* Contactos activos sin mensajes: se muestran para empezar un chat nuevo.
-   Usa la misma RPC que la página Contactos. Si falla, no afecta a los chats. */
-async function agregarContactosSinChat(list, idsConChat) {
-    if (!user || !user.id) return;
-
-    let filas = [];
-    try {
-        const { data, error } = await db.rpc('obtener_contactos_con_estado', { p_usuario_id: user.id });
-        if (error) {
-            console.warn('[Mensajes] No se cargaron contactos:', error.message);
-            return;
-        }
-        filas = Array.isArray(data) ? data : [];
-    } catch (e) {
-        console.warn('[Mensajes] Error cargando contactos:', e);
-        return;
-    }
-
-    filas.forEach(c => {
-        const uid = c && c.contacto_id ? String(c.contacto_id) : '';
-        if (!uid || uid === BOT_UUID || uid === String(user.id) || idsConChat.has(uid)) return;
-
-        const nombre = c.nombre || 'Usuario';
-        const handle = c.handle || '';
-
-        const el = document.createElement('div');
-        el.className = 'conv conv-contacto' + (current?.id === uid ? ' active' : '');
-        el.dataset.id = uid;
-        el.dataset.name = ((nombre || '').toLowerCase() + ' ' + (handle || '').toLowerCase()).trim();
-        el.innerHTML = avatar(nombre, c.avatar_url || null) + `
-            <div class="convinfo">
-                <div class="convname">${esc(nombre)}</div>
-                <div class="convmsg">${c.online ? 'En línea · Escribe para empezar' : 'Escribe para empezar'}</div>
-            </div>
-            <div class="convtime"></div>`;
-        el.onclick = () => openConversation(uid);
-        list.appendChild(el);
-    });
 }
 
 const recargarBandeja = debounce(loadConversations, 300);
@@ -737,7 +796,7 @@ async function refrescarPresencia(id) {
     const status = $('chatStatus');
     if (status) {
         status.textContent = textoPresencia(current.profile);
-        status.className = 'status' + (current.profile.online ? ' online' : '');
+        status.className = 'status' + (current.profile?.online ? ' online' : '');
     }
     const header = $('chatHeader');
     if (header) header.dataset.online = current.profile.online ? 'true' : 'false';
@@ -843,16 +902,18 @@ async function openConversation(id) {
         if (current && current.id === id) aplicarEstadoBloqueo(est);
     }).catch(() => {});
 
+    /* Los últimos mensajes (más recientes primero en la consulta) y se invierte para mostrarlos en orden. */
     const r = await db.from('mensajes_chat')
         .select('*')
         .eq('eliminado', false)
         .or(`and(remitente_id.eq.${user.id},destinatario_id.eq.${id}),and(remitente_id.eq.${id},destinatario_id.eq.${user.id})`)
-        .order('created_at', { ascending: true })
-        .limit(100);
+        .order('created_at', { ascending: false })
+        .limit(CHAT_PAGINA_INICIAL);
     if (secuencia !== aperturaSecuencia) return;
     if (r.error) { console.error(r.error); toast('Error al cargar mensajes.', 'error'); return; }
 
-    await renderMessages(r.data || []);
+    const ultimos = (r.data || []).slice().reverse();
+    await renderMessages(ultimos);
     if (secuencia !== aperturaSecuencia) return;
 
     iniciarPresencia(id);
@@ -935,11 +996,11 @@ function messageHTML(m, sent, signedUrl) {
 
     if (urlToUse) {
         if (m.tipo === 'imagen') body = `<img src="${esc(urlToUse)}" alt="${esc(m.nombre_archivo || 'Imagen')}" loading="lazy" data-visor="1" data-src="${esc(urlToUse)}" data-nombre="${esc(m.nombre_archivo || 'imagen.jpg')}" style="cursor:zoom-in;">`;
-        else if (m.tipo === 'video') body = `<video controls playsinline src="${esc(urlToUse)}"></video>`;
+        else if (m.tipo === 'video') body = `<video controls playsinline preload="none" src="${esc(urlToUse)}"></video>`;
         else if (m.tipo === 'audio') {
             body = `<div class="chat-audio-player">
-                <audio controls preload="metadata" playsinline src="${esc(urlToUse)}" onloadedmetadata="const d=this.duration;if(isFinite(d)){const s=Math.max(0,Math.round(d));this.nextElementSibling.textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0');}"></audio>
-                <span class="chat-audio-dur">0:00</span>
+                <audio controls preload="none" playsinline src="${esc(urlToUse)}" onloadedmetadata="const d=this.duration;if(isFinite(d)){const s=Math.max(0,Math.round(d));this.nextElementSibling.textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0');}"></audio>
+                <span class="chat-audio-dur">Audio</span>
             </div>`;
         }
         else {
