@@ -993,9 +993,13 @@ function messageHTML(m, sent, signedUrl) {
 
     const esMedia = m.tipo === 'imagen' || m.tipo === 'video' || m.tipo === 'audio' || m.tipo === 'archivo';
     const urlToUse = urlSegura(signedUrl);
+    const esSticker = m.tipo === 'imagen' && typeof m.nombre_archivo === 'string' && m.nombre_archivo.indexOf('sticker-') === 0;
 
     if (urlToUse) {
-        if (m.tipo === 'imagen') body = `<img src="${esc(urlToUse)}" alt="${esc(m.nombre_archivo || 'Imagen')}" loading="lazy" data-visor="1" data-src="${esc(urlToUse)}" data-nombre="${esc(m.nombre_archivo || 'imagen.jpg')}" style="cursor:zoom-in;">`;
+        if (m.tipo === 'imagen' && esSticker) {
+            body = `<img class="msg-sticker" src="${esc(urlToUse)}" alt="Sticker" loading="lazy" draggable="false">`;
+        }
+        else if (m.tipo === 'imagen') body = `<img src="${esc(urlToUse)}" alt="${esc(m.nombre_archivo || 'Imagen')}" loading="lazy" data-visor="1" data-src="${esc(urlToUse)}" data-nombre="${esc(m.nombre_archivo || 'imagen.jpg')}" style="cursor:zoom-in;">`;
         else if (m.tipo === 'video') body = `<video controls playsinline preload="none" src="${esc(urlToUse)}"></video>`;
         else if (m.tipo === 'audio') {
             body = `<div class="chat-audio-player">
@@ -1014,7 +1018,8 @@ function messageHTML(m, sent, signedUrl) {
     const esBotRecibido = !sent && (m.es_bot || m.bot_message);
     const headerBot = esBotRecibido ? '<div class="bubble-bot-info">MARQUINHOS</div>' : '';
     const estado = (typeof estadoDeMensaje === 'function') ? estadoDeMensaje(m) : '';
-    return `<div class="bubblewrap ${sent ? 'sent' : 'received'}" data-mensaje-id="${esc(m.id || '')}" data-estado="${esc(estado)}">
+    const clases = 'bubblewrap ' + (sent ? 'sent' : 'received') + (esSticker ? ' is-sticker' : '');
+    return `<div class="${clases}" data-mensaje-id="${esc(m.id || '')}" data-estado="${esc(estado)}">
         <div class="bubble">${headerBot}${body}${avisoModeracionHTML(m)}</div>
         <div class="meta">${esc(metaTexto(m, sent))}</div>
     </div>`;
