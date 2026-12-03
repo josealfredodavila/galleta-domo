@@ -249,7 +249,7 @@ async function init() {
     const usuarioParam = urlObj.searchParams.get('usuario');
     const accionParam = urlObj.searchParams.get('accion');
 
-    await cargarFotoHeader();
+    cargarFotoHeader();
 
     /* La lista carga en paralelo. El chat no espera a que termine. */
     const cargaConversaciones = loadConversations();
