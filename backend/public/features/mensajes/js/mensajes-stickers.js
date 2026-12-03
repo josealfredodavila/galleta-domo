@@ -1,5 +1,5 @@
 // ================================================================
-// MENSAJES · STICKERS v1.0
+// MENSAJES · STICKERS v1.1
 // Ruta: backend/public/features/mensajes/js/mensajes-stickers.js
 // Depende de (cargar después de mensajes-chats.js):
 //   core: db, user, current, auth, toast, esc, enviarMensajeChat,
@@ -9,11 +9,11 @@
 // Qué hace:
 //   - Botón de stickers en el composer (oculto en Marquinhos).
 //   - Biblioteca del usuario (máximo 30), con sus stickers.
-//   - Crear sticker desde la galería con recorte libre (rectángulo).
+//   - Crear sticker desde la galería: recorte libre y luego edición.
+//   - Edición: texto opcional con color, tamaño y posición (arrastrable).
 //   - Enviar un sticker como imagen del chat.
-// Nota: sin quitar fondo por ahora. Los stickers se guardan como PNG.
-// La lista "Sugerencias" son los stickers del usuario. Para sumar
-// stickers oficiales después, basta con agregar otra fuente en stkCargarLista.
+// Nota: el texto se dibuja dentro del PNG al guardar. Una vez guardado
+// no se puede cambiar. Sin quitar fondo por ahora.
 // ================================================================
 (function () {
     'use strict';
@@ -28,11 +28,62 @@
     const STK_URL_TTL = 3600;
     const STK_MIN_PX = 60;
 
+    const STK_TEXTO_MAX = 40;
+    const STK_COLORES = ['#ffffff', '#000000', '#d4af37', '#00e5ff', '#ff3366', '#35c88a'];
+    const STK_TAMANOS = { s: 0.10, m: 0.16, l: 0.24 };
+
     let stkLista = [];
     let stkCargada = false;
     let stkBusy = false;
     let stkPanel = null;
     let stkBtn = null;
+    let stkEstiloListo = false;
+
+    /* ---------------- Estilos propios (no requiere CSS aparte) ---------------- */
+
+    function stkInstalarEstilos() {
+        if (stkEstiloListo) return;
+        stkEstiloListo = true;
+        const s = document.createElement('style');
+        s.id = 'cs-stk-editor-styles';
+        s.textContent = `
+            .cs-stk-ed-stage {
+                flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center;
+                padding: 10px; overflow: hidden;
+            }
+            .cs-stk-ed-stage canvas {
+                max-width: 100%; max-height: 100%; touch-action: none; cursor: grab;
+                background: repeating-conic-gradient(#1a2330 0% 25%, #0c131b 0% 50%) 50% / 16px 16px;
+                border-radius: 10px;
+            }
+            .cs-stk-ed-tools {
+                padding: 10px 14px calc(12px + env(safe-area-inset-bottom, 0px));
+                display: flex; flex-direction: column; gap: 10px; color: #f3f5f7;
+            }
+            .cs-stk-ed-input {
+                width: 100%; padding: 10px 12px; border-radius: 10px; outline: 0;
+                border: 1px solid rgba(255,255,255,.16); background: #121b25; color: #f3f5f7;
+                font-size: .95rem;
+            }
+            .cs-stk-ed-input:focus { border-color: #d4af37; }
+            .cs-stk-ed-row { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+            .cs-stk-ed-color {
+                width: 30px; height: 30px; border-radius: 50%; cursor: pointer;
+                border: 2px solid rgba(255,255,255,.2); padding: 0;
+            }
+            .cs-stk-ed-color.activo { border-color: #fff; box-shadow: 0 0 0 2px #d4af37; }
+            .cs-stk-ed-tam {
+                min-width: 40px; height: 34px; padding: 0 12px; border-radius: 9px; cursor: pointer;
+                border: 1px solid rgba(255,255,255,.16); background: #121b25; color: #f3f5f7; font-weight: 700;
+            }
+            .cs-stk-ed-tam.activo { background: #d4af37; color: #0c131b; border-color: #d4af37; }
+            .cs-stk-ed-sin {
+                border: 0; background: transparent; color: #8b98a7; font-size: .85rem; cursor: pointer; padding: 6px 4px;
+            }
+            .cs-stk-ed-hint { font-size: .72rem; color: #8b98a7; text-align: center; }
+        `;
+        document.head.appendChild(s);
+    }
 
     /* ---------------- Botón en el composer ---------------- */
 
@@ -201,6 +252,7 @@
     }
 
     function stkAbrirRecorte(archivo) {
+        stkInstalarEstilos();
         const urlObj = URL.createObjectURL(archivo);
         const ov = document.createElement('div');
         ov.className = 'cs-stk-crop-backdrop';
@@ -209,7 +261,7 @@
                 <div class="cs-stk-crop-head">
                     <button type="button" class="cs-stk-x" data-c="cancel">Cancelar</button>
                     <span>Recorta tu sticker</span>
-                    <button type="button" class="cs-stk-ok" data-c="ok">Guardar</button>
+                    <button type="button" class="cs-stk-ok" data-c="ok">Siguiente</button>
                 </div>
                 <div class="cs-stk-stage">
                     <img alt="" draggable="false">
@@ -306,7 +358,9 @@
             try {
                 const blob = await stkRecortarABlob(img, geo, r);
                 cerrar();
-                await stkGuardar(blob);
+                stkAbrirEditor(blob, function (final) {
+                    stkGuardar(final);
+                });
             } catch (err) {
                 console.error('[Stickers] Recorte:', err);
                 toast('No se pudo crear el sticker.', 'error');
@@ -332,6 +386,177 @@
             }, 'image/png');
         });
     }
+
+    /* ---------------- Editor: texto sobre el sticker ---------------- */
+
+    /* Dibuja el sticker: imagen base y, si hay texto, el texto con contorno. */
+    function stkDibujar(ctx, w, h, base, st) {
+        ctx.clearRect(0, 0, w, h);
+        ctx.drawImage(base, 0, 0, w, h);
+        if (!st.txt) return;
+
+        let px = h * (STK_TAMANOS[st.tam] || STK_TAMANOS.m);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineJoin = 'round';
+        ctx.font = '900 ' + px + 'px Arial, Helvetica, sans-serif';
+        while (ctx.measureText(st.txt).width > w * 0.9 && px > 10) {
+            px = Math.floor(px * 0.9);
+            ctx.font = '900 ' + px + 'px Arial, Helvetica, sans-serif';
+        }
+        const x = st.x * w;
+        const y = st.y * h;
+        ctx.lineWidth = Math.max(2, px * 0.18);
+        ctx.strokeStyle = '#000000';
+        ctx.strokeText(st.txt, x, y);
+        ctx.fillStyle = st.color;
+        ctx.fillText(st.txt, x, y);
+    }
+
+    function stkAbrirEditor(baseBlob, alGuardar) {
+        stkInstalarEstilos();
+        const urlBase = URL.createObjectURL(baseBlob);
+        const st = { txt: '', color: '#ffffff', tam: 'm', x: 0.5, y: 0.5 };
+
+        const ov = document.createElement('div');
+        ov.className = 'cs-stk-crop-backdrop';
+        ov.innerHTML = `
+            <div class="cs-stk-crop">
+                <div class="cs-stk-crop-head">
+                    <button type="button" class="cs-stk-x" data-e="cancelar">Cancelar</button>
+                    <span>Agrega texto</span>
+                    <button type="button" class="cs-stk-ok" data-e="guardar">Guardar</button>
+                </div>
+                <div class="cs-stk-ed-stage"><canvas></canvas></div>
+                <div class="cs-stk-ed-tools">
+                    <input type="text" class="cs-stk-ed-input" maxlength="${STK_TEXTO_MAX}" placeholder="Escribe tu texto (opcional)" autocomplete="off">
+                    <div class="cs-stk-ed-row">
+                        <div class="cs-stk-ed-colores">${STK_COLORES.map(function (c, i) {
+                            return '<button type="button" class="cs-stk-ed-color' + (i === 0 ? ' activo' : '') + '" data-color="' + c + '" style="background:' + c + '" aria-label="Color ' + c + '"></button>';
+                        }).join('')}</div>
+                        <div class="cs-stk-ed-tamanos">
+                            <button type="button" class="cs-stk-ed-tam" data-tam="s">A</button>
+                            <button type="button" class="cs-stk-ed-tam activo" data-tam="m">A</button>
+                            <button type="button" class="cs-stk-ed-tam" data-tam="l">A</button>
+                        </div>
+                    </div>
+                    <div class="cs-stk-ed-row">
+                        <button type="button" class="cs-stk-ed-sin" data-e="sin">Sin texto</button>
+                    </div>
+                    <div class="cs-stk-ed-hint">Arrastra el texto sobre la imagen para moverlo.</div>
+                </div>
+            </div>`;
+        document.body.appendChild(ov);
+
+        const canvas = ov.querySelector('.cs-stk-ed-stage canvas');
+        const ctx = canvas.getContext('2d');
+        const input = ov.querySelector('.cs-stk-ed-input');
+        const base = new Image();
+        let listo = false;
+
+        function cerrar() {
+            URL.revokeObjectURL(urlBase);
+            ov.remove();
+        }
+
+        function redibujar() {
+            if (!listo) return;
+            stkDibujar(ctx, canvas.width, canvas.height, base, st);
+        }
+
+        base.onload = function () {
+            const nw = base.naturalWidth;
+            const nh = base.naturalHeight;
+            canvas.width = Math.min(STK_TAM_SALIDA, nw);
+            canvas.height = Math.round(canvas.width * (nh / nw));
+            if (canvas.height > STK_TAM_SALIDA) {
+                canvas.height = STK_TAM_SALIDA;
+                canvas.width = Math.round(canvas.height * (nw / nh));
+            }
+            const maxW = ov.querySelector('.cs-stk-ed-stage').clientWidth - 20;
+            const maxH = ov.querySelector('.cs-stk-ed-stage').clientHeight - 20;
+            const k = Math.min(maxW / canvas.width, maxH / canvas.height, 1);
+            canvas.style.width = Math.round(canvas.width * k) + 'px';
+            canvas.style.height = Math.round(canvas.height * k) + 'px';
+            listo = true;
+            redibujar();
+        };
+        base.src = urlBase;
+
+        input.addEventListener('input', function () {
+            st.txt = input.value.slice(0, STK_TEXTO_MAX);
+            redibujar();
+        });
+
+        ov.addEventListener('click', function (e) {
+            const color = e.target.closest('[data-color]');
+            if (color) {
+                st.color = color.getAttribute('data-color');
+                ov.querySelectorAll('[data-color]').forEach(function (b) { b.classList.toggle('activo', b === color); });
+                redibujar();
+                return;
+            }
+            const tam = e.target.closest('[data-tam]');
+            if (tam) {
+                st.tam = tam.getAttribute('data-tam');
+                ov.querySelectorAll('[data-tam]').forEach(function (b) { b.classList.toggle('activo', b === tam); });
+                redibujar();
+                return;
+            }
+            const acc = e.target.closest('[data-e]');
+            if (!acc) return;
+            const a = acc.getAttribute('data-e');
+            if (a === 'cancelar') { cerrar(); return; }
+            if (a === 'sin') {
+                st.txt = '';
+                input.value = '';
+                redibujar();
+                return;
+            }
+            if (a === 'guardar') {
+                if (!listo) return;
+                acc.disabled = true;
+                canvas.toBlob(function (blob) {
+                    cerrar();
+                    if (blob) alGuardar(blob);
+                    else toast('No se pudo preparar el sticker.', 'error');
+                }, 'image/png');
+            }
+        });
+
+        /* Arrastrar el texto sobre el canvas. */
+        let arrastrando = false;
+        function puntoNormal(e) {
+            const rect = canvas.getBoundingClientRect();
+            return {
+                x: stkClamp((e.clientX - rect.left) / rect.width, 0, 1),
+                y: stkClamp((e.clientY - rect.top) / rect.height, 0, 1)
+            };
+        }
+        canvas.addEventListener('pointerdown', function (e) {
+            if (!st.txt) return;
+            arrastrando = true;
+            canvas.setPointerCapture(e.pointerId);
+            const p = puntoNormal(e);
+            st.x = p.x;
+            st.y = p.y;
+            redibujar();
+        });
+        canvas.addEventListener('pointermove', function (e) {
+            if (!arrastrando) return;
+            const p = puntoNormal(e);
+            st.x = p.x;
+            st.y = p.y;
+            redibujar();
+        });
+        function soltarTexto() { arrastrando = false; }
+        canvas.addEventListener('pointerup', soltarTexto);
+        canvas.addEventListener('pointercancel', soltarTexto);
+
+        setTimeout(function () { input.focus(); }, 60);
+    }
+
+    /* ---------------- Guardar ---------------- */
 
     async function stkGuardar(blob) {
         if (stkBusy) return;
