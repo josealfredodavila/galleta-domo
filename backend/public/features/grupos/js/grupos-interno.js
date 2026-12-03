@@ -1,26 +1,29 @@
 // ================================================================
-// GRUPOS · VISTA INTERNA DEL CANAL (v4.2)
+// GRUPOS · VISTA INTERNA DEL CANAL (v4.3)
 // ================================================================
 // Abrir canal, membresía, feed de publicaciones, reacciones,
 // interacciones, reportes, etiquetas, comentarios y acciones del canal.
 //
+// v4.3:
+//  - Las reacciones de Grupos ahora tienen movimiento y brillo. Antes la
+//    barra no se activaba (el aviso de "en pantalla" solo lo enviaba el
+//    componente compartido), así que los emojis quedaban detenidos.
+//    Ahora un vigilante activa la animación cuando la barra está visible.
+//  - El selector de emojis del compositor también se anima al abrirse.
+//  - Al salir del canal se desconecta el vigilante.
+//
 // v4.2:
-//  - Alineado quirúrgicamente con ReaccionesGlobal v5.2 (clases rg-emo /
-//    rg-*, aplicarMotor y catálogo activo) sin alterar el resto del
-//    módulo ni romper llamadas existentes.
+//  - Alineado con ReaccionesGlobal v5.2 (clases rg-emo / rg-*, aplicarMotor
+//    y catálogo activo).
 //
 // v4.1:
-//  - abrirGrupo() devuelve true/false. Si el canal no abre (privado,
-//    eliminado o sin acceso) muestra el motivo y devuelve false, para
-//    que la lista se pueda mostrar en su lugar.
-//  - Enlaces ?publicacion=<id>: al abrir el canal se desplaza a esa
-//    publicación y la resalta. Si ya no está, avisa.
-//  - Al abrir un canal se quita ?slug= de la URL (ya se resolvió).
+//  - abrirGrupo() devuelve true/false.
+//  - Enlaces ?publicacion=<id>: se desplaza y resalta esa publicación.
+//  - Al abrir un canal se quita ?slug= de la URL.
 //  - volverALista() limpia grupo, slug y publicacion de la URL.
 //
 // v4 (conservado):
 //  - Emojis decorativos reemplazados por SVG.
-//  - Reacciones compartidas sincronizadas con ReaccionesGlobal.
 //  - Videos en contenedor 9:16 con marca de agua "C".
 //  - Fotos con clase .post-imagen.
 //  - volverALista() desconecta la sala con desconectarSalaLive().
@@ -101,6 +104,62 @@ function grpAplicarMotorEmojiLocal(el, emoji) {
     var retraso = -Math.random() * duracion;
     el.style.setProperty('--dur', duracion.toFixed(2) + 's');
     el.style.setProperty('--delay', retraso.toFixed(2) + 's');
+}
+
+// ================================================================
+// ANIMACIÓN DE EMOJIS DE GRUPOS · vigilante de pantalla (v4.3)
+// La barra de Grupos no usa el componente compartido, así que aquí
+// se activa la animación cuando la barra está visible.
+// ================================================================
+var GRP_ESTILOS_REACCIONES_ID = 'grp-reacciones-activas-styles';
+var grpObservadorReacciones = null;
+
+function grpInstalarEstilosReacciones() {
+    if (document.getElementById(GRP_ESTILOS_REACCIONES_ID)) return;
+    var s = document.createElement('style');
+    s.id = GRP_ESTILOS_REACCIONES_ID;
+    s.textContent = `
+        .grp-react-wrap.rg-activo .rg-emo,
+        #emojiPickerGrupo.show .rg-emo {
+            animation-play-state: running;
+        }
+        .grp-react-wrap.rg-activo .rg-diamante::after,
+        .grp-react-wrap.rg-activo .rg-estrellas::after,
+        #emojiPickerGrupo.show .rg-diamante::after,
+        #emojiPickerGrupo.show .rg-estrellas::after {
+            animation-play-state: running;
+        }
+    `;
+    document.head.appendChild(s);
+}
+
+function grpDesconectarVigilanteReacciones() {
+    if (grpObservadorReacciones) {
+        grpObservadorReacciones.disconnect();
+        grpObservadorReacciones = null;
+    }
+}
+
+function grpVigilarReacciones(contenedor) {
+    grpInstalarEstilosReacciones();
+    grpDesconectarVigilanteReacciones();
+    if (!contenedor) return;
+
+    var barras = contenedor.querySelectorAll('.grp-react-wrap');
+    if (!barras.length) return;
+
+    if (!('IntersectionObserver' in window)) {
+        barras.forEach(function (b) { b.classList.add('rg-activo'); });
+        return;
+    }
+
+    grpObservadorReacciones = new IntersectionObserver(function (entradas) {
+        entradas.forEach(function (en) {
+            en.target.classList.toggle('rg-activo', en.isIntersecting);
+        });
+    }, { threshold: 0 });
+
+    barras.forEach(function (b) { grpObservadorReacciones.observe(b); });
 }
 
 // ================================================================
@@ -626,6 +685,7 @@ function renderizarPublicacionesCache() {
         container.innerHTML =
             '<div class="empty-state"><svg class="icon" viewBox="0 0 24 24"><polygon points="12 2 20 7 20 17 12 22 4 17 4 7 12 2"/></svg>' +
             '<h3>' + grpEscapeHTML(mensajes[filtroFeedActual] || 'Sin publicaciones') + '</h3></div>';
+        grpDesconectarVigilanteReacciones();
         return;
     }
 
@@ -638,6 +698,8 @@ function renderizarPublicacionesCache() {
         var valor = el.getAttribute('data-emoji');
         if (valor && valor !== 'ninguna') animarEmojiGrupo(el, valor);
     });
+
+    grpVigilarReacciones(container);
 }
 
 // ================================================================
@@ -1464,6 +1526,8 @@ async function volverALista() {
     currentStreamGrupoId = null;
     esStreamerDelLiveGrupo = false;
     publicacionesCache = [];
+
+    grpDesconectarVigilanteReacciones();
 
     // Cierra la sala de LiveKit y el chat (definidos en grupos-live.js)
     if (typeof desconectarSalaLive === 'function') {
