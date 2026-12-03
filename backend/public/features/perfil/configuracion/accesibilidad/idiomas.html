@@ -23,7 +23,7 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
     <script src="/features/shared/config-icons.js"></script>
     <script src="/features/shared/config-layout.js"></script>
-    <script src="/features/shared/js/idiomas.js?v=6" defer></script>
+    <script src="/features/shared/js/idiomas.js?v=7" defer></script>
     <script src="/features/shared/js/apariencia-global.js?v=6" defer></script>
 
     <style>
@@ -188,6 +188,9 @@
 (function () {
 
     const AUTH_TIMEOUT_MS = 10000;
+    const IDIOMA_LOCAL_KEY = 'idioma_preferido';
+    const CACHE_PREFERENCIA_PREFIJO = 'sariels_i18n_v7_pref_';
+    const IDIOMA_RESPALDO = 'es-MX';
 
     const $ = (sel) => document.querySelector(sel);
 
@@ -234,6 +237,17 @@
         }
     }
 
+    /* Borra la caché de preferencia de idioma que usa idiomas.js.
+       Sin esto, después de recargar puede volver el idioma anterior hasta 1 hora. */
+    function limpiarCachePreferencia(userId) {
+        if (!userId) return;
+        try {
+            localStorage.removeItem(CACHE_PREFERENCIA_PREFIJO + userId);
+        } catch (e) {
+            console.warn('[Idiomas] No se pudo limpiar la caché de preferencia:', e);
+        }
+    }
+
     function esRutaInternaSegura(valor) {
         return typeof valor === 'string' &&
                valor.startsWith('/') &&
@@ -258,9 +272,7 @@
         }
     }
 
-    // ✅ CORRECCIÓN APLICADA:
-    // Se eliminó la dependencia exclusiva de cfgEsperarSupabase (que a veces no está lista).
-    // Ahora, si no hay cliente, se crea directamente con las credenciales del ecosistema.
+    // Obtiene el cliente de Supabase existente o crea uno con las credenciales del ecosistema.
     async function obtenerCliente() {
         if (clienteSupabase) {
             return clienteSupabase;
@@ -363,7 +375,7 @@
             }
 
             if (!idiomaActualId) {
-                idiomaActualId = localStorage.getItem('idioma_preferido');
+                idiomaActualId = localStorage.getItem(IDIOMA_LOCAL_KEY);
             }
 
             const { data: idiomas, error } = await client
@@ -384,8 +396,10 @@
                 return;
             }
 
-            if (!idiomaActualId) {
-                const predeterminado = idiomas.find(i => i.codigo === 'es-MX') || idiomas[0];
+            // Si el idioma guardado ya no está activo, usar el predeterminado
+            const existe = idiomas.some(i => i.id === idiomaActualId);
+            if (!existe) {
+                const predeterminado = idiomas.find(i => i.codigo === IDIOMA_RESPALDO) || idiomas[0];
                 idiomaActualId = predeterminado.id;
             }
 
@@ -456,10 +470,9 @@
         }
 
         try {
-            localStorage.setItem('idioma_preferido', idioma.id);
-
             const client = await obtenerCliente();
 
+            // 1. Primero la base de datos (fuente de verdad para cuentas con sesión)
             if (client && sesionActual) {
                 const { error } = await client
                     .from('usuarios')
@@ -469,6 +482,16 @@
                 if (error) {
                     throw error;
                 }
+
+                // 2. Borrar la caché de preferencia para que la recarga use el idioma nuevo
+                limpiarCachePreferencia(sesionActual.user.id);
+            }
+
+            // 3. Preferencia local para visitantes y respaldo
+            try {
+                localStorage.setItem(IDIOMA_LOCAL_KEY, idioma.id);
+            } catch (e) {
+                console.warn('[Idiomas] No se pudo guardar idioma local:', e);
             }
 
             toast(
