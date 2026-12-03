@@ -1,5 +1,5 @@
 // ================================================================
-// BUSCADOR GLOBAL DEL ECOSISTEMA · v2.4
+// BUSCADOR GLOBAL DEL ECOSISTEMA · v2.5
 // ================================================================
 // Busca personas, grupos y #etiquetas desde la barra de búsqueda.
 //
@@ -12,19 +12,23 @@
 //
 // Usa la función buscar_todo. Si no existe, usa buscar_usuarios.
 //
+// v2.5:
+//  - Botón de micrófono dentro de la barra de búsqueda. Escucha en
+//    español (México) y busca con lo que dijiste. Si el navegador no
+//    tiene reconocimiento de voz, el botón no aparece.
+//  - Sin otros cambios de comportamiento.
+//
 // v2.4:
 //  - Historial de búsquedas guardado en Supabase (tabla
-//    busquedas_recientes), por cuenta. Se ve en cualquier dispositivo
-//    donde inicies sesión.
+//    busquedas_recientes), por cuenta.
 //  - Al enfocar la barra vacía se muestran las búsquedas recientes.
 //  - Se guarda una búsqueda cuando tocas un resultado o una #etiqueta.
 //  - Cada búsqueda se puede quitar con su "×", o borrar todo.
-//  - Sin cambios en la búsqueda, relaciones ni rutas.
 // ================================================================
 (function () {
     'use strict';
 
-    var VERSION = 'v2.4';
+    var VERSION = 'v2.5';
 
     if (window.__buscadorGlobalIniciado) return;
 
@@ -49,6 +53,8 @@
     var RPC_NUEVA = 'buscar_todo';
     var RPC_RESPALDO = 'buscar_usuarios';
 
+    var VOZ_IDIOMA = 'es-MX';
+
     var ETIQUETA_COINCIDENCIA = {
         handle: 'Coincide por @usuario',
         nombre: 'Coincide por nombre',
@@ -66,6 +72,8 @@
 
     var input = null;
     var caja = null;
+    var botonVoz = null;
+    var escuchando = false;
 
     // ------------------------------------------------------------
     // UTILIDADES
@@ -829,6 +837,112 @@
     }
 
     // ------------------------------------------------------------
+    // VOZ (micrófono dentro de la barra)
+    // ------------------------------------------------------------
+    function vozSoportada() {
+        return !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+    }
+
+    function pintarBotonVoz(activo) {
+        if (!botonVoz) return;
+        botonVoz.style.borderColor = activo ? '#d4af37' : 'rgba(255,255,255,.14)';
+        botonVoz.style.color = activo ? '#d4af37' : '#f3f5f7';
+        botonVoz.setAttribute('aria-pressed', activo ? 'true' : 'false');
+    }
+
+    function crearBotonVoz() {
+        if (botonVoz || !input || !vozSoportada()) return;
+
+        var contenedor = input.parentElement;
+        if (!contenedor) return;
+        if (window.getComputedStyle(contenedor).position === 'static') {
+            contenedor.style.position = 'relative';
+        }
+
+        botonVoz = document.createElement('button');
+        botonVoz.type = 'button';
+        botonVoz.id = 'globalSearchVoz';
+        botonVoz.setAttribute('aria-label', 'Buscar con voz');
+        botonVoz.setAttribute('aria-pressed', 'false');
+        botonVoz.style.cssText =
+            'position:absolute;right:10px;top:50%;transform:translateY(-50%);' +
+            'width:40px;height:40px;border-radius:50%;padding:0;cursor:pointer;z-index:2;' +
+            'display:grid;place-items:center;background:#121b25;color:#f3f5f7;' +
+            'border:1px solid rgba(255,255,255,.14);';
+        botonVoz.innerHTML =
+            '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+                '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>' +
+            '</svg>';
+
+        input.style.paddingRight = '56px';
+        botonVoz.addEventListener('click', iniciarVozBusqueda);
+        contenedor.appendChild(botonVoz);
+    }
+
+    function iniciarVozBusqueda() {
+        if (escuchando) return;
+        var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SR) {
+            notificar('Tu navegador no soporta búsqueda por voz.', 'warning');
+            return;
+        }
+
+        var rec;
+        try {
+            rec = new SR();
+        } catch (e) {
+            notificar('No se pudo activar la voz.', 'error');
+            return;
+        }
+
+        rec.lang = VOZ_IDIOMA;
+        rec.interimResults = false;
+        rec.maxAlternatives = 1;
+
+        rec.onstart = function () {
+            escuchando = true;
+            pintarBotonVoz(true);
+            mostrarMensaje('Escuchando… di lo que buscas.');
+        };
+
+        rec.onresult = function (e) {
+            var t = (e.results && e.results[0] && e.results[0][0] && e.results[0][0].transcript) || '';
+            t = String(t).trim();
+            if (!t) {
+                mostrarMensaje('No se entendió. Intenta de nuevo.', '#ff3366');
+                return;
+            }
+            clearTimeout(timer);
+            input.value = t;
+            ejecutarBusqueda(t);
+        };
+
+        rec.onerror = function (e) {
+            var motivo = e && e.error;
+            if (motivo === 'not-allowed' || motivo === 'service-not-allowed') {
+                mostrarMensaje('Permite el uso del micrófono en tu navegador.', '#ff3366');
+            } else if (motivo === 'no-speech') {
+                mostrarMensaje('No se escuchó nada. Intenta de nuevo.', '#ff3366');
+            } else {
+                mostrarMensaje('No se entendió. Intenta de nuevo.', '#ff3366');
+            }
+        };
+
+        rec.onend = function () {
+            escuchando = false;
+            pintarBotonVoz(false);
+        };
+
+        try {
+            rec.start();
+        } catch (e) {
+            escuchando = false;
+            pintarBotonVoz(false);
+            notificar('No se pudo iniciar el micrófono.', 'error');
+        }
+    }
+
+    // ------------------------------------------------------------
     // EVENTOS
     // ------------------------------------------------------------
     function enlazarEventos() {
@@ -891,6 +1005,7 @@
         window.__buscadorGlobalIniciado = true;
         input.setAttribute('data-buscador-version', VERSION);
         enlazarEventos();
+        crearBotonVoz();
         cerrar();
     }
 
