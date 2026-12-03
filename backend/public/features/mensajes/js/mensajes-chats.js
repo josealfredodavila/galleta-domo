@@ -1,48 +1,35 @@
 // ================================================================
-// MENSAJES · CHATS v2.9 · MÓDULO 3 DE 8
+// MENSAJES · CHATS v3.0 · MÓDULO 3 DE 8
 // Ruta: frontend/features/mensajes/js/mensajes-chats.js
+//
+// ACTUALIZACIÓN v3.0 · SILENCIAR Y APODOS
+//  - Silenciar: usa la misma lista que Contactos
+//    (preferencias_usuario.prefs.silenciados). Silenciar aquí también
+//    silencia en Contactos, y viceversa. La fila del chat muestra un
+//    icono de silencio.
+//  - Apodo: tabla apodos_contactos (solo tú lo ves). Reemplaza el nombre
+//    en la lista, en el encabezado del chat y en la información.
+//  - Se quitaron los avisos "próxima versión" de Silenciar y Apodo.
 //
 // ACTUALIZACIÓN v2.9 · CONTACTOS EN LA LISTA DE CHATS
 //  - loadConversations() muestra también los contactos activos que
-//    todavía no tienen mensajes (RPC obtener_contactos_con_estado,
-//    la misma que usa la página Contactos). Se listan después de los
-//    chats con historial y sin duplicados.
+//    todavía no tienen mensajes (RPC obtener_contactos_con_estado).
 //  - Si la RPC de contactos falla, la lista de chats se muestra igual.
-//  - Reproductor de audio en tono negro con contador de duración.
 //
 // ACTUALIZACIÓN v2.8 · FICHA DE CONTACTO Y PRESENCIA REAL
-//  - Separación visual clara entre relación ("Amigos") y presencia
-//    ("En línea" / "Desconectado") en pintarFichaServidor() y CSS.
-//  - Refresco de presencia al cargar la ficha para evitar datos
-//    desfasados al abrir la conversación.
-//
 // ACTUALIZACIÓN v2.7 · INTEGRACIÓN CON MENSAJES-CORE v2.3 (C-PME)
-//  - Horas visibles: metaTexto() usa resumenTiempos() del core para
-//    mostrar envío, entrega y visto con el tiempo transcurrido. Si la
-//    base aún no trae entregado_at / leido_at, usa m.leido como respaldo.
-//  - Reconciliación: registro de mensajes de la conversación activa
-//    (mensajesActivos). Render, append y realtime pasan por
-//    registrarMensaje() -> fusionarMensaje(), que nunca retrocede el
-//    estado ni borra marcas conocidas.
-//  - Lectura por visibilidad real: IntersectionObserver (umbral 50 %,
-//    permanencia 400 ms) marca como leídos solo los mensajes recibidos
-//    que el usuario ve, con la pestaña visible. Agrupa en un solo
-//    UPDATE con .in('id', ...). Ya no se marca todo al abrir.
-//  - Actualización quirúrgica: UPDATE y edición tocan solo el .meta
-//    (y el .bubble si cambió el texto) del .bubblewrap afectado.
-//  - Presencia refrescada cada 20 s con presenciaDePerfil(id), sin
-//    re-renderizar el chat.
-//  - Idempotencia: clientMessageId en sendMessage (reutilizado en
-//    reintentos del mismo texto), uploadFile y enviarNotaVozPreparada.
+//  - Horas visibles, reconciliación, lectura por visibilidad,
+//    actualización quirúrgica del DOM, idempotencia.
 //
 // Se conservan: conversaciones, bloqueo, ficha de contacto, multimedia,
-// notas de voz (v2.4-v2.6), visor de estados (liberarInterfazChat),
-// menú contextual y realtime.
+// notas de voz, visor de estados (liberarInterfazChat), menú contextual,
+// realtime, y stickers (messageHTML).
 // ================================================================
 
 'use strict';
 
 const ICO_ESTRELLA_CHAT = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg>';
+const ICO_SILENCIO_FILA = '<svg class="conv-mute-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.7 3.2A6 6 0 0 1 18 8c0 7 3 9 3 9H6"/><path d="M18 8c0 2.4.4 4.3 1 5.8M3 3l18 18"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>';
 
 let conversationFilter = '';
 let aperturaSecuencia = 0;
@@ -51,6 +38,7 @@ const CHAT_PAGINA_INICIAL = 25;
 const BANDEJA_CACHE_PREFIJO = 'cs_msg_bandeja_v1_';
 const BANDEJA_CACHE_ULTIMO_UID = 'cs_msg_bandeja_ultimo_uid';
 const BANDEJA_CACHE_MAX_FILAS = 60;
+const APODO_MAX = 40;
 
 // ================================================================
 // RECONCILIACIÓN, LECTURA Y PRESENCIA · ESTADO
@@ -75,6 +63,10 @@ const LOTE_LECTURA_MAX = 50;
 /* Presencia */
 let presenciaTimer = null;
 const PRESENCIA_REFRESH_MS = 20000;
+
+/* Silencio y apodos (se cargan con la bandeja) */
+let silenciadosSet = new Set();
+let apodosMap = new Map();
 
 // ================================================================
 // NOTAS DE VOZ · ESTADO
@@ -113,6 +105,83 @@ function etiquetaPreview(tipo, contenido) {
 
 function textoPresencia(p) {
     return p && p.online ? 'En línea' : 'Desconectado';
+}
+
+/* ---------------- Silencio y apodos ---------------- */
+
+/* Nombre que ve el usuario: su apodo si existe, o el nombre real. */
+function nombreMostrado(id, nombre) {
+    const apodo = apodosMap.get(String(id));
+    return apodo || nombre || 'Usuario';
+}
+
+function estaSilenciado(id) {
+    return silenciadosSet.has(String(id));
+}
+
+/* Carga apodos y lista de silenciados. Si falla, se usan los nombres reales. */
+async function cargarApodosYSilencio() {
+    if (!user || !user.id) return;
+    try {
+        const [resAp, resPr] = await Promise.all([
+            db.from('apodos_contactos').select('contacto_id, apodo').eq('usuario_id', user.id),
+            db.from('preferencias_usuario').select('prefs').eq('usuario_id', user.id).maybeSingle()
+        ]);
+        if (!resAp.error && Array.isArray(resAp.data)) {
+            apodosMap = new Map();
+            resAp.data.forEach(a => { if (a && a.contacto_id && a.apodo) apodosMap.set(String(a.contacto_id), a.apodo); });
+        }
+        if (!resPr.error) {
+            const prefs = (resPr.data && resPr.data.prefs) || {};
+            silenciadosSet = new Set(Array.isArray(prefs.silenciados) ? prefs.silenciados.map(String) : []);
+        }
+    } catch (e) {
+        console.warn('[Mensajes] No se cargaron apodos o silencios:', e);
+    }
+}
+
+/* Activa o quita el silencio. Usa la misma lista que Contactos y conserva el resto de las preferencias. */
+async function cambiarSilencio(id, activar) {
+    if (!user || !user.id) return false;
+    try {
+        const { data, error } = await db.from('preferencias_usuario').select('prefs').eq('usuario_id', user.id).maybeSingle();
+        if (error) throw error;
+        const prefs = (data && data.prefs) || {};
+        const set = new Set(Array.isArray(prefs.silenciados) ? prefs.silenciados.map(String) : []);
+        if (activar) set.add(String(id)); else set.delete(String(id));
+        const nuevo = Object.assign({}, prefs, { silenciados: Array.from(set) });
+        const r = await db.from('preferencias_usuario').upsert({ usuario_id: user.id, prefs: nuevo }, { onConflict: 'usuario_id' });
+        if (r.error) throw r.error;
+        silenciadosSet = set;
+        return true;
+    } catch (e) {
+        console.error('[Mensajes] Silencio:', e);
+        return false;
+    }
+}
+
+/* Guarda o borra el apodo de un contacto. Solo lo ve quien lo escribió. */
+async function guardarApodo(contactoId, apodo) {
+    if (!user || !user.id) return false;
+    const limpio = String(apodo || '').trim().slice(0, APODO_MAX);
+    try {
+        if (!limpio) {
+            const r = await db.from('apodos_contactos').delete().eq('usuario_id', user.id).eq('contacto_id', contactoId);
+            if (r.error) throw r.error;
+            apodosMap.delete(String(contactoId));
+        } else {
+            const r = await db.from('apodos_contactos').upsert(
+                { usuario_id: user.id, contacto_id: contactoId, apodo: limpio, updated_at: new Date().toISOString() },
+                { onConflict: 'usuario_id,contacto_id' }
+            );
+            if (r.error) throw r.error;
+            apodosMap.set(String(contactoId), limpio);
+        }
+        return true;
+    } catch (e) {
+        console.error('[Mensajes] Apodo:', e);
+        return false;
+    }
 }
 
 /* ---------------- Bandeja: caché local y render inmediato ---------------- */
@@ -172,14 +241,15 @@ function crearFilaBot() {
 
 function filaConversacion(conv) {
     const otherId = conv.otro_id;
-    const nombre = conv.nombre || 'Usuario';
+    const nombre = nombreMostrado(otherId, conv.nombre || 'Usuario');
     const handle = conv.handle || 'usuario';
     const noLeidos = Number(conv.no_leidos) || 0;
     const preview = etiquetaPreview(conv.ultimo_tipo, conv.ultimo_contenido);
     const hora = conv.ultimo_at ? new Date(conv.ultimo_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+    const silenciado = estaSilenciado(otherId);
 
     const el = document.createElement('div');
-    el.className = 'conv' + (current?.id === otherId ? ' active' : '');
+    el.className = 'conv' + (current?.id === otherId ? ' active' : '') + (silenciado ? ' silenciado' : '');
     el.dataset.id = otherId;
     el.dataset.name = ((nombre || '').toLowerCase() + ' ' + (handle || '').toLowerCase()).trim();
     el.innerHTML = avatar(nombre, conv.avatar_url || null) + `
@@ -189,6 +259,7 @@ function filaConversacion(conv) {
         </div>
         <div class="convtime">
             ${esc(hora)}
+            ${silenciado ? ICO_SILENCIO_FILA : ''}
             ${noLeidos > 0 ? `<span class="badge-unread">${noLeidos > 9 ? '9+' : noLeidos}</span>` : ''}
         </div>`;
     el.onclick = () => openConversation(otherId);
@@ -197,11 +268,12 @@ function filaConversacion(conv) {
 
 function filaContactoSinChat(c) {
     const uid = String(c.contacto_id);
-    const nombre = c.nombre || 'Usuario';
+    const nombre = nombreMostrado(uid, c.nombre || 'Usuario');
     const handle = c.handle || '';
+    const silenciado = estaSilenciado(uid);
 
     const el = document.createElement('div');
-    el.className = 'conv conv-contacto' + (current?.id === uid ? ' active' : '');
+    el.className = 'conv conv-contacto' + (current?.id === uid ? ' active' : '') + (silenciado ? ' silenciado' : '');
     el.dataset.id = uid;
     el.dataset.name = ((nombre || '').toLowerCase() + ' ' + (handle || '').toLowerCase()).trim();
     el.innerHTML = avatar(nombre, c.avatar_url || null) + `
@@ -209,7 +281,7 @@ function filaContactoSinChat(c) {
             <div class="convname">${esc(nombre)}</div>
             <div class="convmsg">${c.online ? 'En línea · Escribe para empezar' : 'Escribe para empezar'}</div>
         </div>
-        <div class="convtime"></div>`;
+        <div class="convtime">${silenciado ? ICO_SILENCIO_FILA : ''}</div>`;
     el.onclick = () => openConversation(uid);
     return el;
 }
@@ -253,7 +325,8 @@ async function loadConversations() {
     try {
         const [resConv, resCont] = await Promise.all([
             consulta(() => db.rpc('listar_conversaciones', { p_limite: 50 })),
-            consulta(() => db.rpc('obtener_contactos_con_estado', { p_usuario_id: user.id }))
+            consulta(() => db.rpc('obtener_contactos_con_estado', { p_usuario_id: user.id })),
+            cargarApodosYSilencio()
         ]);
 
         if (resConv.error) console.error('Error listar_conversaciones:', resConv.error);
@@ -367,7 +440,7 @@ function aplicarEstadoBloqueo(est) {
 
     const composer = $('composer');
     const status = $('chatStatus');
-    const nombre = current.profile?.nombre || 'Usuario';
+    const nombre = nombreMostrado(current.id, current.profile?.nombre || 'Usuario');
     const bloqueado = seguro.yo || seguro.el;
 
     if (composer) {
@@ -443,10 +516,11 @@ function pintarFichaCargando(p, id) {
     const f = asegurarFichaDOM();
     if (!f) return;
     f.dataset.userId = id;
+    const nombre = nombreMostrado(id, p.nombre || 'Usuario');
     f.innerHTML = `
-        ${avatarFichaHTML(p.nombre, p.avatar_url)}
+        ${avatarFichaHTML(nombre, p.avatar_url)}
         <div class="ficha-info">
-            <div class="ficha-nombre">${esc(p.nombre || 'Usuario')}</div>
+            <div class="ficha-nombre">${esc(nombre)}</div>
             ${p.handle ? `<div class="ficha-handle">@${esc(p.handle)}</div>` : ''}
             <div class="ficha-meta"><span class="ficha-rel">Cargando…</span></div>
         </div>`;
@@ -460,11 +534,12 @@ function pintarFichaServidor(d) {
     const tieneEstado = typeof d.online === 'boolean';
     const conexion = tieneEstado ? (d.online ? 'En línea' : 'Desconectado') : '';
     const separador = conexion ? '<span class="ficha-sep" aria-hidden="true">·</span>' : '';
+    const nombre = nombreMostrado(d.id, d.nombre || 'Usuario');
     f.dataset.userId = d.id;
     f.innerHTML = `
-        ${avatarFichaHTML(d.nombre, d.avatar_url)}
+        ${avatarFichaHTML(nombre, d.avatar_url)}
         <div class="ficha-info">
-            <div class="ficha-nombre">${esc(d.nombre || 'Usuario')}</div>
+            <div class="ficha-nombre">${esc(nombre)}</div>
             ${d.handle ? `<div class="ficha-handle">@${esc(d.handle)}</div>` : ''}
             <div class="ficha-meta">
                 <span class="ficha-rel ${rel.clase}">${esc(rel.texto)}</span>
@@ -519,7 +594,7 @@ async function bloquearUsuarioActual() {
     if (!await auth()) return;
 
     const id = current.id;
-    const nombre = current.profile?.nombre || 'este usuario';
+    const nombre = nombreMostrado(id, current.profile?.nombre || 'este usuario');
     const est = await estadoBloqueoCon(id);
 
     if (est.el && !est.yo) {
@@ -849,10 +924,12 @@ async function openConversation(id) {
     const esBot = (id === BOT_ID);
     current = { id, profile: p, bot: esBot, bloqueo: { yo: false, el: false }, ficha: null };
 
-    $('chatName').textContent = p.nombre || 'Usuario';
+    const nombreVisible = esBot ? 'Marquinhos' : nombreMostrado(id, p.nombre || 'Usuario');
+
+    $('chatName').textContent = nombreVisible;
     $('chatAvatar').innerHTML = esBot
         ? ICO_ESTRELLA_CHAT
-        : (p.avatar_url ? `<img src="${esc(p.avatar_url)}" alt="">` : esc((p.nombre || 'U').charAt(0).toUpperCase()));
+        : (p.avatar_url ? `<img src="${esc(p.avatar_url)}" alt="">` : esc(nombreVisible.charAt(0).toUpperCase()));
     $('chatAvatar').className = 'avatar' + (esBot ? ' avatar-bot' : '');
     $('chatStatus').textContent = esBot ? 'IA · Siempre disponible' : textoPresencia(p);
     $('chatStatus').className = 'status' + (!esBot && p.online ? ' online' : '');
@@ -868,7 +945,7 @@ async function openConversation(id) {
     const callBtn = $('videoCall');
     if (callBtn) {
         callBtn.disabled = esBot || !window.__livekitReady;
-        callBtn.title = esBot ? '' : 'Videollamada con ' + (p.nombre || 'usuario');
+        callBtn.title = esBot ? '' : 'Videollamada con ' + nombreVisible;
     }
     const audioBtn = $('audioCall');
     if (audioBtn) audioBtn.disabled = esBot || !window.__livekitReady;
@@ -1121,7 +1198,7 @@ async function markRead(id, force = false) {
 async function deleteConversation() {
     if (!current) { toast('Selecciona una conversación.', 'error'); return; }
     if (!await auth()) return;
-    const nombre = current.bot ? 'Marquinhos' : (current.profile.nombre || 'este usuario');
+    const nombre = current.bot ? 'Marquinhos' : nombreMostrado(current.id, current.profile.nombre || 'este usuario');
     const confirmado = await NeonModal.confirm({
         title: 'Eliminar conversación',
         message: `¿Eliminar TODA la conversación con ${nombre}?\n\nEsta acción no se puede deshacer.`,
@@ -2131,12 +2208,23 @@ function configurarLongPressMensajes() {
 
 /* ---------------- Información del chat ---------------- */
 
+/* Refleja en el botón si el contacto está silenciado. */
+function pintarBotonSilencio() {
+    const btn = $('cpBtnMute');
+    if (!btn || !current || current.bot) return;
+    const activo = estaSilenciado(current.id);
+    const lbl = btn.querySelector('.cp-action-label');
+    if (lbl) lbl.textContent = activo ? 'Silenciado' : 'Silenciar';
+    btn.setAttribute('aria-pressed', activo ? 'true' : 'false');
+    btn.classList.toggle('activo', activo);
+}
+
 function abrirInfoChat() {
     if (!current) {
         toast('Primero abre una conversación.', 'warning');
         return;
     }
-    const nombre = current.bot ? 'Marquinhos' : (current.profile?.nombre || 'Usuario');
+    const nombre = current.bot ? 'Marquinhos' : nombreMostrado(current.id, current.profile?.nombre || 'Usuario');
     const overlay = $('contactProfileOverlay');
     if (!overlay) return;
 
@@ -2161,6 +2249,7 @@ function abrirInfoChat() {
     $('cpBtnMute').hidden = !!current.bot;
     $('cpActionBlock').hidden = !!current.bot;
     $('cpActionDelete').hidden = false;
+    pintarBotonSilencio();
 
     if (!current.bot) aplicarEstadoBloqueo(current.bloqueo || { yo: false, el: false });
 
@@ -2199,6 +2288,63 @@ function verPerfilDelContacto() {
     params.set('id', uid);
 
     window.location.href = '/features/perfil-publico/perfil-publico.html?' + params.toString();
+}
+
+/* Silenciar o quitar silencio del contacto actual. */
+async function alternarSilencioActual() {
+    if (!current || current.bot) return;
+    if (!await auth()) return;
+    const id = current.id;
+    const activar = !estaSilenciado(id);
+    const btn = $('cpBtnMute');
+    if (btn) btn.disabled = true;
+    const ok = await cambiarSilencio(id, activar);
+    if (btn) btn.disabled = false;
+    if (!ok) {
+        toast('No se pudo cambiar el silencio. Intenta de nuevo.', 'error');
+        return;
+    }
+    pintarBotonSilencio();
+    toast(activar ? 'Chat silenciado.' : 'Silencio quitado.', 'success');
+    recargarBandeja();
+}
+
+/* Cambia el apodo del contacto actual. Dejar el campo vacío quita el apodo. */
+async function editarApodoActual() {
+    if (!current || current.bot) return;
+    if (!await auth()) return;
+    const id = current.id;
+    const real = current.profile?.nombre || 'Usuario';
+    const actual = apodosMap.get(String(id)) || '';
+
+    const nuevo = await NeonModal.prompt({
+        title: 'Apodo',
+        message: 'Solo tú verás este nombre. Déjalo vacío para usar el nombre real (' + real + ').',
+        placeholder: 'Escribe un apodo',
+        defaultValue: actual,
+        maxlength: APODO_MAX,
+        confirmText: 'Guardar',
+        cancelText: 'Cancelar'
+    });
+    if (nuevo === null) return;
+
+    const valor = String(nuevo).trim();
+    if (valor === actual) return;
+
+    const ok = await guardarApodo(id, valor);
+    if (!ok) {
+        toast('No se pudo guardar el apodo.', 'error');
+        return;
+    }
+
+    const visible = nombreMostrado(id, real);
+    $('chatName').textContent = visible;
+    $('cpName').textContent = visible;
+    const avatarCp = $('cpAvatar');
+    if (avatarCp && !avatarCp.querySelector('img')) avatarCp.textContent = visible.substring(0, 2).toUpperCase();
+    if (current.ficha && current.ficha.id === id) pintarFichaServidor(current.ficha);
+    toast(valor ? 'Apodo guardado.' : 'Apodo quitado.', 'success');
+    recargarBandeja();
 }
 
 function configurarInfoChat() {
@@ -2243,9 +2389,9 @@ function configurarInfoChat() {
         const b = $('searchChat');
         if (b) b.click();
     });
-    $('cpBtnMute').addEventListener('click', () => toast('Silenciar llegará en una próxima versión.', 'warning'));
+    $('cpBtnMute').addEventListener('click', alternarSilencioActual);
     $('cpActionMarkRead').addEventListener('click', () => toast('Marcado como no leído.', 'success'));
-    $('cpActionNickname').addEventListener('click', () => toast('Apodos llegará en una próxima versión.', 'warning'));
+    $('cpActionNickname').addEventListener('click', editarApodoActual);
     $('cpActionBlock').addEventListener('click', () => bloquearUsuarioActual());
     $('cpActionDelete').addEventListener('click', async () => {
         cerrarInfoChat();
@@ -2730,7 +2876,7 @@ if (document.readyState === 'loading') {
 }
 
 // ================================================================
-// CSS AUTÓNOMO · FICHA DEL CONTACTO (Fase 2)
+// CSS AUTÓNOMO · FICHA DEL CONTACTO (Fase 2) Y SILENCIO
 // ================================================================
 
 (function instalarEstilosFicha() {
@@ -2794,6 +2940,14 @@ if (document.readyState === 'loading') {
             cursor: pointer;
         }
         .ficha-ver:disabled { opacity: .45; cursor: not-allowed; }
+
+        /* Silencio: icono en la fila y estado del botón */
+        .conv-mute-ico {
+            width: 13px; height: 13px; margin-left: 4px; vertical-align: -2px;
+            fill: none; stroke: #8b98a7; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+        }
+        .conv.silenciado .convname { color: #c6cfd9; }
+        #cpBtnMute.activo .cp-action-icon { border-color: rgba(212,175,55,.5) !important; color: #d4af37; }
     `;
     document.head.appendChild(s);
 })();
