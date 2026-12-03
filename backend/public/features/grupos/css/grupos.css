@@ -1,10 +1,10 @@
 /* ================================================================
-   CANALES · grupos.css (v4 · blanco y negro)
+   CANALES · grupos.css (v4.1 · blanco y negro + distintivo de usuario)
    Colores SOLO desde apariencia-global.js v4.1:
    - tema bn-oscuro: fondo #000, texto #fff, grises neutros.
    - tema bn-claro:  fondo #fff, texto #000, grises neutros.
-   Sin colores de acento. Los valores de :root son solo respaldo
-   (si apariencia-global.js no cargó); el tema activo los sobrescribe.
+   Excepción: el distintivo @usuario (grp-post-handle y #userHandleGrupo)
+   conserva los colores de Perfil: texto cian y rayo dorado.
    Las reacciones (❤️ 😂 🥺 💎) conservan sus colores porque vienen de
    reacciones-global.css.
    ================================================================ */
@@ -366,15 +366,28 @@ body {
 .pf-composer-contador.cerca { color: var(--text-secondary); }
 .pf-composer-contador.lleno { color: var(--text-primary); }
 
-/* Avatar y handle del compositor */
+/* Avatar y distintivo del compositor (mismo estilo que Perfil) */
 #userAvatarGrupo { background-size: cover; background-position: center; color: transparent; }
 #userHandleGrupo {
     display: inline-flex; align-items: center; gap: 5px; margin-top: 4px; padding: 2px 10px 2px 9px; border-radius: 999px;
-    color: var(--text-primary) !important; font-weight: 600; font-size: .72rem; letter-spacing: .2px;
-    background: var(--accent-soft); border: 1px solid var(--line-strong);
+    color: #5cc8ff !important; font-weight: 600; font-size: .72rem; letter-spacing: .2px;
+    background: linear-gradient(135deg, rgba(0, 229, 255, .12), rgba(139, 92, 246, .16));
+    border: 1px solid rgba(0, 229, 255, .38); text-shadow: 0 0 8px rgba(0, 229, 255, .5);
+    box-shadow: 0 0 10px rgba(0, 229, 255, .12); animation: grpHandleHalo 2.4s ease-in-out infinite;
 }
-#userHandleGrupo .grp-bolt { display: inline-flex; color: var(--text-primary); }
+#userHandleGrupo .grp-bolt {
+    display: inline-flex; color: #D4AF37; filter: drop-shadow(0 0 4px rgba(212, 175, 55, .7));
+    animation: grpHandleDestello 1.8s steps(2, end) infinite;
+}
 #userHandleGrupo .grp-bolt svg { width: 11px; height: 11px; }
+@keyframes grpHandleHalo {
+    0%, 100% { box-shadow: 0 0 6px rgba(0, 229, 255, .15); }
+    50%      { box-shadow: 0 0 14px rgba(0, 229, 255, .45), 0 0 22px rgba(139, 92, 246, .25); }
+}
+@keyframes grpHandleDestello {
+    0%, 100% { opacity: 1; }
+    50%      { opacity: .35; }
+}
 
 /* ----------------------------------------------------------------
    12. PUBLICACIONES Y MEDIOS
@@ -400,12 +413,14 @@ body {
 .publicacion-card .header .nombre { font-weight: 700; color: var(--text-primary); font-size: 0.95rem; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .publicacion-card .header .fecha { font-size: 0.65rem; color: var(--text-muted); margin-top: 2px; }
 
+/* Distintivo @usuario de cada publicación (mismo estilo que Perfil) */
 .grp-post-handle {
     display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; padding: 1px 8px 1px 6px; border-radius: 999px;
-    color: var(--text-primary) !important; font-weight: 600 !important; font-size: .7rem !important; line-height: 1.5;
-    background: var(--accent-soft) !important; border: 1px solid var(--line-strong) !important; white-space: nowrap;
+    color: #5cc8ff !important; font-weight: 600 !important; font-size: .7rem !important; line-height: 1.5;
+    background: linear-gradient(135deg, rgba(0, 229, 255, .12), rgba(139, 92, 246, .16)) !important;
+    border: 1px solid rgba(0, 229, 255, .35) !important; text-shadow: 0 0 8px rgba(0, 229, 255, .55); white-space: nowrap;
 }
-.grp-post-handle .grp-bolt { display: inline-flex; color: var(--text-primary); }
+.grp-post-handle .grp-bolt { display: inline-flex; color: #D4AF37; filter: drop-shadow(0 0 4px rgba(212, 175, 55, .7)); }
 .grp-post-handle .grp-bolt svg { width: 10px; height: 10px; }
 
 .publicacion-card .contenido { color: var(--text-primary); font-size: 0.9rem; line-height: 1.6; margin-bottom: 12px; }
@@ -904,6 +919,7 @@ input:focus, select:focus, textarea:focus {
    21. ACCESIBILIDAD
    ---------------------------------------------------------------- */
 @media (prefers-reduced-motion: reduce) {
+    #userHandleGrupo, #userHandleGrupo .grp-bolt,
     .live-badge, .grupo-live-container .live-tag .dot {
         animation: none !important;
     }
