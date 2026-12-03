@@ -1,20 +1,19 @@
 /* ============================================
    CSARIEL'S · VER ANUNCIO EN DETALLE
    Ruta: /features/anuncios/ver.css
-   v4 · Imagen completa (sin recortes) + chip
+   v4.1 · Blanco y negro: se eliminó el verde.
+        Imagen completa (sin recortes) y chip
         de Patrocinado integrado en el contenido.
    ============================================ */
 
 :root {
     --gold: #D4AF37;
     --cyan: #00e5ff;
-    --verde: #00e676;
-    --whatsapp: #25D366;
     --danger: #ff3366;
-    --text: #f0f4f8;
-    --muted: #8aa8b8;
+    --text: #ffffff;
+    --muted: #a3a3a3;
     --line: rgba(212, 175, 55, 0.22);
-    --bg: #05080f;
+    --bg: #000000;
 }
 
 * { box-sizing: border-box; }
@@ -57,7 +56,7 @@ html, body {
     margin: 60px auto;
     text-align: center;
     padding: 32px 24px;
-    background: linear-gradient(160deg, rgba(20,40,34,.5), rgba(5,8,15,.9));
+    background: linear-gradient(160deg, rgba(255,255,255,.05), rgba(0,0,0,.9));
     border: 1px solid var(--line);
     border-radius: 20px;
 }
@@ -146,8 +145,8 @@ html, body {
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: var(--verde);
-    box-shadow: 0 0 8px rgba(0,230,118,.9);
+    background: #ffffff;
+    box-shadow: 0 0 8px rgba(255,255,255,.9);
 }
 
 /* ============ TÍTULO ============ */
@@ -167,7 +166,7 @@ html, body {
 .detail-text {
     font-size: 1.05rem;
     line-height: 1.65;
-    color: rgba(240,244,248,.94);
+    color: rgba(255,255,255,.94);
     margin: 0;
     overflow-wrap: anywhere;
 }
@@ -179,8 +178,8 @@ html, body {
     gap: 12px;
     padding: 14px 16px;
     border-radius: 16px;
-    background: linear-gradient(135deg, rgba(0,230,118,.08), rgba(0,200,150,.04));
-    border: 1px solid rgba(0,230,118,.22);
+    background: linear-gradient(135deg, rgba(255,255,255,.07), rgba(255,255,255,.02));
+    border: 1px solid rgba(255,255,255,.22);
 }
 .ubicacion-icon {
     flex: 0 0 36px;
@@ -189,7 +188,7 @@ html, body {
     border-radius: 50%;
     display: grid;
     place-items: center;
-    background: rgba(0,230,118,.12);
+    background: rgba(255,255,255,.1);
     font-size: 1.1rem;
 }
 .ubicacion-info {
@@ -203,7 +202,7 @@ html, body {
     font-weight: 700;
     letter-spacing: .12em;
     text-transform: uppercase;
-    color: rgba(0,230,118,.85);
+    color: rgba(255,255,255,.85);
 }
 .ubicacion-valor {
     font-size: .98rem;
@@ -246,11 +245,11 @@ html, body {
     overflow: hidden;
     display: grid;
     place-items: center;
-    background: linear-gradient(135deg, var(--verde), var(--cyan));
+    background: linear-gradient(135deg, #ffffff, #9ca3af);
     font-family: 'Orbitron', sans-serif;
     font-weight: 900;
     font-size: 1.5rem;
-    color: #062a1a;
+    color: #000000;
 }
 .detail-avatar img {
     width: 100%;
@@ -280,7 +279,7 @@ html, body {
     align-items: center;
     gap: 6px;
     font-size: .84rem;
-    color: rgba(240,244,248,.88);
+    color: rgba(255,255,255,.88);
     margin-top: 4px;
 }
 
@@ -316,11 +315,11 @@ html, body {
 .btn-secondary:active { transform: scale(.97); }
 
 .btn-whatsapp {
-    color: #ffffff;
-    background: linear-gradient(110deg, #25D366, #128C7E);
-    box-shadow: 0 8px 22px rgba(37,211,102,.35);
+    color: #000000;
+    background: #ffffff;
+    box-shadow: 0 8px 22px rgba(255,255,255,.2);
 }
-.btn-whatsapp:hover { filter: brightness(1.06); }
+.btn-whatsapp:hover { filter: brightness(.92); }
 .btn-whatsapp .btn-icon {
     font-size: 1.1rem;
     line-height: 1;
