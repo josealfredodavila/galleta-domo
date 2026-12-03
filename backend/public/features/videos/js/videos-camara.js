@@ -1,15 +1,13 @@
 /* ================================================================
-   CSARIEL'S · VIDEOS · CÁMARA ESTILO TIKTOK v5.6
+   CSARIEL'S · VIDEOS · CÁMARA ESTILO TIKTOK v5.7
    ================================================================
-   Cambios respecto a v5.5:
-   - iniciarFaceMesh() tiene tiempo límite en initialize(); si
-     MediaPipe no responde, la cámara sigue funcionando sin filtros.
-   - obtenerFaceMeshCtor() restaura window.FaceMesh solo si existía
-     un valor previo (antes asignaba undefined).
-   - Se eliminó una regla CSS vacía.
-   - Se mantienen filtros, sonido, modos 15/60 s, grabación y API
-     pública (window.VideosCamara, __csMiniaturaCamara,
-     csCamaraOnVideoGrabado).
+   Cambios respecto a v5.6:
+   - Cada filtro muestra su propio PNG como miniatura (ya no emojis).
+   - Los botones de la derecha, cerrar y sonido usan iconos SVG.
+   - Filtro "Ninguno" con icono SVG propio.
+   - Sin cambios en filtros, sonido, modos 15/60 s, grabación,
+     temporizador ni API pública (window.VideosCamara,
+     __csMiniaturaCamara, csCamaraOnVideoGrabado).
    ================================================================ */
 
 (function () {
@@ -74,7 +72,16 @@
         alien: { partes: [{ src: ASSETS_BASE + '/antenas-alien-1.png', scale: 1.1, offsetX: 0, offsetY: -0.27, ancla: 'ojos' }] }
     };
 
-    // Selectores de la mascota y de cualquier widget flotante ajeno a la cámara
+    // Iconos SVG (sin emojis) para los controles de la interfaz
+    var ICONOS = {
+        cerrar: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+        voltear: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 15.5-6.3L21 8"/><polyline points="21 3 21 8 16 8"/><path d="M21 12a9 9 0 0 1-15.5 6.3L3 16"/><polyline points="3 21 3 16 8 16"/></svg>',
+        temporizador: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><polyline points="12 9 12 13 15 15"/><line x1="10" y1="2" x2="14" y2="2"/></svg>',
+        sonido: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>',
+        notaChica: '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M9 18V5l12-2v13a3 3 0 1 1-2-2.8V7.2L11 8.6V18a3 3 0 1 1-2-2.8z"/></svg>',
+        ninguno: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="5.6" y1="5.6" x2="18.4" y2="18.4"/></svg>'
+    };
+
     var SELECTORES_EXTERNOS = [
         '#marquinhos', '.marquinhos', '.marquinhos-robot',
         '[id*="marquinhos" i]', '[class*="marquinhos" i]',
@@ -84,6 +91,11 @@
     ];
 
     var FACE_STASH_KEY = '__csFaceMeshCtor';
+
+    function miniaturaDeFiltro(id) {
+        var filtro = ASSETS[id];
+        return filtro && filtro.partes && filtro.partes[0] ? filtro.partes[0].src : null;
+    }
 
     var state = {
         stream: null, faceMesh: null, faceMeshListo: false, video: null, canvas: null, ctx: null,
@@ -98,24 +110,24 @@
         audioPistaUrl: null, audioMicFuente: null, audioPistaFuente: null,
         archivoConAudioMezclado: false, avisoFiltrosMostrado: false,
         filtrosDisponibles: [
-            { id: 'ninguno', nombre: 'Ninguno', icono: '🚫' },
-            { id: 'gato', nombre: 'Orejas', icono: '🐱' },
-            { id: 'burro', nombre: 'Burro', icono: '🐴' },
-            { id: 'perro', nombre: 'Perro', icono: '🐶' },
-            { id: 'gafas', nombre: 'Gafas', icono: '🕶️' },
-            { id: 'thug', nombre: 'Thug Life', icono: '😎' },
-            { id: 'corazon', nombre: 'Amor', icono: '💖' },
-            { id: 'bigote', nombre: 'Bigote', icono: '🥸' },
-            { id: 'corona', nombre: 'Corona', icono: '👑' },
-            { id: 'diamante', nombre: 'Diamantes', icono: '💎' },
-            { id: 'angel', nombre: 'Ángel', icono: '👼' },
-            { id: 'diablo', nombre: 'Diablo', icono: '😈' },
-            { id: 'payaso', nombre: 'Payaso', icono: '🤡' },
-            { id: 'charro', nombre: 'Charro', icono: '🤠' },
-            { id: 'vikingo', nombre: 'Vikingo', icono: '🛡️' },
-            { id: 'leon', nombre: 'León', icono: '🦁' },
-            { id: 'mascara', nombre: 'Lucha', icono: '🤼' },
-            { id: 'alien', nombre: 'Alien', icono: '👽' }
+            { id: 'ninguno', nombre: 'Ninguno', miniatura: null },
+            { id: 'gato', nombre: 'Orejas', miniatura: miniaturaDeFiltro('gato') },
+            { id: 'burro', nombre: 'Burro', miniatura: miniaturaDeFiltro('burro') },
+            { id: 'perro', nombre: 'Perro', miniatura: miniaturaDeFiltro('perro') },
+            { id: 'gafas', nombre: 'Gafas', miniatura: miniaturaDeFiltro('gafas') },
+            { id: 'thug', nombre: 'Thug Life', miniatura: miniaturaDeFiltro('thug') },
+            { id: 'corazon', nombre: 'Amor', miniatura: miniaturaDeFiltro('corazon') },
+            { id: 'bigote', nombre: 'Bigote', miniatura: miniaturaDeFiltro('bigote') },
+            { id: 'corona', nombre: 'Corona', miniatura: miniaturaDeFiltro('corona') },
+            { id: 'diamante', nombre: 'Diamantes', miniatura: miniaturaDeFiltro('diamante') },
+            { id: 'angel', nombre: 'Ángel', miniatura: miniaturaDeFiltro('angel') },
+            { id: 'diablo', nombre: 'Diablo', miniatura: miniaturaDeFiltro('diablo') },
+            { id: 'payaso', nombre: 'Payaso', miniatura: miniaturaDeFiltro('payaso') },
+            { id: 'charro', nombre: 'Charro', miniatura: miniaturaDeFiltro('charro') },
+            { id: 'vikingo', nombre: 'Vikingo', miniatura: miniaturaDeFiltro('vikingo') },
+            { id: 'leon', nombre: 'León', miniatura: miniaturaDeFiltro('leon') },
+            { id: 'mascara', nombre: 'Lucha', miniatura: miniaturaDeFiltro('mascara') },
+            { id: 'alien', nombre: 'Alien', miniatura: miniaturaDeFiltro('alien') }
         ]
     };
 
@@ -180,8 +192,6 @@
 
     // ============================================================
     // MEDIAPIPE AISLADO
-    // Carga FaceMesh sin usar window.FaceMesh de otros scripts y
-    // guarda el constructor para reutilizarlo.
     // ============================================================
     async function obtenerFaceMeshCtor() {
         if (window[FACE_STASH_KEY]) return window[FACE_STASH_KEY];
@@ -203,7 +213,6 @@
             } catch (error) {
                 ultimoError = error;
             } finally {
-                // Restaura el global original solo si existía; no deja "undefined" como valor.
                 if (existiaPrevio) {
                     window.FaceMesh = previo;
                 } else {
@@ -400,9 +409,9 @@
                 <canvas id="csCamaraCanvas"></canvas>
 
                 <div class="cs-camara-top">
-                    <button type="button" class="cs-camara-icon-btn" id="csCamaraClose" aria-label="Cerrar">✕</button>
+                    <button type="button" class="cs-camara-icon-btn" id="csCamaraClose" aria-label="Cerrar">${ICONOS.cerrar}</button>
                     <button type="button" class="cs-camara-sound" id="csCamaraSonido">
-                        <span class="cs-camara-sound-ico">♪</span>
+                        <span class="cs-camara-sound-ico">${ICONOS.notaChica}</span>
                         <span id="csCamaraSonidoTxt">Agregar sonido</span>
                     </button>
                     <span class="cs-camara-spacer"></span>
@@ -410,13 +419,13 @@
 
                 <div class="cs-camara-side" id="csCamaraSide">
                     <button type="button" class="cs-camara-side-btn" id="csCamaraFlip" aria-label="Cambiar cámara">
-                        <span class="ico">⟲</span><span class="lbl">Voltear</span>
+                        <span class="ico">${ICONOS.voltear}</span><span class="lbl">Voltear</span>
                     </button>
                     <button type="button" class="cs-camara-side-btn" id="csCamaraTemp" aria-label="Temporizador">
-                        <span class="ico">◷</span><span class="lbl">3 s</span>
+                        <span class="ico">${ICONOS.temporizador}</span><span class="lbl">3 s</span>
                     </button>
                     <button type="button" class="cs-camara-side-btn" id="csCamaraSonido2" aria-label="Sonido">
-                        <span class="ico">♫</span><span class="lbl">Sonido</span>
+                        <span class="ico">${ICONOS.sonido}</span><span class="lbl">Sonido</span>
                     </button>
                 </div>
 
@@ -452,15 +461,16 @@
 
                 .cs-camara-top, .cs-camara-side, .cs-camara-filtros, .cs-camara-controles, .cs-camara-icon-btn, .cs-camara-sound, .cs-camara-side-btn, .cs-camara-modo, .cs-camara-record-btn, .cs-filtro-btn { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
                 .cs-camara-top { position: absolute; top: 0; left: 0; right: 0; padding: max(12px, env(safe-area-inset-top)) 14px 10px; display: flex; align-items: center; gap: 10px; z-index: 30; background: linear-gradient(to bottom, rgba(0,0,0,.55), transparent); pointer-events: auto; }
-                .cs-camara-icon-btn { width: 38px; height: 38px; border-radius: 50%; border: none; color: #fff; font-size: 1.05rem; background: transparent; cursor: pointer; flex-shrink: 0; }
+                .cs-camara-icon-btn { width: 38px; height: 38px; border-radius: 50%; border: none; color: #fff; background: transparent; cursor: pointer; flex-shrink: 0; display: grid; place-items: center; }
                 .cs-camara-sound { flex: 0 1 auto; margin: 0 auto; display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 999px; border: none; color: #fff; background: rgba(0,0,0,.35); font-size: .8rem; font-weight: 600; cursor: pointer; max-width: 70%; }
+                .cs-camara-sound-ico { display: inline-grid; place-items: center; }
                 .cs-camara-sound span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
                 .cs-camara-sound.activo { background: rgba(212,175,55,.9); color: #05080f; }
                 .cs-camara-spacer { width: 38px; flex-shrink: 0; }
 
                 .cs-camara-side { position: absolute; right: 10px; top: 70px; display: flex; flex-direction: column; gap: 18px; align-items: center; z-index: 30; pointer-events: auto; }
                 .cs-camara-side-btn { background: none; border: none; color: #fff; display: flex; flex-direction: column; align-items: center; gap: 3px; cursor: pointer; text-shadow: 0 1px 4px rgba(0,0,0,.7); padding: 4px; }
-                .cs-camara-side-btn .ico { font-size: 1.4rem; line-height: 1; }
+                .cs-camara-side-btn .ico { display: grid; place-items: center; }
                 .cs-camara-side-btn .lbl { font-size: .6rem; font-weight: 600; }
 
                 .cs-camara-timer { position: absolute; top: 60px; left: 50%; transform: translateX(-50%); display: none; font-family: ui-monospace, monospace; font-size: .85rem; padding: 4px 12px; border-radius: 999px; background: rgba(255,51,102,.9); z-index: 16; }
@@ -478,7 +488,9 @@
                 .cs-camara-filtros { position: absolute; left: 0; right: 0; bottom: 8px; display: flex; gap: 10px; padding: 6px 12px; overflow-x: auto; scrollbar-width: none; z-index: 18; }
                 .cs-camara-filtros::-webkit-scrollbar { display: none; }
                 .cs-filtro-btn { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: 3px; background: none; border: none; color: #fff; font-size: .6rem; cursor: pointer; text-shadow: 0 1px 4px rgba(0,0,0,.7); }
-                .cs-filtro-btn .icono { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font-size: 1.25rem; background: rgba(0,0,0,.35); border: 2px solid transparent; }
+                .cs-filtro-btn .icono { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; background: rgba(0,0,0,.35); border: 2px solid transparent; overflow: hidden; }
+                .cs-filtro-btn .icono img { width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; }
+                .cs-filtro-btn .icono svg { color: #fff; }
                 .cs-filtro-btn.activo .icono { border-color: #fff; }
 
                 .cs-camara-controles { position: relative; z-index: 30; background: #000; padding: 8px 0 max(20px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; gap: 14px; }
@@ -552,13 +564,20 @@
         if (lbl) lbl.textContent = CONFIG.COUNTDOWN_SECONDS + ' s';
     }
 
+    function iconoFiltro(filtro) {
+        if (filtro.miniatura) {
+            return '<img src="' + filtro.miniatura + '" alt="" draggable="false" loading="lazy">';
+        }
+        return ICONOS.ninguno;
+    }
+
     function renderizarFiltros() {
         var contenedor = $('csCamaraFiltros');
         if (!contenedor) return;
         contenedor.innerHTML = state.filtrosDisponibles.map(function (filtro) {
             return `
                 <button type="button" class="cs-filtro-btn ${state.filtroActual === filtro.id ? 'activo' : ''}" data-filtro-id="${filtro.id}">
-                    <span class="icono">${filtro.icono}</span>
+                    <span class="icono">${iconoFiltro(filtro)}</span>
                     <span>${filtro.nombre}</span>
                 </button>`;
         }).join('');
