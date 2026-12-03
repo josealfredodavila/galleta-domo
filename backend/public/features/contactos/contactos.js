@@ -1,5 +1,9 @@
 /* ============================================================
-   CSARIEL'S · CONTACTOS · v28.3
+   CSARIEL'S · CONTACTOS · v28.4
+   Cambios v28.4:
+   - Caché local (snapshot en localStorage) para pintar contactos,
+     listas y contadores al instante sin esperar a la red.
+   - Limpieza automática de snapshots al cerrar sesión (SIGNED_OUT).
    Cambios v28.3:
    - Sincronización inmediata de a11y (texto y alto contraste) en
      document.documentElement, localStorage y preferencias_usuario.
@@ -80,6 +84,85 @@
         canjeEnCurso: false,
         vozActiva: false
     };
+
+    /* ---------------- Caché local: pintado inmediato ----------------
+       Guarda la última lista en este dispositivo para mostrarla al instante.
+       La presencia (en línea) no se guarda: siempre viene de la red.
+       Se borra al cerrar sesión. */
+
+    var CLAVE_SNAPSHOT = 'cs_contactos_snapshot_v1_';
+    var CLAVE_ULTIMO_UID = 'cs_contactos_ultimo_uid';
+
+    function leerSnapshot(uid) {
+        try {
+            if (!uid) return null;
+            var raw = localStorage.getItem(CLAVE_SNAPSHOT + uid);
+            if (!raw) return null;
+            var d = JSON.parse(raw);
+            return d && d.uid === uid ? d : null;
+        } catch (e) { return null; }
+    }
+
+    function guardarSnapshot(uid) {
+        try {
+            var perfiles = {};
+            state.perfiles.forEach(function (v, k) {
+                if (v) perfiles[k] = { id: v.id, nombre: v.nombre, handle: v.handle, avatar_url: v.avatar_url, verificado: v.verificado };
+            });
+            localStorage.setItem(CLAVE_SNAPSHOT + uid, JSON.stringify({
+                uid: uid,
+                ts: Date.now(),
+                total: state.total,
+                contactos: state.contactos,
+                recibidas: state.recibidas,
+                enviadas: state.enviadas,
+                bloqueados: state.bloqueados,
+                silenciados: state.silenciados,
+                ocultarEstado: state.ocultarEstado,
+                perfiles: perfiles
+            }));
+            localStorage.setItem(CLAVE_ULTIMO_UID, uid);
+        } catch (e) { /* almacenamiento no disponible: se sigue normal */ }
+    }
+
+    function limpiarSnapshots() {
+        try {
+            Object.keys(localStorage).forEach(function (k) {
+                if (k.indexOf(CLAVE_SNAPSHOT) === 0 || k === CLAVE_ULTIMO_UID) localStorage.removeItem(k);
+            });
+        } catch (e) {}
+    }
+
+    function limpiarEstadoEnMemoria() {
+        state.contactos = [];
+        state.total = 0;
+        state.pagina = 0;
+        state.hayMas = false;
+        state.recibidas = [];
+        state.enviadas = [];
+        state.bloqueados = [];
+        state.silenciados = [];
+        state.idsContactos = new Set();
+        state.perfiles = new Map();
+    }
+
+    function hidratarDesdeSnapshot(snap) {
+        state.total = Number(snap.total) || 0;
+        state.contactos = Array.isArray(snap.contactos) ? snap.contactos : [];
+        state.recibidas = Array.isArray(snap.recibidas) ? snap.recibidas : [];
+        state.enviadas = Array.isArray(snap.enviadas) ? snap.enviadas : [];
+        state.bloqueados = Array.isArray(snap.bloqueados) ? snap.bloqueados : [];
+        state.silenciados = Array.isArray(snap.silenciados) ? snap.silenciados : [];
+        state.ocultarEstado = snap.ocultarEstado === true;
+        state.perfiles = new Map();
+        Object.keys(snap.perfiles || {}).forEach(function (k) {
+            state.perfiles.set(k, Object.assign({ online: false }, snap.perfiles[k]));
+        });
+        state.idsContactos = new Set(state.contactos.map(function (c) { return c.contacto_id; }));
+        state.hayMas = false;
+        actualizarStats();
+        actualizarContadores();
+    }
 
     /* ---------------- Utilidades ---------------- */
 
@@ -366,17 +449,37 @@
 
     async function cargarDatos() {
         var client = sb();
+        if (state.cargando) return;
+
+        /* 1) Pinta lo guardado en este dispositivo, sin esperar la red. */
+        var uidCache = localStorage.getItem(CLAVE_ULTIMO_UID);
+        var snap = leerSnapshot(uidCache);
+        var hidratado = false;
+        if (snap && !state.initialized) {
+            hidratarDesdeSnapshot(snap);
+            hidratado = true;
+            renderLista();
+            emitirListo();
+        }
+
+        /* 2) Sesión y datos frescos desde la red. */
         var s = await getSession();
         if (!client || !s) {
+            if (hidratado) limpiarEstadoEnMemoria();
             pintarVacio('Inicia sesión para ver tus contactos.');
             actualizarStats();
             emitirListo();
             return;
         }
-        if (state.cargando) return;
+
+        if (hidratado && snap.uid !== s.user.id) {
+            limpiarEstadoEnMemoria();
+            hidratado = false;
+        }
+        if (!hidratado) mostrarCargando();
+
         state.cargando = true;
         var uid = s.user.id;
-        mostrarCargando();
 
         try {
             var res = await Promise.all([
@@ -446,15 +549,23 @@
             state.recibidas.forEach(function (x) { ids.push(x.usuario_id); });
             state.enviadas.forEach(function (x) { ids.push(x.contacto_id); });
             state.bloqueados.forEach(function (b) { ids.push(b.bloqueado_id); });
+
+            /* Se reinicia el caché de perfiles para que nombres y presencia vengan frescos de la red. */
+            state.perfiles = new Map();
             await cargarPerfiles(ids);
 
             actualizarStats();
             actualizarContadores();
             renderLista();
+            guardarSnapshot(uid);
             cargarSugerencias();
         } catch (e) {
             console.error('[Contactos] Carga:', detalleError(e));
-            pintarVacio('Error cargando contactos: ' + detalleError(e));
+            if (hidratado) {
+                showToast('Sin conexión. Mostrando datos guardados.', 'warning');
+            } else {
+                pintarVacio('Error cargando contactos: ' + detalleError(e));
+            }
         } finally {
             state.cargando = false;
             state.initialized = true;
@@ -1341,6 +1452,7 @@
                 state.session = session || null;
                 state.sessionExpira = Date.now() + 60000;
                 if (evento === 'SIGNED_OUT') {
+                    limpiarSnapshots();
                     state.contactos = []; state.total = 0; state.pagina = 0; state.hayMas = false;
                     state.recibidas = []; state.enviadas = []; state.bloqueados = [];
                     state.silenciados = []; state.idsContactos.clear();
