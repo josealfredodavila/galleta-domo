@@ -2,15 +2,18 @@
 // SERVICES/PAY/CORE.JS
 // CSARIEL'S PAY - PAYMENT CORE
 // ================================================================
-// Cambios de esta versión:
-//   - Confirmación idempotente: si pay_confirmar_intencion responde
-//     idempotent=true, NO se reporta 'intencion_confirmada', así que
-//     webhooks.js no vuelve a liberar saldo (evita doble liberación).
-//   - Retiros: los webhooks de payout (transfer.outbound.*) cierran el
-//     retiro con retirosService.cerrarRetiro. 'succeeded' -> completed;
-//     'failed'/'rejected' -> failed (devuelve saldo, idempotente).
-//   - Moneda de la intención fija en MXN (el monto siempre es MXN; la
-//     conversión a cripto la hace el proveedor).
+// Versión de la Ronda 4:
+//   - Comisión de plataforma 3.5% solo en cobros SIN pedido_id.
+//     Se calcula en centavos enteros, igual que el CHECK de
+//     pay_intenciones (round(monto * tasa, 2)).
+//   - red_cripto opcional, validada contra el método elegido.
+//   - Confirmación: solo 'intencion_confirmada' cuando la RPC responde
+//     ok=true e idempotent=false. Cancelada o estado no confirmable ->
+//     'requiere_revision' (no libera saldo, no reintenta).
+//   - monto_confirmado = monto NETO (lo que entró a pay_saldos.pendiente_mxn).
+//   - El monto del evento debe coincidir con el monto de la intención.
+//   - Requiere la migración de pay_intenciones/pay_recibos/pay_movimientos
+//     y la nueva pay_confirmar_intencion ANTES de desplegar este archivo.
 // ================================================================
 
 'use strict';
@@ -62,7 +65,7 @@ const retirosService = require('./retiros');
     }
 
     if (faltantes.length > 0) {
-        logger.error('[Pay Core] ❌ Faltan dependencias en services/pay/geo/paises.js:');
+        logger.error('[Pay Core] Faltan dependencias en services/pay/geo/paises.js:');
         faltantes.forEach(f => logger.error(`   - ${f}`));
     }
 })();
@@ -73,8 +76,7 @@ const retirosService = require('./retiros');
 
 const ESTADOS_CUENTA_ACTIVA = ['activa'];
 
-// El monto de una intención siempre está en MXN. Para cripto el proveedor
-// calcula la cantidad en USDT/USDC con su propio tipo de cambio.
+// El monto de una intención siempre está en MXN.
 const MONEDA_INTENCION = 'MXN';
 
 // Se conserva por compatibilidad con otros módulos que lo importen.
@@ -86,6 +88,16 @@ const MONEDA_POR_METODO = {
 };
 
 const EXPIRACION_INTENCION_MS = 30 * 60 * 1000;
+
+// Comisión de plataforma: solo cobros sin pedido_id (chat, locales, P2P, live).
+// Los pedidos de Mercado conservan su lógica de comisiones actual.
+const COMISION_PLATAFORMA_TASA = 0.035;
+
+// Redes cripto válidas para pay_intenciones.red_cripto (igual que el CHECK).
+const REDES_CRIPTO_VALIDAS = [
+    'usdttrc20', 'usdtbsc', 'usdtmatic', 'usdtsol', 'usdterc20',
+    'usdcsol', 'usdcmatic', 'usdcbsc', 'usdc'
+];
 
 // ================================================================
 // HELPERS INTERNOS
@@ -128,6 +140,44 @@ function validarIdempotencyKey(key) {
         return null;
     }
     return limpia;
+}
+
+/**
+ * Comisión en centavos enteros. Mismo redondeo que round(monto * tasa, 2)
+ * de PostgreSQL para montos positivos (medio centavo hacia arriba), así el
+ * CHECK pay_intenciones_comision_coherente nunca falla por diferencias de
+ * punto flotante.
+ *   comisión = floor((centavos * 35 + 500) / 1000)   (tasa 3.5%)
+ */
+function calcularComisionCentavos(montoMxn) {
+    const centavos = Math.round(Number(montoMxn) * 100);
+    const factor = Math.round(COMISION_PLATAFORMA_TASA * 1000); // 35
+    const comisionCentavos = Math.floor((centavos * factor + 500) / 1000);
+    return {
+        centavos: centavos,
+        comision_centavos: comisionCentavos,
+        neto_centavos: centavos - comisionCentavos
+    };
+}
+
+/**
+ * Valida la red cripto contra el método. Un método 'usdt' solo admite
+ * redes usdt*, y 'usdc' solo admite redes usdc*.
+ */
+function validarRedCripto(red, metodo) {
+    if (red === null || red === undefined || red === '') return null;
+
+    const r = String(red).trim().toLowerCase();
+
+    if (!REDES_CRIPTO_VALIDAS.includes(r)) {
+        throw errors.errorMetodoInvalido(red);
+    }
+
+    if (!r.startsWith(metodo)) {
+        throw errors.errorMetodoInvalido(red);
+    }
+
+    return r;
 }
 
 // ================================================================
@@ -300,6 +350,9 @@ function listarMetodosDisponibles(codigoPais) {
 // ================================================================
 // CREAR INTENCIÓN DE COBRO
 // ================================================================
+// datos.pedidoId     -> si viene, NO aplica comisión de plataforma.
+// datos.redCripto    -> opcional, solo para métodos cripto.
+// ================================================================
 
 async function crearIntencion(datos) {
     verificarSupabaseAdmin();
@@ -339,6 +392,8 @@ async function crearIntencion(datos) {
     if (!idempotencyKey) {
         throw errors.errorIdempotencyKeyFaltante();
     }
+
+    const redCripto = validarRedCripto(d.redCripto, metodo);
 
     const { data: cuenta, error: errCuenta } = await supabaseAdmin
         .from('pay_cuentas')
@@ -386,6 +441,22 @@ async function crearIntencion(datos) {
         return existente;
     }
 
+    // ---------- Comisión (solo sin pedido de Mercado) ----------
+    let camposComision = {
+        comision_tasa: null,
+        comision_mxn: null,
+        monto_neto_mxn: null
+    };
+
+    if (!d.pedidoId) {
+        const c = calcularComisionCentavos(monto);
+        camposComision = {
+            comision_tasa: COMISION_PLATAFORMA_TASA,
+            comision_mxn: c.comision_centavos / 100,
+            monto_neto_mxn: c.neto_centavos / 100
+        };
+    }
+
     const publicToken = generarPublicToken();
     const ahora = new Date();
     const expira = new Date(ahora.getTime() + EXPIRACION_INTENCION_MS);
@@ -399,7 +470,7 @@ async function crearIntencion(datos) {
         d.datosExtra && typeof d.datosExtra === 'object' ? d.datosExtra : {}
     );
 
-    const nuevaIntencion = {
+    const nuevaIntencion = Object.assign({
         public_token: publicToken,
         pedido_id: d.pedidoId || null,
         cuenta_receptora_id: d.cuentaReceptoraId,
@@ -412,11 +483,12 @@ async function crearIntencion(datos) {
         idempotency_key: idempotencyKey,
         provider_payment_id: null,
         provider_reference: null,
+        red_cripto: redCripto,
         descripcion: d.descripcion ? String(d.descripcion).slice(0, 500) : null,
         expires_at: expira.toISOString(),
         paid_at: null,
         metadata: metadata
-    };
+    }, camposComision);
 
     const { data: creada, error: errInsert } = await supabaseAdmin
         .from('pay_intenciones')
@@ -443,7 +515,10 @@ async function crearIntencion(datos) {
 
     logger.info(
         `[Pay Core] Intención creada: ${creada.id} ` +
-        `(${metodo}/${proveedor}/${codigoPais}) monto=${monto} ${MONEDA_INTENCION}`
+        `(${metodo}/${proveedor}/${codigoPais}) monto=${monto} ${MONEDA_INTENCION}` +
+        (camposComision.comision_mxn !== null
+            ? ` comision=${camposComision.comision_mxn} neto=${camposComision.monto_neto_mxn}`
+            : ' sin_comision(pedido)')
     );
 
     return creada;
@@ -571,8 +646,6 @@ async function procesarWebhook(proveedor, req) {
     }
 
     // Evento ya procesado con éxito: no se vuelve a ejecutar nada.
-    // Si está insertado pero sin procesar (reintento tras un fallo o
-    // entrega concurrente), se procesa de nuevo: las RPC son idempotentes.
     if (registro && registro.insertado === false && registro.duplicado === true && registro.procesado === true) {
         logger.info(`[Pay Core] Webhook duplicado ignorado: ${proveedor}/${resultado.event_id}`);
         return {
@@ -591,7 +664,7 @@ async function procesarWebhook(proveedor, req) {
         if (resultado.accion === 'confirmar_intencion' && resultado.intencion_id) {
             const { data: intencion, error: errInt } = await supabaseAdmin
                 .from('pay_intenciones')
-                .select('id, estado, proveedor, cuenta_receptora_id, monto')
+                .select('id, estado, proveedor, cuenta_receptora_id, monto, comision_mxn, monto_neto_mxn')
                 .eq('id', resultado.intencion_id)
                 .maybeSingle();
 
@@ -601,7 +674,7 @@ async function procesarWebhook(proveedor, req) {
 
             if (!intencion) {
                 logger.warn(`[Pay Core] Webhook apunta a intención inexistente: ${resultado.intencion_id}`);
-                await marcarWebhookProcesado(proveedor, resultado.event_id, null);
+                await marcarWebhookProcesado(proveedor, resultado.event_id, 'intencion_inexistente');
                 return {
                     status: 'ignorado',
                     motivo: 'intencion_inexistente',
@@ -617,6 +690,26 @@ async function procesarWebhook(proveedor, req) {
                     motivo: 'intencion_ya_pagada',
                     intencion_id: resultado.intencion_id
                 };
+            }
+
+            // Monto del evento debe coincidir con el de la intención (en centavos).
+            if (resultado.monto_mxn_evento !== null && resultado.monto_mxn_evento !== undefined) {
+                const centavosEvento = Math.round(Number(resultado.monto_mxn_evento) * 100);
+                const centavosIntencion = Math.round(Number(intencion.monto) * 100);
+
+                if (!Number.isFinite(centavosEvento) || centavosEvento !== centavosIntencion) {
+                    logger.error(
+                        `[Pay Core] Monto del evento no coincide: intención=${intencion.id} ` +
+                        `esperado=${intencion.monto} recibido=${resultado.monto_mxn_evento}`
+                    );
+                    await marcarWebhookProcesado(proveedor, resultado.event_id, 'MONTO_NO_COINCIDE');
+                    return {
+                        status: 'requiere_revision',
+                        motivo: 'monto_no_coincide',
+                        intencion_id: intencion.id,
+                        event_id: resultado.event_id
+                    };
+                }
             }
 
             const { data: rpcData, error: errConf } = await supabaseAdmin.rpc(
@@ -637,9 +730,26 @@ async function procesarWebhook(proveedor, req) {
                 throw new errors.ErrorInterno('ERROR_CONFIRMANDO_INTENCION', errConf.message);
             }
 
-            if (rpcData && rpcData.idempotent === true) {
-                // Otra entrega ya confirmó esta intención dentro del lock de la RPC.
-                // NO se reporta 'intencion_confirmada': así webhooks.js no libera saldo otra vez.
+            // La RPC no confirmó: cancelada o en estado no confirmable.
+            // No se libera saldo. Queda marcado para revisión manual.
+            if (!rpcData || rpcData.ok !== true) {
+                const motivo = (rpcData && rpcData.motivo) || 'RESPUESTA_INVALIDA';
+                logger.error(
+                    `[Pay Core] Pago recibido pero la intención no es confirmable: ` +
+                    `intención=${resultado.intencion_id} motivo=${motivo} ` +
+                    `estado=${rpcData && rpcData.estado} tx=${resultado.provider_transaction_id}`
+                );
+                await marcarWebhookProcesado(proveedor, resultado.event_id, motivo);
+                return {
+                    status: 'requiere_revision',
+                    motivo: motivo,
+                    intencion_id: resultado.intencion_id,
+                    event_id: resultado.event_id
+                };
+            }
+
+            if (rpcData.idempotent === true) {
+                // Otra entrega ya confirmó esta intención. NO se libera saldo otra vez.
                 accionEjecutada = 'intencion_ya_confirmada';
                 logger.info(
                     `[Pay Core] Confirmación idempotente, no se libera saldo de nuevo: ` +
@@ -647,21 +757,16 @@ async function procesarWebhook(proveedor, req) {
                 );
             } else {
                 accionEjecutada = 'intencion_confirmada';
-
-                const { data: intencionActualizada } = await supabaseAdmin
-                    .from('pay_intenciones')
-                    .select('id, cuenta_receptora_id, monto, paid_at')
-                    .eq('id', resultado.intencion_id)
-                    .maybeSingle();
-
-                const fuente = intencionActualizada || intencion;
-                cuentaReceptoraId = fuente.cuenta_receptora_id;
-                montoConfirmado = Number(fuente.monto) || null;
+                cuentaReceptoraId = intencion.cuenta_receptora_id;
+                // Monto NETO: lo que entró a pendiente_mxn (ya descontada la comisión).
+                montoConfirmado = Number(rpcData.monto_neto_mxn);
 
                 logger.info(
                     `[Pay Core] Intención confirmada: ${resultado.intencion_id} ` +
                     `(${proveedor}/${resultado.provider_transaction_id || 'sin_tx_id'}) ` +
-                    `cuenta=${cuentaReceptoraId} monto=${montoConfirmado} ${MONEDA_INTENCION}`
+                    `cuenta=${cuentaReceptoraId} bruto=${intencion.monto} ` +
+                    `comision=${rpcData.comision_mxn} neto=${montoConfirmado} MXN ` +
+                    `folio=${rpcData.folio || 'n/a'}`
                 );
             }
 
@@ -771,6 +876,8 @@ module.exports = {
     crearIntencion: crearIntencion,
     obtenerIntencionPorTokenPublico: obtenerIntencionPorTokenPublico,
     procesarWebhook: procesarWebhook,
+    calcularComisionCentavos: calcularComisionCentavos,
     MONEDA_POR_METODO: MONEDA_POR_METODO,
-    EXPIRACION_INTENCION_MS: EXPIRACION_INTENCION_MS
+    EXPIRACION_INTENCION_MS: EXPIRACION_INTENCION_MS,
+    COMISION_PLATAFORMA_TASA: COMISION_PLATAFORMA_TASA
 };
