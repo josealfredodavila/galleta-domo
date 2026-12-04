@@ -3,15 +3,12 @@
      Checkout / Confirmar pedido
      Ruta: /features/mercado/checkout.html
 
-     v3.3:
-     - Valida que el carrito pertenezca a la sesión activa
-       (mercado_carrito_owner_v1 contra sessionUser.id):
-         · al preparar el checkout
-         · justo antes de llamar a POST /api/mercado/pedidos
-     - Si el carrito es de otra cuenta, se limpia y no se envía nada.
-     - Antes de enviar se vuelve a leer el carrito desde localStorage,
-       así el pedido sale de lo verificado.
-     - Se mantienen GPS, tipo de entrega, método de pago, borrador y traducciones.
+     v3.4:
+     - Si el pedido es en USDT y el servidor devuelve `pago`, se muestra
+       un visor con dirección, monto en USDT, red y vigencia. Se puede copiar.
+     - Si `pago` viene null, el flujo es el de siempre.
+     - El selector de cripto solo ofrece USDT (el servidor acepta usdt).
+     - Carrito verificado contra la sesión (mercado_carrito_owner_v1).
      ================================================================ -->
 <!DOCTYPE html>
 <html lang="es">
@@ -427,6 +424,76 @@
         .aviso-bloqueo.hidden { display: none; }
         .aviso-bloqueo .simbolo { font-family: 'Orbitron', monospace; }
 
+        /* ---------- Visor de pago USDT ---------- */
+        .pago-cripto {
+            border: 1px solid rgba(0,229,255,0.35);
+            background: rgba(0,229,255,0.05);
+        }
+        .pago-cripto .pc-monto {
+            text-align: center;
+            font-family: 'Orbitron', monospace;
+            font-size: 1.4rem;
+            font-weight: 700;
+            color: var(--cyan);
+            margin-bottom: 4px;
+        }
+        .pago-cripto .pc-equiv {
+            text-align: center;
+            font-size: 0.7rem;
+            color: var(--text-muted);
+            margin-bottom: 14px;
+        }
+        .pago-cripto .pc-campo {
+            margin-bottom: 12px;
+        }
+        .pago-cripto .pc-lbl {
+            font-size: 0.6rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 4px;
+        }
+        .pago-cripto .pc-valor {
+            background: rgba(0,0,0,0.4);
+            border: 1px solid var(--glass-border);
+            border-radius: 10px;
+            padding: 10px 12px;
+            font-size: 0.72rem;
+            color: var(--text-primary);
+            word-break: break-all;
+            font-family: 'Inter', monospace;
+        }
+        .pago-cripto .pc-btn-copiar {
+            width: 100%;
+            margin-top: 6px;
+            padding: 10px;
+            background: transparent;
+            border: 1px solid var(--cyan);
+            color: var(--cyan);
+            border-radius: 20px;
+            font-family: 'Orbitron', monospace;
+            font-size: 0.68rem;
+            font-weight: 700;
+            cursor: pointer;
+            transition: var(--transition);
+        }
+        .pago-cripto .pc-btn-copiar:hover { background: rgba(0,229,255,0.1); }
+        .pago-cripto .pc-aviso {
+            font-size: 0.66rem;
+            color: var(--text-secondary);
+            line-height: 1.5;
+            margin-top: 10px;
+        }
+        .pago-cripto .pc-aviso strong { color: var(--warning); }
+        .pago-cripto .pc-vence {
+            text-align: center;
+            font-size: 0.66rem;
+            color: var(--text-muted);
+            margin-top: 10px;
+            font-family: 'Orbitron', monospace;
+        }
+        .pago-cripto .pc-vence.vencido { color: var(--danger); }
+
         .loading-state { text-align: center; padding: 60px 20px; color: var(--text-muted); }
         .loading-state .spinner {
             width: 40px; height: 40px;
@@ -632,11 +699,12 @@
     var procesando = false;
     var gruposTiendas = {};
     var aplicandoTraduccion = false;
+    var pagoCripto = null;
+    var pagoCriptoTimer = null;
     var borradorForm = {
         direccion: '',
         telefono: '',
         notas: '',
-        cripto: 'usdttrc20',
         telefonoAutocompletado: false
     };
 
@@ -760,24 +828,20 @@
         var dirEl = document.getElementById('inputDireccion');
         var telEl = document.getElementById('inputTelefono');
         var notasEl = document.getElementById('inputNotas');
-        var criptoEl = document.getElementById('inputCripto');
 
         if (dirEl) borradorForm.direccion = dirEl.value;
         if (telEl) borradorForm.telefono = telEl.value;
         if (notasEl) borradorForm.notas = notasEl.value;
-        if (criptoEl) borradorForm.cripto = criptoEl.value;
     }
 
     function restaurarBorradorYEstadoGPS() {
         var dirEl = document.getElementById('inputDireccion');
         var telEl = document.getElementById('inputTelefono');
         var notasEl = document.getElementById('inputNotas');
-        var criptoEl = document.getElementById('inputCripto');
 
         if (dirEl && borradorForm.direccion) dirEl.value = borradorForm.direccion;
         if (telEl && borradorForm.telefono) telEl.value = borradorForm.telefono;
         if (notasEl && borradorForm.notas) notasEl.value = borradorForm.notas;
-        if (criptoEl && borradorForm.cripto) criptoEl.value = borradorForm.cripto;
 
         if (tipoEntrega === 'delivery' && coordenadas.lat !== null && coordenadas.lng !== null) {
             var btn = document.getElementById('btnGPS');
@@ -957,6 +1021,15 @@
 
         var html = '';
 
+        /* Visor de pago cripto: si ya hay un pedido pagable en memoria,
+           se vuelve a mostrar en lugar de rehacer el checkout. */
+        if (pagoCripto) {
+            container.innerHTML = renderVisorPagoCripto(pagoCripto);
+            aplicarTraduccionesSeguras(container);
+            iniciarTemporizadorPago();
+            return;
+        }
+
         html += '<div class="seccion-card">' +
             '<h2><span class="simbolo">◈</span> <span data-clave="mercado_tipo_entrega">Tipo de entrega</span></h2>' +
             '<div class="tipo-entrega-toggle">' +
@@ -1064,14 +1137,8 @@
             '</div>' +
             (metodoPago === 'cripto' ?
                 '<div class="form-group" style="margin-top:14px; margin-bottom:0;">' +
-                    '<label>Criptomoneda <span class="required">*</span></label>' +
-                    '<select id="inputCripto">' +
-                        '<option value="usdttrc20">◆ USDT (TRC20) — Recomendado</option>' +
-                        '<option value="usdc">◇ USDC (ERC20)</option>' +
-                        '<option value="btc">◆ Bitcoin (BTC)</option>' +
-                        '<option value="eth">◇ Ethereum (ETH)</option>' +
-                    '</select>' +
-                    '<div class="helper">Serás redirigido a una pasarela de pago al confirmar</div>' +
+                    '<label>Criptomoneda</label>' +
+                    '<div class="helper" style="margin-bottom:8px;">◆ USDT (TRC20). Al confirmar verás la dirección y el monto exacto para pagar.</div>' +
                 '</div>' : ''
             ) +
         '</div>';
@@ -1086,6 +1153,92 @@
         aplicarTraduccionesSeguras(container);
 
         actualizarEstadoBotonConfirmar();
+    }
+
+    /* ---------- Visor de pago USDT ---------- */
+
+    function renderVisorPagoCripto(pago) {
+        var expira = pago.expires_at ? new Date(pago.expires_at) : null;
+        var vencido = expira && expira.getTime() < Date.now();
+
+        return '<div class="seccion-card pago-cripto">' +
+            '<h2><span class="simbolo">✦</span> Paga con USDT</h2>' +
+
+            '<div class="pc-monto">' + escapeHTML(pago.pay_amount) + ' USDT</div>' +
+            '<div class="pc-equiv">Equivale a ' + formatearPrecio(pago.monto_mxn) + ' MXN</div>' +
+
+            '<div class="pc-campo">' +
+                '<div class="pc-lbl">Dirección de pago</div>' +
+                '<div class="pc-valor" id="pcDireccion">' + escapeHTML(pago.pay_address) + '</div>' +
+                '<button type="button" class="pc-btn-copiar" onclick="copiarTexto(\'pcDireccion\', \'Dirección copiada\')">' +
+                    '<span class="simbolo">◈</span> Copiar dirección' +
+                '</button>' +
+            '</div>' +
+
+            '<div class="pc-campo">' +
+                '<div class="pc-lbl">Monto exacto</div>' +
+                '<div class="pc-valor" id="pcMonto">' + escapeHTML(pago.pay_amount) + '</div>' +
+                '<button type="button" class="pc-btn-copiar" onclick="copiarTexto(\'pcMonto\', \'Monto copiado\')">' +
+                    '<span class="simbolo">◈</span> Copiar monto' +
+                '</button>' +
+            '</div>' +
+
+            '<div class="pc-campo">' +
+                '<div class="pc-lbl">Red</div>' +
+                '<div class="pc-valor">' + escapeHTML(pago.pay_currency || 'usdttrc20') + '</div>' +
+            '</div>' +
+
+            '<div class="pc-aviso">' +
+                '<strong>Envía exactamente ese monto por la red indicada.</strong> ' +
+                'Enviar por otra red o un monto distinto puede hacer que el pago no se reconozca. ' +
+                'Tu pedido se confirma automáticamente cuando la red lo registre.' +
+            '</div>' +
+
+            '<div class="pc-vence ' + (vencido ? 'vencido' : '') + '" id="pcVence">' +
+                (expira ? (vencido ? 'Este pago venció. Vuelve al carrito para intentarlo de nuevo.' : 'Válido hasta ' + expira.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })) : '') +
+            '</div>' +
+
+            '<a href="/features/mercado/mis-pedidos.html" class="btn-confirmar" style="text-decoration:none;">' +
+                '<span class="simbolo">◆</span> Ver mis pedidos' +
+            '</a>' +
+        '</div>';
+    }
+
+    function iniciarTemporizadorPago() {
+        if (pagoCriptoTimer) clearInterval(pagoCriptoTimer);
+        if (!pagoCripto || !pagoCripto.expires_at) return;
+        pagoCriptoTimer = setInterval(function () {
+            var el = document.getElementById('pcVence');
+            if (!el || !pagoCripto) return;
+            var expira = new Date(pagoCripto.expires_at);
+            if (expira.getTime() < Date.now()) {
+                el.className = 'pc-vence vencido';
+                el.textContent = 'Este pago venció. Vuelve al carrito para intentarlo de nuevo.';
+                clearInterval(pagoCriptoTimer);
+            }
+        }, 15000);
+    }
+
+    async function copiarTexto(idElemento, mensaje) {
+        var el = document.getElementById(idElemento);
+        if (!el) return;
+        var texto = el.textContent || '';
+        try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                await navigator.clipboard.writeText(texto);
+            } else {
+                var rango = document.createRange();
+                rango.selectNodeContents(el);
+                var sel = window.getSelection();
+                sel.removeAllRanges();
+                sel.addRange(rango);
+                document.execCommand('copy');
+                sel.removeAllRanges();
+            }
+            showToast('◈ ' + mensaje, 'success');
+        } catch (e) {
+            showToast('✶ No se pudo copiar. Selecciona el texto y cópialo.', 'warning');
+        }
     }
 
     function obtenerTextoEnvio() {
@@ -1240,7 +1393,6 @@
             var tel = document.getElementById('inputTelefono');
             var dir = document.getElementById('inputDireccion');
             var notas = document.getElementById('inputNotas');
-            var cripto = document.getElementById('inputCripto');
 
             if (!borradorForm.telefonoAutocompletado) {
                 var u = await sb
@@ -1271,11 +1423,6 @@
             if (notas) {
                 notas.addEventListener('input', function () {
                     borradorForm.notas = notas.value;
-                });
-            }
-            if (cripto) {
-                cripto.addEventListener('change', function () {
-                    borradorForm.cripto = cripto.value;
                 });
             }
 
@@ -1476,6 +1623,7 @@
             reconstruirGrupos();
 
             var pedidosCreados = [];
+            var pagoRecibido = null;
             var tiendasIds = Object.keys(gruposTiendas);
 
             for (var i = 0; i < tiendasIds.length; i++) {
@@ -1509,9 +1657,25 @@
                     throw new Error(json.error || 'No se pudo crear el pedido');
                 }
                 pedidosCreados.push(json.pedido);
+
+                /* Solo un pedido en USDT puede traer `pago`. Si hay varios
+                   pedidos, el visor muestra el primero que lo traiga. */
+                if (json.pago && !pagoRecibido) {
+                    pagoRecibido = json.pago;
+                }
             }
 
             guardarCarrito([]);
+
+            /* Pedido en USDT: se muestra el visor de pago en lugar de redirigir. */
+            if (pagoRecibido) {
+                pagoCripto = pagoRecibido;
+                showToast('✦ Pedido creado. Realiza el pago en USDT.', 'success');
+                renderCheckout(false, false);
+                procesando = false;
+                return;
+            }
+
             showToast('✦ ¡Pedido' + (pedidosCreados.length > 1 ? 's' : '') + ' confirmado' + (pedidosCreados.length > 1 ? 's' : '') + '!', 'success');
 
             setTimeout(function () {
@@ -1568,6 +1732,10 @@
             clearTimeout(gpsTimeoutId);
             gpsTimeoutId = null;
         }
+        if (pagoCriptoTimer) {
+            clearInterval(pagoCriptoTimer);
+            pagoCriptoTimer = null;
+        }
     });
 
     window.verTokens = verTokens;
@@ -1576,6 +1744,7 @@
     window.cambiarMetodoPago = cambiarMetodoPago;
     window.capturarUbicacion = capturarUbicacion;
     window.confirmarPedido = confirmarPedido;
+    window.copiarTexto = copiarTexto;
     </script>
 </body>
 </html>
