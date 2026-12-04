@@ -1,21 +1,19 @@
 // ================================================================
 // ROUTES/PAY/WEBHOOKS.JS
-// CSARIEL'S PAY - ROUTER DE WEBHOOKS CON LIBERACIÓN
+// CSARIEL'S PAY - ROUTER DE WEBHOOKS CON LIBERACIÓN POR REGLA
 // ================================================================
 // Endpoints:
 //   POST /api/pay/webhooks/stripe
 //   POST /api/pay/webhooks/fintoc
 //   POST /api/pay/webhooks/nowpayments
 //
-// Versión de la Ronda 4:
-//   - Libera saldo SOLO cuando core responde accion 'intencion_confirmada'
-//     (primera confirmación). Se libera el monto NETO.
-//   - 'requiere_revision' (cancelada, monto distinto, no confirmable):
-//     200, sin liberar saldo, sin reintentos. Queda en pay_webhook_events.
-//   - Errores tipados: reintentable -> 500, permanente -> 200 noRetry.
-//     Sin tipo conocido -> 500 (el proveedor reintenta).
-//   - Si la liberación falla después de confirmar, NO se reintenta
-//     automáticamente (evita liberar dos veces). Se registra como crítico.
+// Regla de liberación (Ronda 6):
+//   - Cobro SIN pedido_id (chat, locales, P2P, live): se libera el
+//     NETO de pendiente a disponible al confirmar.
+//   - Cobro CON pedido_id (Mercado): NO se libera. El saldo queda en
+//     pendiente_mxn hasta la regla de entrega del pedido (pendiente).
+//   - 'requiere_revision': 200, sin liberar, sin reintentos.
+//   - Errores tipados: reintentable -> 500; permanente -> 200 noRetry.
 // ================================================================
 
 'use strict';
@@ -43,6 +41,16 @@ try {
         `[Pay Webhook] No se pudo cargar config/supabase: ${err.message}. ` +
         'La liberación automática de saldo NO funcionará.'
     );
+}
+
+// ================================================================
+// REGLA: ¿se libera de inmediato este cobro?
+// ================================================================
+
+function debeLiberarseAlConfirmar(resultado) {
+    return resultado.accion === 'intencion_confirmada' &&
+           !!resultado.intencion_id &&
+           !resultado.pedido_id;
 }
 
 // ================================================================
@@ -120,20 +128,24 @@ async function manejarWebhook(proveedor, req, res) {
             });
         }
 
-        // ---------- Liberación: solo en la primera confirmación ----------
+        // ---------- Liberación según la regla de pedido_id ----------
         let liberacion = null;
 
-        if (
-            resultado.status === 'ok' &&
-            resultado.accion === 'intencion_confirmada' &&
-            resultado.intencion_id
-        ) {
-            liberacion = await liberarSaldoDeIntencion(resultado);
+        if (resultado.status === 'ok' && resultado.accion === 'intencion_confirmada') {
+            if (debeLiberarseAlConfirmar(resultado)) {
+                liberacion = await liberarSaldoDeIntencion(resultado);
 
-            if (!liberacion.ok) {
-                logger.error(
-                    `${logTag} Pago confirmado pero saldo NO liberado. Revisión manual. ` +
-                    `intencion=${resultado.intencion_id} motivo=${liberacion.motivo}`
+                if (!liberacion.ok) {
+                    logger.error(
+                        `${logTag} Pago confirmado pero saldo NO liberado. Revisión manual. ` +
+                        `intencion=${resultado.intencion_id} motivo=${liberacion.motivo}`
+                    );
+                }
+            } else {
+                liberacion = { ok: false, motivo: 'retenido_por_pedido' };
+                logger.info(
+                    `${logTag} Cobro con pedido ${resultado.pedido_id}: saldo retenido en pendiente ` +
+                    `(intencion=${resultado.intencion_id}, neto=${resultado.monto_confirmado})`
                 );
             }
         }
@@ -149,7 +161,9 @@ async function manejarWebhook(proveedor, req, res) {
                 status: 'ok',
                 proveedor: proveedor,
                 event_id: resultado.event_id || null,
-                liberacion: liberacion ? liberacion.ok : null
+                liberacion: liberacion
+                    ? (liberacion.ok ? 'liberado' : liberacion.motivo)
+                    : null
             });
         }
 
@@ -222,7 +236,6 @@ async function manejarWebhook(proveedor, req, res) {
             });
         }
 
-        // Error tipado del Core: reintentable explícito -> 500; permanente -> 200 noRetry.
         if (err && typeof err.reintentable === 'boolean') {
             logger.error(
                 `${logTag} ${err.reintentable ? 'REINTENTABLE' : 'PERMANENTE'} (${duracion}ms) ` +
