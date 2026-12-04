@@ -2,18 +2,18 @@
 // SERVICES/PAY/CORE.JS
 // CSARIEL'S PAY - PAYMENT CORE
 // ================================================================
-// Versión de la Ronda 4:
-//   - Comisión de plataforma 3.5% solo en cobros SIN pedido_id.
-//     Se calcula en centavos enteros, igual que el CHECK de
-//     pay_intenciones (round(monto * tasa, 2)).
+// Versión de la Ronda 6:
+//   - procesarWebhook devuelve pedido_id, monto_bruto_mxn, comision_mxn
+//     y folio del cobro confirmado. El router decide con pedido_id si
+//     libera el saldo o lo deja retenido.
+//   - Comisión de plataforma 3.5% solo en cobros SIN pedido_id, calculada
+//     en centavos enteros (igual que el CHECK de pay_intenciones).
 //   - red_cripto opcional, validada contra el método elegido.
 //   - Confirmación: solo 'intencion_confirmada' cuando la RPC responde
-//     ok=true e idempotent=false. Cancelada o estado no confirmable ->
-//     'requiere_revision' (no libera saldo, no reintenta).
-//   - monto_confirmado = monto NETO (lo que entró a pay_saldos.pendiente_mxn).
-//   - El monto del evento debe coincidir con el monto de la intención.
-//   - Requiere la migración de pay_intenciones/pay_recibos/pay_movimientos
-//     y la nueva pay_confirmar_intencion ANTES de desplegar este archivo.
+//     ok=true e idempotent=false. Cancelada o no confirmable ->
+//     'requiere_revision' (no libera saldo).
+//   - monto_confirmado = monto NETO (lo que entró a pendiente_mxn).
+//   - El monto del evento debe coincidir con el de la intención.
 // ================================================================
 
 'use strict';
@@ -144,9 +144,7 @@ function validarIdempotencyKey(key) {
 
 /**
  * Comisión en centavos enteros. Mismo redondeo que round(monto * tasa, 2)
- * de PostgreSQL para montos positivos (medio centavo hacia arriba), así el
- * CHECK pay_intenciones_comision_coherente nunca falla por diferencias de
- * punto flotante.
+ * de PostgreSQL para montos positivos (medio centavo hacia arriba).
  *   comisión = floor((centavos * 35 + 500) / 1000)   (tasa 3.5%)
  */
 function calcularComisionCentavos(montoMxn) {
@@ -161,8 +159,8 @@ function calcularComisionCentavos(montoMxn) {
 }
 
 /**
- * Valida la red cripto contra el método. Un método 'usdt' solo admite
- * redes usdt*, y 'usdc' solo admite redes usdc*.
+ * Valida la red cripto contra el método. 'usdt' solo admite redes usdt*,
+ * y 'usdc' solo admite redes usdc*.
  */
 function validarRedCripto(red, metodo) {
     if (red === null || red === undefined || red === '') return null;
@@ -350,8 +348,8 @@ function listarMetodosDisponibles(codigoPais) {
 // ================================================================
 // CREAR INTENCIÓN DE COBRO
 // ================================================================
-// datos.pedidoId     -> si viene, NO aplica comisión de plataforma.
-// datos.redCripto    -> opcional, solo para métodos cripto.
+// datos.pedidoId  -> si viene, NO aplica comisión de plataforma.
+// datos.redCripto -> opcional, solo para métodos cripto.
 // ================================================================
 
 async function crearIntencion(datos) {
@@ -590,6 +588,11 @@ async function obtenerIntencionPorTokenPublico(publicToken) {
 // ================================================================
 // PROCESAR WEBHOOK
 // ================================================================
+// Resultado status 'ok' (accion 'intencion_confirmada'):
+//   intencion_id, pedido_id, cuenta_receptora_id,
+//   monto_confirmado (NETO), monto_bruto_mxn, comision_mxn, folio.
+// pedido_id != null -> el router NO libera saldo (retención por pedido).
+// ================================================================
 
 async function procesarWebhook(proveedor, req) {
     verificarSupabaseAdmin();
@@ -628,7 +631,6 @@ async function procesarWebhook(proveedor, req) {
         throw errors.errorWebhookPayloadInvalido(proveedor, 'sin event_id');
     }
 
-    // Registrar evento (idempotencia por proveedor + event_id)
     const { data: registro, error: errReg } = await supabaseAdmin.rpc(
         'pay_registrar_webhook_evento',
         {
@@ -645,7 +647,6 @@ async function procesarWebhook(proveedor, req) {
         throw new errors.ErrorInterno('ERROR_REGISTRANDO_WEBHOOK', errReg.message);
     }
 
-    // Evento ya procesado con éxito: no se vuelve a ejecutar nada.
     if (registro && registro.insertado === false && registro.duplicado === true && registro.procesado === true) {
         logger.info(`[Pay Core] Webhook duplicado ignorado: ${proveedor}/${resultado.event_id}`);
         return {
@@ -658,13 +659,17 @@ async function procesarWebhook(proveedor, req) {
     let accionEjecutada = 'ninguna';
     let cuentaReceptoraId = null;
     let montoConfirmado = null;
+    let pedidoId = null;
+    let montoBruto = null;
+    let comisionConfirmada = null;
+    let folioConfirmado = null;
 
     try {
         // ---------- COBRO ----------
         if (resultado.accion === 'confirmar_intencion' && resultado.intencion_id) {
             const { data: intencion, error: errInt } = await supabaseAdmin
                 .from('pay_intenciones')
-                .select('id, estado, proveedor, cuenta_receptora_id, monto, comision_mxn, monto_neto_mxn')
+                .select('id, estado, proveedor, cuenta_receptora_id, monto, comision_mxn, monto_neto_mxn, pedido_id')
                 .eq('id', resultado.intencion_id)
                 .maybeSingle();
 
@@ -730,8 +735,7 @@ async function procesarWebhook(proveedor, req) {
                 throw new errors.ErrorInterno('ERROR_CONFIRMANDO_INTENCION', errConf.message);
             }
 
-            // La RPC no confirmó: cancelada o en estado no confirmable.
-            // No se libera saldo. Queda marcado para revisión manual.
+            // La RPC no confirmó (cancelada o estado no confirmable): no se libera saldo.
             if (!rpcData || rpcData.ok !== true) {
                 const motivo = (rpcData && rpcData.motivo) || 'RESPUESTA_INVALIDA';
                 logger.error(
@@ -758,15 +762,19 @@ async function procesarWebhook(proveedor, req) {
             } else {
                 accionEjecutada = 'intencion_confirmada';
                 cuentaReceptoraId = intencion.cuenta_receptora_id;
+                pedidoId = intencion.pedido_id || null;
+                montoBruto = Number(rpcData.monto_bruto_mxn);
+                comisionConfirmada = Number(rpcData.comision_mxn) || 0;
+                folioConfirmado = rpcData.folio || null;
                 // Monto NETO: lo que entró a pendiente_mxn (ya descontada la comisión).
                 montoConfirmado = Number(rpcData.monto_neto_mxn);
 
                 logger.info(
                     `[Pay Core] Intención confirmada: ${resultado.intencion_id} ` +
                     `(${proveedor}/${resultado.provider_transaction_id || 'sin_tx_id'}) ` +
-                    `cuenta=${cuentaReceptoraId} bruto=${intencion.monto} ` +
-                    `comision=${rpcData.comision_mxn} neto=${montoConfirmado} MXN ` +
-                    `folio=${rpcData.folio || 'n/a'}`
+                    `cuenta=${cuentaReceptoraId} pedido=${pedidoId || 'ninguno'} ` +
+                    `bruto=${montoBruto} comision=${comisionConfirmada} neto=${montoConfirmado} MXN ` +
+                    `folio=${folioConfirmado || 'n/a'}`
                 );
             }
 
@@ -824,8 +832,12 @@ async function procesarWebhook(proveedor, req) {
             accion: accionEjecutada,
             event_id: resultado.event_id,
             intencion_id: resultado.intencion_id || null,
+            pedido_id: pedidoId,
             cuenta_receptora_id: cuentaReceptoraId,
             monto_confirmado: montoConfirmado,
+            monto_bruto_mxn: montoBruto,
+            comision_mxn: comisionConfirmada,
+            folio: folioConfirmado,
             retiro_id: resultado.retiro_id || null
         };
 
