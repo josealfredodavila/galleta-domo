@@ -4,12 +4,19 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0F2D1A">
+<meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate, max-age=0">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
 <title>Nueva contraseña · Csariel's</title>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
 <style>
 *{box-sizing:border-box}
+
+html,body{
+  overscroll-behavior-y:contain;
+}
 
 body{
   margin:0;
@@ -18,7 +25,7 @@ body{
   align-items:center;
   justify-content:center;
   background:#0B3D2E;
-  font-family:Inter,system-ui,sans-serif;
+  font-family:Inter,system-ui,-apple-system,sans-serif;
   color:#f5ecd0;
   padding:16px;
 }
@@ -31,6 +38,14 @@ body{
   border-radius:16px;
   padding:28px 22px;
   box-shadow:0 15px 50px rgba(0,0,0,.35);
+  transition:filter .15s ease,opacity .15s ease;
+}
+
+.card.privacy-shield{
+  filter:blur(12px);
+  opacity:.35;
+  pointer-events:none;
+  user-select:none;
 }
 
 h1{
@@ -41,10 +56,28 @@ h1{
 }
 
 p.sub{
-  margin:0 0 22px;
+  margin:0 0 18px;
   text-align:center;
   font-size:14px;
   opacity:.85;
+}
+
+.net-banner{
+  display:none;
+  margin:0 0 16px;
+  padding:11px 12px;
+  border-radius:8px;
+  background:rgba(255,138,128,.12);
+  border:1px solid #ff8a80;
+  color:#ffb4ab;
+  font-size:12px;
+  line-height:1.5;
+  text-align:center;
+  font-weight:600;
+}
+
+.net-banner.active{
+  display:block;
 }
 
 label{
@@ -69,12 +102,17 @@ label{
   color:#fff;
   font-size:16px;
   outline:none;
-  transition:border .2s,box-shadow .2s;
+  transition:border .2s,box-shadow .2s,opacity .2s;
 }
 
 .password-container input:focus{
   border-color:#00e5ff;
   box-shadow:0 0 0 2px rgba(0,229,255,.12);
+}
+
+.password-container input:disabled{
+  opacity:.55;
+  cursor:not-allowed;
 }
 
 .password-actions{
@@ -101,9 +139,10 @@ label{
   align-items:center;
   justify-content:center;
   font-size:17px;
+  touch-action:manipulation;
 }
 
-.icon-btn:hover{
+.icon-btn:hover:not(:disabled){
   background:#193c29;
   border-color:#D4AF37;
 }
@@ -125,14 +164,15 @@ label{
   font-size:16px;
   cursor:pointer;
   transition:opacity .2s,transform .2s;
+  touch-action:manipulation;
 }
 
-.main-btn:hover{
+.main-btn:hover:not(:disabled){
   transform:translateY(-1px);
 }
 
 button:disabled{
-  opacity:.5;
+  opacity:.45;
   cursor:not-allowed;
   transform:none;
 }
@@ -148,9 +188,10 @@ button:disabled{
   font-size:13px;
   font-weight:700;
   cursor:pointer;
+  touch-action:manipulation;
 }
 
-.copy-btn:hover{
+.copy-btn:hover:not(:disabled){
   background:rgba(212,175,55,.1);
 }
 
@@ -281,9 +322,13 @@ button:disabled{
 
 <body>
 
-<div class="card">
+<div class="card" id="card">
   <h1>Csariel's</h1>
   <p class="sub">Crea y confirma tu nueva contraseña de acceso</p>
+
+  <div class="net-banner" id="netBanner" role="alert" aria-live="assertive">
+    Sin conexión a internet. Por seguridad, la vista de contraseña se ocultó y el guardado está pausado hasta recuperar la red.
+  </div>
 
   <div id="form" style="display:none">
     <label for="p1">Nueva contraseña</label>
@@ -293,6 +338,8 @@ button:disabled{
         type="password"
         minlength="6"
         autocomplete="new-password"
+        autocapitalize="off"
+        autocorrect="off"
         placeholder="Escribe tu contraseña"
         spellcheck="false"
       >
@@ -314,6 +361,8 @@ button:disabled{
         type="password"
         minlength="6"
         autocomplete="new-password"
+        autocapitalize="off"
+        autocorrect="off"
         placeholder="Repite tu contraseña"
         spellcheck="false"
       >
@@ -385,8 +434,7 @@ button:disabled{
   </div>
 
   <div class="security-note" id="securityNote" style="display:none">
-    Tu contraseña se muestra únicamente cuando activas el botón del ojo.
-    Evita compartirla con otras personas.
+    Por seguridad bancaria, la contraseña se oculta automáticamente si pierdes conexión, cambias de pantalla o tras 15 segundos visible.
   </div>
 </div>
 
@@ -397,6 +445,8 @@ const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
   auth: { detectSessionInUrl: false, persistSession: true }
 });
 
+const card = document.getElementById('card');
+const netBanner = document.getElementById('netBanner');
 const msg = document.getElementById('msg');
 const form = document.getElementById('form');
 const p1 = document.getElementById('p1');
@@ -409,23 +459,119 @@ const comparison = document.getElementById('comparison');
 const fill = document.getElementById('strengthFill');
 const text = document.getElementById('strengthText');
 
+let isOnline = navigator.onLine !== false;
+let isSubmitting = false;
+let sessionReady = false;
+let autoHideTimer = null;
+
 function show(t, cls){
   msg.textContent = t;
   msg.className = cls || '';
 }
 
+function clearAutoHide(){
+  if(autoHideTimer){
+    clearTimeout(autoHideTimer);
+    autoHideTimer = null;
+  }
+}
+
+function scheduleAutoHide(){
+  clearAutoHide();
+  if(p1.type === 'text' || p2.type === 'text'){
+    autoHideTimer = setTimeout(() => {
+      hideAllPasswords();
+      show('Contraseña ocultada automáticamente por seguridad.', '');
+    }, 15000);
+  }
+}
+
 function setVisibility(input, button, visible){
+  if(visible && !isOnline) return;
   input.type = visible ? 'text' : 'password';
   button.textContent = visible ? '◎' : '◉';
   button.setAttribute('aria-label', visible ? 'Ocultar contraseña' : 'Mostrar contraseña');
+  if(visible){
+    scheduleAutoHide();
+  }else if(p1.type === 'password' && p2.type === 'password'){
+    clearAutoHide();
+  }
+}
+
+function hideAllPasswords(){
+  clearAutoHide();
+  setVisibility(p1, eye1, false);
+  setVisibility(p2, eye2, false);
 }
 
 function togglePassword(input, button){
+  if(!isOnline){
+    show('Sin conexión a internet. Reconéctate para visualizar o guardar.', 'err');
+    return;
+  }
   setVisibility(input, button, input.type === 'password');
 }
 
 eye1.addEventListener('click', () => togglePassword(p1, eye1));
 eye2.addEventListener('click', () => togglePassword(p2, eye2));
+
+function syncNetworkState(online){
+  isOnline = online;
+  if(!online){
+    hideAllPasswords();
+    netBanner.classList.add('active');
+    eye1.disabled = true;
+    eye2.disabled = true;
+    btn.disabled = true;
+    if(sessionReady && !isSubmitting){
+      show('Conexión perdida. Esperando red para continuar...', 'err');
+    }
+  }else{
+    netBanner.classList.remove('active');
+    if(!isSubmitting){
+      eye1.disabled = false;
+      eye2.disabled = false;
+      btn.disabled = false;
+      if(msg.textContent === 'Conexión perdida. Esperando red para continuar...'){
+        show('');
+      }
+    }
+  }
+}
+
+window.addEventListener('offline', () => syncNetworkState(false));
+window.addEventListener('online', () => syncNetworkState(true));
+
+/* Capa nativa Android/Capacitor (Play Store): activa FLAG_SECURE si el puente está disponible */
+async function enableNativeScreenProtection(){
+  try{
+    const cap = window.Capacitor;
+    if(!cap || !cap.Plugins) return;
+    if(cap.Plugins.PrivacyScreen && typeof cap.Plugins.PrivacyScreen.enable === 'function'){
+      await cap.Plugins.PrivacyScreen.enable();
+    }else if(cap.Plugins.ScreenProtector && typeof cap.Plugins.ScreenProtector.protectScreen === 'function'){
+      await cap.Plugins.ScreenProtector.protectScreen();
+    }
+  }catch(_){}
+}
+
+async function disableNativeScreenProtection(){
+  try{
+    const cap = window.Capacitor;
+    if(!cap || !cap.Plugins) return;
+    if(cap.Plugins.PrivacyScreen && typeof cap.Plugins.PrivacyScreen.disable === 'function'){
+      await cap.Plugins.PrivacyScreen.disable();
+    }else if(cap.Plugins.ScreenProtector && typeof cap.Plugins.ScreenProtector.unprotectScreen === 'function'){
+      await cap.Plugins.ScreenProtector.unprotectScreen();
+    }
+  }catch(_){}
+}
+
+function wipeSensitiveMemory(){
+  hideAllPasswords();
+  p1.value = '';
+  p2.value = '';
+}
 
 function setRequirement(id, valid){
   const element = document.getElementById(id);
@@ -493,8 +639,15 @@ function updateComparison(){
   }
 }
 
-p1.addEventListener('input', evaluatePassword);
-p2.addEventListener('input', updateComparison);
+p1.addEventListener('input', () => {
+  evaluatePassword();
+  if(p1.type === 'text' || p2.type === 'text') scheduleAutoHide();
+});
+
+p2.addEventListener('input', () => {
+  updateComparison();
+  if(p1.type === 'text' || p2.type === 'text') scheduleAutoHide();
+});
 
 async function copyPassword(){
   const password = p1.value;
@@ -531,22 +684,56 @@ let previousVisibility = false;
 document.addEventListener('visibilitychange', () => {
   if(document.hidden){
     previousVisibility = p1.type === 'text' || p2.type === 'text';
-    setVisibility(p1, eye1, false);
-    setVisibility(p2, eye2, false);
+    hideAllPasswords();
+    card.classList.add('privacy-shield');
     return;
   }
+  card.classList.remove('privacy-shield');
   if(previousVisibility){
     show('Por seguridad, vuelve a activar el ojo para visualizar tu contraseña.', '');
     previousVisibility = false;
   }
 });
 
-window.addEventListener('beforeprint', () => {
-  setVisibility(p1, eye1, false);
-  setVisibility(p2, eye2, false);
+window.addEventListener('blur', () => {
+  if(p1.type === 'text' || p2.type === 'text'){
+    previousVisibility = true;
+    hideAllPasswords();
+  }
+  card.classList.add('privacy-shield');
 });
 
-(async () => {
+window.addEventListener('focus', () => {
+  card.classList.remove('privacy-shield');
+});
+
+window.addEventListener('pagehide', wipeSensitiveMemory);
+window.addEventListener('beforeunload', wipeSensitiveMemory);
+window.addEventListener('pageshow', (event) => {
+  wipeSensitiveMemory();
+  evaluatePassword();
+  card.classList.remove('privacy-shield');
+  if(event.persisted){
+    verifyRecoverySession();
+  }
+});
+
+window.addEventListener('beforeprint', () => {
+  hideAllPasswords();
+});
+
+async function verifyRecoverySession(){
+  sessionReady = false;
+  form.style.display = 'none';
+  document.getElementById('securityNote').style.display = 'none';
+  show('Verificando enlace...');
+
+  if(!navigator.onLine){
+    syncNetworkState(false);
+    show('Sin conexión a internet. Conéctate e intenta recargar el enlace.', 'err');
+    return;
+  }
+
   try {
     const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
     const query = new URLSearchParams(window.location.search);
@@ -573,15 +760,34 @@ window.addEventListener('beforeprint', () => {
     }
 
     history.replaceState(null, '', window.location.pathname);
+    wipeSensitiveMemory();
+    evaluatePassword();
+    sessionReady = true;
     form.style.display = 'block';
     document.getElementById('securityNote').style.display = 'block';
     show('');
+    syncNetworkState(navigator.onLine !== false);
   }catch(e){
+    sessionReady = false;
+    form.style.display = 'none';
     show(e.message || String(e), 'err');
   }
+}
+
+(async () => {
+  await enableNativeScreenProtection();
+  syncNetworkState(navigator.onLine !== false);
+  await verifyRecoverySession();
 })();
 
 btn.addEventListener('click', async () => {
+  if(isSubmitting) return;
+
+  if(!navigator.onLine){
+    syncNetworkState(false);
+    return;
+  }
+
   const password1 = p1.value;
   const password2 = p2.value;
 
@@ -592,27 +798,41 @@ btn.addEventListener('click', async () => {
     return show('Las contraseñas no coinciden.', 'err');
   }
 
+  isSubmitting = true;
+  hideAllPasswords();
   btn.disabled = true;
   copyBtn.disabled = true;
+  eye1.disabled = true;
+  eye2.disabled = true;
   show('Guardando contraseña...');
 
   try{
-    const { error } = await client.auth.updateUser({ password: password1 });
+    const updatePromise = client.auth.updateUser({ password: password1 });
+    const timeoutPromise = new Promise((_, reject) => {
+      setTimeout(() => reject(new Error('Tiempo de espera agotado. Verifica tu conexión e intenta de nuevo.')), 15000);
+    });
+
+    const { error } = await Promise.race([updatePromise, timeoutPromise]);
     if(error) throw error;
 
     show('¡Contraseña actualizada! Redirigiendo al login...', 'ok');
-    p1.value = '';
-    p2.value = '';
-    setVisibility(p1, eye1, false);
-    setVisibility(p2, eye2, false);
+    wipeSensitiveMemory();
     evaluatePassword();
 
     await client.auth.signOut();
+    await disableNativeScreenProtection();
     setTimeout(() => { window.location.href = '/'; }, 2500);
   }catch(error){
-    btn.disabled = false;
+    isSubmitting = false;
+    const onlineNow = navigator.onLine !== false;
+    syncNetworkState(onlineNow);
     copyBtn.disabled = false;
-    show(error.message || 'No fue posible actualizar la contraseña.', 'err');
+    show(
+      onlineNow
+        ? (error.message || 'No fue posible actualizar la contraseña.')
+        : 'Se perdió la conexión durante el guardado. Revisa tu internet e intenta nuevamente.',
+      'err'
+    );
   }
 });
 </script>
