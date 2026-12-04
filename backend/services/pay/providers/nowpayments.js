@@ -2,19 +2,14 @@
 // SERVICES/PAY/PROVIDERS/NOWPAYMENTS.JS
 // CSARIEL'S PAY - ADAPTER DE NOWPAYMENTS (USDT / USDC)
 // ================================================================
-// Encapsula toda la comunicación con NOWPayments para USDT y USDC.
-// Funciona en los 6 países activos (MX, CO, CL, AR, PE, EC).
-//
-// El Core llama:
-//   - crearPago(intencion)    -> crea payment en NOWPayments
-//   - procesarWebhook(req)    -> verifica firma + extrae datos
-//
-// Reutiliza utils/nowpayments-sig.js para verificar la firma HMAC.
-// Sigue el patrón de routes/membresia-webhook-handler.js.
-//
-// API de NOWPayments: https://api.nowpayments.io/v1
-//   POST /payment         -> crea payment
-//   GET  /payment/:id     -> consulta estado (para reconciliación)
+// Versión de la Ronda 4:
+//   - logger.warn (la forma estándar de utils/logger.js).
+//   - ipn_callback_url SIEMPRE explícita: /api/pay/webhooks/nowpayments.
+//     Sin PUBLIC_URL no se crea el pago (falla cerrado).
+//   - red_cripto de la intención; si no existe, la red por defecto del método.
+//   - price_currency configurable (NOWPAYMENTS_PRICE_CURRENCY, default 'mxn').
+//   - procesarWebhook devuelve monto_mxn_evento (price_amount) para que el
+//     core lo compare con la intención.
 // ================================================================
 
 'use strict';
@@ -23,13 +18,12 @@ const { supabaseAdmin } = require('../../../config/supabase');
 const logger = require('../../../utils/logger');
 const errors = require('../errors');
 
-// Verificación de firma compartida
 let verificarFirmaNowPayments;
 try {
     const sigUtils = require('../../../utils/nowpayments-sig');
     verificarFirmaNowPayments = sigUtils.verificarFirmaNowPayments;
 } catch (errCarga) {
-    logger.warning(`[NOWPayments] No se pudo cargar utils/nowpayments-sig.js: ${errCarga.message}`);
+    logger.warn(`[NOWPayments] No se pudo cargar utils/nowpayments-sig.js: ${errCarga.message}`);
     verificarFirmaNowPayments = null;
 }
 
@@ -42,39 +36,40 @@ const NOWPAYMENTS_IPN_SECRET = process.env.NOWPAYMENTS_IPN_SECRET;
 const NOWPAYMENTS_API_BASE = 'https://api.nowpayments.io/v1';
 const NOWPAYMENTS_TIMEOUT_MS = 15000;
 
-// URL pública del proyecto (para ipn_callback_url)
+// Moneda en la que se fija el precio del cobro. Debe confirmarse con NOWPayments.
+const NOWPAYMENTS_PRICE_CURRENCY = (process.env.NOWPAYMENTS_PRICE_CURRENCY || 'mxn').toLowerCase();
+
+// URL pública del proyecto. Obligatoria para crear pagos de Csariel's Pay.
 const PUBLIC_URL = process.env.PUBLIC_URL || null;
+
+// Ruta del callback. Debe coincidir con routes/pay/webhooks.js montado en /api/pay/webhooks.
+const RUTA_IPN_PAY = '/api/pay/webhooks/nowpayments';
 
 // ================================================================
 // REDES PERMITIDAS
 // ================================================================
-// Copiadas de routes/payments.js para mantener consistencia.
-// Si cambian allá, cambian aquí.
-// ================================================================
 
 const REDES_PERMITIDAS = {
-    // USDT
     'usdttrc20': { moneda: 'USDT', red: 'TRON',     minimo_usd: 1  },
     'usdtbsc':   { moneda: 'USDT', red: 'BSC',      minimo_usd: 1  },
     'usdtmatic': { moneda: 'USDT', red: 'Polygon',  minimo_usd: 1  },
     'usdtsol':   { moneda: 'USDT', red: 'Solana',   minimo_usd: 1  },
     'usdterc20': { moneda: 'USDT', red: 'Ethereum', minimo_usd: 20 },
 
-    // USDC
     'usdcsol':   { moneda: 'USDC', red: 'Solana',   minimo_usd: 1  },
     'usdcmatic': { moneda: 'USDC', red: 'Polygon',  minimo_usd: 1  },
     'usdcbsc':   { moneda: 'USDC', red: 'BSC',      minimo_usd: 1  },
     'usdc':      { moneda: 'USDC', red: 'Ethereum', minimo_usd: 20 }
 };
 
-// Red por defecto para cada método
+// Red por defecto para cada método (la más económica)
 const RED_POR_METODO = {
-    usdt: 'usdttrc20',   // TRC20 (más económica)
-    usdc: 'usdcmatic'    // Polygon (más económica)
+    usdt: 'usdttrc20',
+    usdc: 'usdcmatic'
 };
 
 // ================================================================
-// MAPEO DE ESTADOS NOWPAYMENTS -> ESTADO INTERNO
+// ESTADOS DE NOWPAYMENTS
 // ================================================================
 
 const ESTADOS_CONFIRMADOS = ['finished', 'confirmed'];
@@ -167,17 +162,24 @@ async function llamarNowPayments(metodo, ruta, cuerpo) {
 }
 
 // ================================================================
-// RESOLVER RED A PARTIR DEL MÉTODO
+// RESOLVER RED
+// ================================================================
+// Prioridad: red elegida en la intención -> red por defecto del método.
+// La red debe pertenecer a la familia del método (usdt* o usdc*).
 // ================================================================
 
-function resolverRed(metodo) {
-    const red = RED_POR_METODO[metodo];
+function resolverRed(metodo, redElegida) {
+    const familia = String(metodo || '').toLowerCase();
 
-    if (!red) {
+    if (!RED_POR_METODO[familia]) {
         throw errors.errorMetodoInvalido(metodo);
     }
 
-    if (!REDES_PERMITIDAS[red]) {
+    const red = redElegida
+        ? String(redElegida).toLowerCase()
+        : RED_POR_METODO[familia];
+
+    if (!REDES_PERMITIDAS[red] || !red.startsWith(familia)) {
         throw errors.errorMetodoInvalido(metodo);
     }
 
@@ -187,21 +189,8 @@ function resolverRed(metodo) {
 // ================================================================
 // CREAR PAGO (Payment en NOWPayments)
 // ================================================================
-// Se llama desde el Core cuando un comprador elige 'usdt' o 'usdc'.
-//
-// Args:
-//   intencion -> fila de pay_intenciones
-//
-// Devuelve:
-//   {
-//     provider_payment_id: '12345',
-//     provider_reference: 'TXxx...',   // pay_address
-//     pay_address: 'TXxx...',
-//     pay_amount: 20.50,
-//     pay_currency: 'usdttrc20',
-//     payment_url: 'https://...',      // URL de checkout de NOWPayments
-//     order_id: 'csariels_...'
-//   }
+// Args: intencion -> fila de pay_intenciones.
+// Devuelve: provider_payment_id, provider_reference (pay_address), etc.
 // ================================================================
 
 async function crearPago(intencion) {
@@ -212,7 +201,7 @@ async function crearPago(intencion) {
         throw errors.errorParametroRequerido('intencion');
     }
 
-    // ---------- Idempotencia: si ya hay payment, lo reusamos ----------
+    // Reutilizar un payment ya creado para esta intención
     if (intencion.provider_payment_id && intencion.provider_reference) {
         logger.info(`[NOWPayments] Reusando payment existente para intención ${intencion.id}`);
 
@@ -224,24 +213,21 @@ async function crearPago(intencion) {
         };
     }
 
-    // ---------- Resolver red crypto ----------
-    const metodo = intencion.metodo_pago;
-    const red = resolverRed(metodo);
+    // Fallar cerrado si no hay URL pública: sin callback, el cobro nunca se confirma.
+    if (!PUBLIC_URL) {
+        logger.error('[NOWPayments] PUBLIC_URL no configurada: no se crea el pago');
+        throw errors.errorProveedorNoConfigurado('nowpayments (falta PUBLIC_URL)');
+    }
 
-    // ---------- Idempotency: order_id = intención uuid ----------
-    // Esto permite que el webhook sepa a qué intención pertenece.
+    const red = resolverRed(intencion.metodo_pago, intencion.red_cripto);
+
     const orderId = `csariels_${intencion.id}`;
+    const ipnCallbackUrl = `${PUBLIC_URL}${RUTA_IPN_PAY}`;
 
-    // ---------- URL de callback IPN ----------
-    const ipnCallbackUrl = PUBLIC_URL
-        ? `${PUBLIC_URL}/api/pay/webhooks/nowpayments`
-        : undefined;
-
-    // ---------- Payload ----------
     const payload = {
         price_amount: Number(intencion.monto),
-        price_currency: 'mxn',          // Precio base en MXN
-        pay_currency: red,              // Crypto: usdttrc20, usdcmatic, etc.
+        price_currency: NOWPAYMENTS_PRICE_CURRENCY,
+        pay_currency: red,
         order_id: orderId,
         order_description: `Csariel's Pay | ${intencion.public_token} | ${intencion.descripcion || ''}`.slice(0, 200),
         ipn_callback_url: ipnCallbackUrl,
@@ -249,7 +235,6 @@ async function crearPago(intencion) {
         is_fee_paid_by_user: false
     };
 
-    // ---------- Crear payment ----------
     let respuesta;
     try {
         respuesta = await llamarNowPayments('POST', '/payment', payload);
@@ -268,7 +253,6 @@ async function crearPago(intencion) {
     const paymentId = String(respuesta.payment_id);
     const payAddress = respuesta.pay_address || null;
 
-    // ---------- Guardar en la intención ----------
     const { error: errUpdate } = await supabaseAdmin
         .from('pay_intenciones')
         .update({
@@ -279,13 +263,13 @@ async function crearPago(intencion) {
         .eq('id', intencion.id);
 
     if (errUpdate) {
+        // No se lanza: el payment ya existe en NOWPayments. El webhook lo reconcilia.
         logger.error(`[NOWPayments] Error guardando payment en intención: ${errUpdate.message}`);
-        // No lanzamos: el payment ya existe. El webhook lo reconciliará.
     }
 
     logger.info(
-        `[NOWPayments] Payment creado: ${paymentId} ` +
-        `para intención ${intencion.id} (${red}, ${intencion.monto} MXN)`
+        `[NOWPayments] Payment creado: ${paymentId} para intención ${intencion.id} ` +
+        `(${red}, ${intencion.monto} ${NOWPAYMENTS_PRICE_CURRENCY.toUpperCase()})`
     );
 
     return {
@@ -303,20 +287,8 @@ async function crearPago(intencion) {
 // ================================================================
 // PROCESAR WEBHOOK
 // ================================================================
-// Se llama desde el Core cuando llega un webhook de NOWPayments.
-//
-// Args:
-//   req -> request completo con:
-//     - req.body     (ya parseado)
-//     - req.rawBody  (capturado por express.json({ verify }))
-//     - req.headers  (incluye 'x-nowpayments-sig')
-//
-// Devuelve:
-//   {
-//     firma_valida, event_id, tipo_evento, accion,
-//     intencion_id, provider_transaction_id, provider_status,
-//     provider_fee_mxn, network_fee_mxn, metadata, payload_crudo
-//   }
+// Args: req -> req.body (JSON), req.rawBody (opcional), req.headers.
+// Devuelve el resultado que consume core.procesarWebhook.
 // ================================================================
 
 async function procesarWebhook(req) {
@@ -325,13 +297,12 @@ async function procesarWebhook(req) {
     const body = req.body || {};
     const firma = req.headers['x-nowpayments-sig'] || req.headers['x-signature'];
 
-    // ---------- Verificar firma ----------
     let firmaValida = false;
 
     if (!NOWPAYMENTS_IPN_SECRET) {
-        logger.warning('[NOWPayments] IPN secret no configurado');
+        logger.warn('[NOWPayments] IPN secret no configurado');
     } else if (!firma) {
-        logger.warning('[NOWPayments] Webhook sin firma');
+        logger.warn('[NOWPayments] Webhook sin firma');
     } else if (!verificarFirmaNowPayments) {
         logger.error('[NOWPayments] utils/nowpayments-sig.js no disponible');
     } else {
@@ -343,7 +314,7 @@ async function procesarWebhook(req) {
                 NOWPAYMENTS_IPN_SECRET
             ) === true;
         } catch (errFirma) {
-            logger.warning(`[NOWPayments] Error verificando firma: ${errFirma.message}`);
+            logger.warn(`[NOWPayments] Error verificando firma: ${errFirma.message}`);
             firmaValida = false;
         }
     }
@@ -359,27 +330,26 @@ async function procesarWebhook(req) {
             provider_status: null,
             provider_fee_mxn: 0,
             network_fee_mxn: 0,
+            monto_mxn_evento: null,
             metadata: {},
             payload_crudo: body
         };
     }
 
-    // ---------- Extraer datos ----------
     const paymentId = body.payment_id ? String(body.payment_id) : null;
     const orderId = body.order_id || null;
     const paymentStatus = String(body.payment_status || '').toLowerCase();
     const actuallyPaid = body.actually_paid || null;
     const payAddress = body.pay_address || null;
 
-    // ---------- Identificar intención ----------
     // order_id = "csariels_<uuid>"
     let intencionId = null;
 
-    if (orderId && orderId.startsWith('csariels_')) {
-        intencionId = orderId.slice('csariels_'.length);
+    if (orderId && String(orderId).startsWith('csariels_')) {
+        intencionId = String(orderId).slice('csariels_'.length);
     }
 
-    // Si no viene en order_id, buscar por provider_payment_id
+    // Respaldo: buscar por provider_payment_id
     if (!intencionId && paymentId) {
         const { data: encontrada } = await supabaseAdmin
             .from('pay_intenciones')
@@ -392,21 +362,18 @@ async function procesarWebhook(req) {
         }
     }
 
-    // ---------- event_id único ----------
-    // NOWPayments manda payment_id + payment_status, pero no un event_id
-    // por separado. Usamos combinación para idempotencia.
-    const eventId = `${paymentId}_${paymentStatus}`;
+    // NOWPayments no envía event_id: se usa payment_id + estado.
+    const eventId = paymentId ? `${paymentId}_${paymentStatus}` : null;
 
-    // ---------- Determinar acción ----------
     let accion = 'ignorar';
-    let providerStatus = paymentStatus;
 
     if (ESTADOS_CONFIRMADOS.includes(paymentStatus)) {
         if (intencionId) {
             accion = 'confirmar_intencion';
         } else {
-            logger.warning(`[NOWPayments] Pago confirmado sin intención mapeable: order_id=${orderId} payment_id=${paymentId}`);
-            accion = 'ignorar';
+            logger.warn(
+                `[NOWPayments] Pago confirmado sin intención mapeable: order_id=${orderId} payment_id=${paymentId}`
+            );
         }
     } else if (ESTADOS_FALLIDOS.includes(paymentStatus)) {
         accion = 'ignorar';
@@ -414,11 +381,10 @@ async function procesarWebhook(req) {
         accion = 'ignorar';
     }
 
-    // ---------- Comisiones ----------
-    // NOWPayments no manda la fee en el IPN estándar. Se calcula
-    // después consultando el detalle del payment. Por ahora 0.
-    const providerFeeMxn = 0;
-    const networkFeeMxn = 0;
+    // Monto en la moneda del precio (price_amount), para comparar con la intención.
+    const montoEvento = body.price_amount !== undefined && body.price_amount !== null
+        ? Number(body.price_amount)
+        : null;
 
     return {
         firma_valida: true,
@@ -427,9 +393,10 @@ async function procesarWebhook(req) {
         accion: accion,
         intencion_id: intencionId,
         provider_transaction_id: paymentId,
-        provider_status: providerStatus,
-        provider_fee_mxn: providerFeeMxn,
-        network_fee_mxn: networkFeeMxn,
+        provider_status: paymentStatus,
+        provider_fee_mxn: 0,
+        network_fee_mxn: 0,
+        monto_mxn_evento: Number.isFinite(montoEvento) ? montoEvento : null,
         metadata: {
             nowpayments_payment_id: paymentId,
             nowpayments_order_id: orderId,
@@ -445,10 +412,7 @@ async function procesarWebhook(req) {
 }
 
 // ================================================================
-// CONSULTAR ESTADO DE UN PAYMENT (para reconciliación)
-// ================================================================
-// Útil si el webhook nunca llega (raro, pero pasa).
-// Se puede llamar desde un job de reconciliación o desde el router.
+// CONSULTAR ESTADO DE UN PAYMENT (reconciliación)
 // ================================================================
 
 async function consultarPago(paymentId) {
@@ -456,13 +420,7 @@ async function consultarPago(paymentId) {
         throw errors.errorParametroRequerido('paymentId');
     }
 
-    const respuesta = await llamarNowPayments(
-        'GET',
-        `/payment/${encodeURIComponent(paymentId)}`,
-        null
-    );
-
-    return respuesta;
+    return llamarNowPayments('GET', `/payment/${encodeURIComponent(paymentId)}`, null);
 }
 
 // ================================================================
@@ -473,8 +431,7 @@ module.exports = {
     crearPago: crearPago,
     procesarWebhook: procesarWebhook,
     consultarPago: consultarPago,
-
-    // Expuesto para testing
     REDES_PERMITIDAS: REDES_PERMITIDAS,
-    RED_POR_METODO: RED_POR_METODO
+    RED_POR_METODO: RED_POR_METODO,
+    RUTA_IPN_PAY: RUTA_IPN_PAY
 };
