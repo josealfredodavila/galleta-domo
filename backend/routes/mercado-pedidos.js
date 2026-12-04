@@ -2,24 +2,25 @@
 
 /**
  * ================================================================
- * MERCADO · PEDIDOS (v4 · RFC validado obligatorio)
+ * MERCADO · PEDIDOS (v5 · pagos USDT ligados a pay_*)
  * ================================================================
  *
  * Endpoints:
  *   POST /api/mercado/pedidos
  *   POST /api/mercado/pedidos/:id/estado
  *
- * v4:
- * - Tienda sin RFC validado: el checkout la bloquea con un mensaje
- *   neutro para el comprador (TIENDA_NO_DISPONIBLE). No se muestra
- *   ningún detalle fiscal.
- * - Repartidor sin RFC validado: no puede tomar entregas (asignado).
- *   El mensaje va al repartidor, nunca al comprador.
- * - Errores fiscales técnicos (FISCAL_RULE_MISSING) se registran y se
- *   responden con un mensaje genérico. Nunca llegan al comprador.
+ * v5:
+ * - Pedido en USDT: el checkout crea la intención en pay_intenciones
+ *   (con pedido_id, sin comisión de plataforma) y el pago en NOWPayments.
+ *   La respuesta trae `pago` con pay_address y pay_amount.
+ * - Si no se puede generar el pago USDT, el pedido se cancela y se
+ *   devuelve el stock (no queda un pedido sin cobro).
+ * - Pedido en USDT: no se acepta hasta que el cobro esté pagado.
+ * - Pedido en USDT: no se cancela si el cobro ya está en proceso o pagado.
+ *   Al cancelar, la intención pendiente pasa a cancelada.
+ * - Repartidor y tienda: RFC validado obligatorio (Opción B).
  * - Crear pedido y cambiar estado siguen siendo transacciones en la base
- *   (funciones mercado_crear_pedido_atomico y
- *   mercado_cambiar_estado_pedido_atomico).
+ *   (mercado_crear_pedido_atomico y mercado_cambiar_estado_pedido_atomico).
  * - comprador_id sale SIEMPRE del token. Precios, envío, comisiones y
  *   totales se calculan en el servidor.
  * ================================================================
@@ -30,6 +31,8 @@ const { createClient } = require('@supabase/supabase-js');
 
 const { calcularRetencionFiscal } = require('../services/mercado/fiscal');
 const { obtenerTipoCambioUSDTMXN } = require('../services/mercado/tipoCambio');
+const core = require('../services/pay/core');
+const nowpayments = require('../services/pay/providers/nowpayments');
 
 const router = express.Router();
 
@@ -183,6 +186,42 @@ async function obtenerConfiguracion() {
     const config = {};
     for (const row of data || []) config[row.clave] = row.valor;
     return config;
+}
+
+/**
+ * Crea la intención de cobro en pay_intenciones (sin comisión de plataforma,
+ * porque tiene pedido_id) y el pago en NOWPayments.
+ * La cuenta receptora es la de la tienda (se crea si no existe).
+ */
+async function crearCobroCriptoPedido({ pedido, tienda, total, compradorId }) {
+    const cuenta = await core.asegurarCuentaPay(tienda.usuario_id, {
+        tipo: 'vendedor',
+        tiendaId: tienda.id
+    });
+
+    const intencion = await core.crearIntencion({
+        cuentaReceptoraId: cuenta.id,
+        compradorId: compradorId,
+        monto: total,
+        metodo: 'usdt',
+        codigoPais: 'MX',
+        pedidoId: pedido.id,
+        descripcion: `Pedido ${pedido.codigo}`,
+        idempotencyKey: `mkt_pedido_${pedido.id}`,
+        datosExtra: { origen: 'mercado', pedido_codigo: pedido.codigo }
+    });
+
+    const pago = await nowpayments.crearPago(intencion);
+
+    return {
+        intencion_id: intencion.id,
+        public_token: intencion.public_token,
+        pay_address: pago.pay_address,
+        pay_amount: pago.pay_amount,
+        pay_currency: pago.pay_currency,
+        monto_mxn: total,
+        expires_at: intencion.expires_at
+    };
 }
 
 /* ================================================================
@@ -437,7 +476,7 @@ router.post('/', autenticarUsuario, async (req, res) => {
         }
 
         /* ----------------------------------------------------
-           RESPUESTA
+           RESPUESTA (y cobro USDT si aplica)
         ---------------------------------------------------- */
 
         const { data: pedido, error: lecturaError } = await supabaseAdmin
@@ -447,7 +486,35 @@ router.post('/', autenticarUsuario, async (req, res) => {
             .single();
         if (lecturaError) throw lecturaError;
 
-        return res.status(201).json({ ok: true, pedido });
+        let pago = null;
+
+        if (metodoPago === 'usdt') {
+            try {
+                pago = await crearCobroCriptoPedido({ pedido, tienda, total, compradorId });
+            } catch (errPago) {
+                console.error('[Mercado Pedidos] No se pudo crear el cobro USDT:', errPago);
+
+                /* Sin cobro no puede quedar un pedido activo: se cancela y se devuelve el stock. */
+                await supabaseAdmin.rpc('mercado_cambiar_estado_pedido_atomico', {
+                    p_pedido_id: pedido.id,
+                    p_estado_esperado: 'pendiente',
+                    p_nuevo_estado: 'cancelado',
+                    p_cambios: {
+                        cancelado_motivo: 'No se pudo generar el pago en cripto',
+                        cancelado_por: 'sistema',
+                        cancelado_en: new Date().toISOString()
+                    }
+                });
+
+                return res.status(503).json({
+                    ok: false,
+                    code: 'PAGO_NO_DISPONIBLE',
+                    error: 'No se pudo generar el pago en USDT. Intenta de nuevo en unos minutos.'
+                });
+            }
+        }
+
+        return res.status(201).json({ ok: true, pedido, pago });
 
     } catch (error) {
         console.error('[Mercado Pedidos] Error creando pedido:', error);
@@ -513,7 +580,7 @@ router.post('/:id/estado', autenticarUsuario, async (req, res) => {
 
         const { data: pedido, error: pedidoError } = await supabaseAdmin
             .from('mercado_pedidos')
-            .select('id, comprador_id, tienda_id, repartidor_id, estado, envio_mxn, comision_repartidor_mxn')
+            .select('id, comprador_id, tienda_id, repartidor_id, estado, envio_mxn, comision_repartidor_mxn, forma_pago')
             .eq('id', pedidoId)
             .maybeSingle();
         if (pedidoError) throw pedidoError;
@@ -532,6 +599,46 @@ router.post('/:id/estado', autenticarUsuario, async (req, res) => {
                 estado_solicitado: nuevoEstado,
                 rol
             });
+        }
+
+        /* Pedido en USDT: no se acepta hasta que el cobro esté pagado. */
+        if (pedido.forma_pago === 'usdt' && nuevoEstado === 'aceptado') {
+            const { data: cobroPagado, error: errCobro } = await supabaseAdmin
+                .from('pay_intenciones')
+                .select('id')
+                .eq('pedido_id', pedidoId)
+                .eq('estado', 'paid')
+                .limit(1)
+                .maybeSingle();
+            if (errCobro) throw errCobro;
+
+            if (!cobroPagado) {
+                return res.status(409).json({
+                    ok: false,
+                    code: 'PAGO_PENDIENTE',
+                    error: 'El pago en USDT aún no se confirma. No se puede aceptar el pedido.'
+                });
+            }
+        }
+
+        /* Pedido en USDT: no se cancela si el cobro ya está en proceso o pagado. */
+        if (pedido.forma_pago === 'usdt' && nuevoEstado === 'cancelado') {
+            const { data: cobroEnCurso, error: errEnCurso } = await supabaseAdmin
+                .from('pay_intenciones')
+                .select('id')
+                .eq('pedido_id', pedidoId)
+                .in('estado', ['processing', 'paid'])
+                .limit(1)
+                .maybeSingle();
+            if (errEnCurso) throw errEnCurso;
+
+            if (cobroEnCurso) {
+                return res.status(409).json({
+                    ok: false,
+                    code: 'PAGO_EN_CURSO',
+                    error: 'El pago en USDT ya está en proceso o pagado. No se puede cancelar desde la app.'
+                });
+            }
         }
 
         const ahora = new Date().toISOString();
@@ -625,6 +732,20 @@ router.post('/:id/estado', autenticarUsuario, async (req, res) => {
                 return res.status(conocido.status).json({ ok: false, error: conocido.error, code: conocido.codigo });
             }
             throw rpcError;
+        }
+
+        /* Pedido cancelado con cobro USDT pendiente: la intención también se cancela.
+           Se hace después de cambiar el pedido; si el pago llega después, el webhook
+           lo marca para revisión en lugar de acreditarlo. */
+        if (pedido.forma_pago === 'usdt' && nuevoEstado === 'cancelado') {
+            const { error: errCancelarCobro } = await supabaseAdmin
+                .from('pay_intenciones')
+                .update({ estado: 'cancelled', updated_at: new Date().toISOString() })
+                .eq('pedido_id', pedidoId)
+                .eq('estado', 'pending');
+            if (errCancelarCobro) {
+                console.error('[Mercado Pedidos] No se pudo cancelar la intención USDT:', errCancelarCobro);
+            }
         }
 
         return res.json({
