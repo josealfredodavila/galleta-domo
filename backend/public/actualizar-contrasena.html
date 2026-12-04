@@ -3,91 +3,619 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nueva contraseña · Sariel's</title>
+<meta name="theme-color" content="#0F2D1A">
+<title>Nueva contraseña · Csariel's</title>
+
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
 <style>
-  *{box-sizing:border-box}
-  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0B3D2E;font-family:Inter,system-ui,sans-serif;color:#f5ecd0;padding:16px}
-  .card{width:100%;max-width:400px;background:#0F2D1A;border:1px solid #D4AF37;border-radius:16px;padding:28px 22px}
-  h1{margin:0 0 6px;font-size:22px;color:#D4AF37;text-align:center}
-  p.sub{margin:0 0 20px;text-align:center;font-size:14px;opacity:.85}
-  label{display:block;font-size:13px;margin:12px 0 4px;color:#D4AF37}
-  input{width:100%;padding:12px;border-radius:8px;border:1px solid #D4AF37;background:#05080F;color:#fff;font-size:16px}
-  button{width:100%;margin-top:20px;padding:13px;border:0;border-radius:8px;background:#D4AF37;color:#0B3D2E;font-weight:700;font-size:16px}
-  button:disabled{opacity:.5}
-  #msg{margin-top:16px;font-size:14px;text-align:center;min-height:20px;word-break:break-word}
-  .err{color:#ff8a80}.ok{color:#9be7a6}
+*{box-sizing:border-box}
+
+body{
+  margin:0;
+  min-height:100vh;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  background:#0B3D2E;
+  font-family:Inter,system-ui,sans-serif;
+  color:#f5ecd0;
+  padding:16px;
+}
+
+.card{
+  width:100%;
+  max-width:430px;
+  background:#0F2D1A;
+  border:1px solid #D4AF37;
+  border-radius:16px;
+  padding:28px 22px;
+  box-shadow:0 15px 50px rgba(0,0,0,.35);
+}
+
+h1{
+  margin:0 0 6px;
+  font-size:24px;
+  color:#D4AF37;
+  text-align:center;
+}
+
+p.sub{
+  margin:0 0 22px;
+  text-align:center;
+  font-size:14px;
+  opacity:.85;
+}
+
+label{
+  display:block;
+  font-size:13px;
+  margin:14px 0 6px;
+  color:#D4AF37;
+  font-weight:600;
+}
+
+.password-container{
+  position:relative;
+  width:100%;
+}
+
+.password-container input{
+  width:100%;
+  padding:13px 48px 13px 12px;
+  border-radius:8px;
+  border:1px solid #D4AF37;
+  background:#05080F;
+  color:#fff;
+  font-size:16px;
+  outline:none;
+  transition:border .2s,box-shadow .2s;
+}
+
+.password-container input:focus{
+  border-color:#00e5ff;
+  box-shadow:0 0 0 2px rgba(0,229,255,.12);
+}
+
+.password-actions{
+  position:absolute;
+  right:7px;
+  top:50%;
+  transform:translateY(-50%);
+  display:flex;
+  align-items:center;
+  gap:5px;
+}
+
+.icon-btn{
+  width:34px;
+  height:34px;
+  margin:0;
+  padding:0;
+  border:1px solid rgba(212,175,55,.3);
+  border-radius:7px;
+  background:#10251b;
+  color:#D4AF37;
+  cursor:pointer;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  font-size:17px;
+}
+
+.icon-btn:hover{
+  background:#193c29;
+  border-color:#D4AF37;
+}
+
+.icon-btn:focus-visible{
+  outline:2px solid #00e5ff;
+  outline-offset:2px;
+}
+
+.main-btn{
+  width:100%;
+  margin-top:22px;
+  padding:14px;
+  border:0;
+  border-radius:8px;
+  background:#D4AF37;
+  color:#0B3D2E;
+  font-weight:800;
+  font-size:16px;
+  cursor:pointer;
+  transition:opacity .2s,transform .2s;
+}
+
+.main-btn:hover{
+  transform:translateY(-1px);
+}
+
+button:disabled{
+  opacity:.5;
+  cursor:not-allowed;
+  transform:none;
+}
+
+.copy-btn{
+  width:100%;
+  margin-top:12px;
+  padding:11px;
+  border:1px solid #D4AF37;
+  border-radius:8px;
+  background:transparent;
+  color:#D4AF37;
+  font-size:13px;
+  font-weight:700;
+  cursor:pointer;
+}
+
+.copy-btn:hover{
+  background:rgba(212,175,55,.1);
+}
+
+#msg{
+  margin-top:16px;
+  font-size:14px;
+  text-align:center;
+  min-height:20px;
+  word-break:break-word;
+  line-height:1.5;
+}
+
+.err{color:#ff8a80}
+.ok{color:#9be7a6}
+
+.password-info{
+  margin-top:18px;
+  padding:15px;
+  border:1px solid rgba(212,175,55,.35);
+  border-radius:10px;
+  background:rgba(0,0,0,.18);
+}
+
+.info-title{
+  color:#D4AF37;
+  font-size:13px;
+  font-weight:700;
+  margin-bottom:12px;
+}
+
+.requirement{
+  display:flex;
+  align-items:center;
+  gap:9px;
+  font-size:12px;
+  margin:9px 0;
+  color:#aaa;
+  transition:color .2s;
+}
+
+.requirement .status{
+  width:17px;
+  height:17px;
+  border:1px solid #666;
+  border-radius:50%;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  font-size:10px;
+  flex-shrink:0;
+}
+
+.requirement.valid{
+  color:#9be7a6;
+}
+
+.requirement.valid .status{
+  border-color:#9be7a6;
+  background:rgba(155,231,166,.12);
+}
+
+.strength{
+  margin-top:15px;
+}
+
+.strength-header{
+  display:flex;
+  justify-content:space-between;
+  font-size:12px;
+  margin-bottom:8px;
+}
+
+.strength-label{
+  color:#aaa;
+}
+
+.strength-bar{
+  height:6px;
+  background:#222d26;
+  border-radius:10px;
+  overflow:hidden;
+}
+
+.strength-fill{
+  height:100%;
+  width:0%;
+  background:#ff8a80;
+  border-radius:10px;
+  transition:width .25s,background .25s;
+}
+
+.comparison{
+  margin-top:15px;
+  padding:12px;
+  border-radius:8px;
+  background:rgba(0,229,255,.05);
+  border:1px solid rgba(0,229,255,.2);
+  font-size:12px;
+  color:#b8d8d5;
+  line-height:1.6;
+}
+
+.security-note{
+  margin-top:15px;
+  text-align:center;
+  font-size:11px;
+  color:#9cae9f;
+  line-height:1.6;
+}
+
+.hidden-copy{
+  position:fixed;
+  left:-9999px;
+  top:0;
+  opacity:0;
+}
+
+@media print{
+  body{display:none!important}
+}
+
+@media(max-width:380px){
+  .card{padding:23px 16px}
+  h1{font-size:21px}
+}
 </style>
 </head>
+
 <body>
+
 <div class="card">
-  <h1>Sariel's</h1>
-  <p class="sub">Escribe tu nueva contraseña</p>
+  <h1>Csariel's</h1>
+  <p class="sub">Crea y confirma tu nueva contraseña de acceso</p>
+
   <div id="form" style="display:none">
     <label for="p1">Nueva contraseña</label>
-    <input id="p1" type="password" minlength="6" autocomplete="new-password">
+    <div class="password-container">
+      <input
+        id="p1"
+        type="password"
+        minlength="6"
+        autocomplete="new-password"
+        placeholder="Escribe tu contraseña"
+        spellcheck="false"
+      >
+      <div class="password-actions">
+        <button
+          class="icon-btn"
+          type="button"
+          id="eye1"
+          aria-label="Mostrar contraseña"
+          title="Mostrar u ocultar contraseña"
+        >◉</button>
+      </div>
+    </div>
+
     <label for="p2">Confirmar contraseña</label>
-    <input id="p2" type="password" minlength="6" autocomplete="new-password">
-    <button id="btn" type="button">Guardar contraseña</button>
+    <div class="password-container">
+      <input
+        id="p2"
+        type="password"
+        minlength="6"
+        autocomplete="new-password"
+        placeholder="Repite tu contraseña"
+        spellcheck="false"
+      >
+      <div class="password-actions">
+        <button
+          class="icon-btn"
+          type="button"
+          id="eye2"
+          aria-label="Mostrar confirmación"
+          title="Mostrar u ocultar confirmación"
+        >◉</button>
+      </div>
+    </div>
+
+    <div class="comparison" id="comparison" aria-live="polite">
+      Escribe tu contraseña en ambos campos para comprobar que coincidan.
+    </div>
+
+    <div class="password-info">
+      <div class="info-title">CARACTERÍSTICAS DE TU CONTRASEÑA</div>
+
+      <div class="requirement" id="req-length">
+        <span class="status">○</span>
+        <span>Mínimo 6 caracteres</span>
+      </div>
+
+      <div class="requirement" id="req-upper">
+        <span class="status">○</span>
+        <span>Al menos una letra mayúscula</span>
+      </div>
+
+      <div class="requirement" id="req-lower">
+        <span class="status">○</span>
+        <span>Al menos una letra minúscula</span>
+      </div>
+
+      <div class="requirement" id="req-number">
+        <span class="status">○</span>
+        <span>Al menos un número</span>
+      </div>
+
+      <div class="requirement" id="req-special">
+        <span class="status">○</span>
+        <span>Al menos un carácter especial</span>
+      </div>
+
+      <div class="strength">
+        <div class="strength-header">
+          <span class="strength-label">Seguridad de contraseña</span>
+          <span id="strengthText">Sin evaluar</span>
+        </div>
+        <div class="strength-bar">
+          <div class="strength-fill" id="strengthFill"></div>
+        </div>
+      </div>
+    </div>
+
+    <button class="copy-btn" type="button" id="copyBtn">
+      <span>▣</span> Copiar contraseña al portapapeles
+    </button>
+
+    <button class="main-btn" id="btn" type="button">
+      Guardar contraseña
+    </button>
   </div>
-  <div id="msg">Verificando enlace...</div>
+
+  <div id="msg" role="status" aria-live="polite">
+    Verificando enlace...
+  </div>
+
+  <div class="security-note" id="securityNote" style="display:none">
+    Tu contraseña se muestra únicamente cuando activas el botón del ojo.
+    Evita compartirla con otras personas.
+  </div>
 </div>
+
 <script>
 const SUPABASE_URL = 'https://zultnlogdoajehbswlih.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_S3jONAz3mRO4JKBRhUdI1A_-nsyVhKu';
 const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
   auth: { detectSessionInUrl: false, persistSession: true }
 });
+
 const msg = document.getElementById('msg');
 const form = document.getElementById('form');
-function show(t, cls){ msg.textContent = t; msg.className = cls || ''; }
+const p1 = document.getElementById('p1');
+const p2 = document.getElementById('p2');
+const eye1 = document.getElementById('eye1');
+const eye2 = document.getElementById('eye2');
+const btn = document.getElementById('btn');
+const copyBtn = document.getElementById('copyBtn');
+const comparison = document.getElementById('comparison');
+const fill = document.getElementById('strengthFill');
+const text = document.getElementById('strengthText');
+
+function show(t, cls){
+  msg.textContent = t;
+  msg.className = cls || '';
+}
+
+function setVisibility(input, button, visible){
+  input.type = visible ? 'text' : 'password';
+  button.textContent = visible ? '◎' : '◉';
+  button.setAttribute('aria-label', visible ? 'Ocultar contraseña' : 'Mostrar contraseña');
+}
+
+function togglePassword(input, button){
+  setVisibility(input, button, input.type === 'password');
+}
+
+eye1.addEventListener('click', () => togglePassword(p1, eye1));
+eye2.addEventListener('click', () => togglePassword(p2, eye2));
+
+function setRequirement(id, valid){
+  const element = document.getElementById(id);
+  if(!element) return;
+  element.classList.toggle('valid', valid);
+  element.querySelector('.status').textContent = valid ? '✓' : '○';
+}
+
+function evaluatePassword(){
+  const password = p1.value;
+  const requirements = {
+    length: password.length >= 6,
+    upper: /[A-Z]/.test(password),
+    lower: /[a-z]/.test(password),
+    number: /[0-9]/.test(password),
+    special: /[^A-Za-z0-9]/.test(password)
+  };
+
+  setRequirement('req-length', requirements.length);
+  setRequirement('req-upper', requirements.upper);
+  setRequirement('req-lower', requirements.lower);
+  setRequirement('req-number', requirements.number);
+  setRequirement('req-special', requirements.special);
+
+  const score = Object.values(requirements).filter(Boolean).length;
+  fill.style.width = (score / 5) * 100 + '%';
+
+  if(password.length === 0){
+    text.textContent = 'Sin evaluar';
+    fill.style.background = '#ff8a80';
+  }else if(score <= 2){
+    text.textContent = 'Débil';
+    fill.style.background = '#ff8a80';
+  }else if(score === 3){
+    text.textContent = 'Media';
+    fill.style.background = '#ffd166';
+  }else if(score === 4){
+    text.textContent = 'Buena';
+    fill.style.background = '#00e5ff';
+  }else{
+    text.textContent = 'Excelente';
+    fill.style.background = '#9be7a6';
+  }
+
+  updateComparison();
+}
+
+function updateComparison(){
+  if(!p1.value && !p2.value){
+    comparison.textContent = 'Escribe tu contraseña en ambos campos para comprobar que coincidan.';
+    comparison.style.color = '#b8d8d5';
+    return;
+  }
+  if(!p1.value || !p2.value){
+    comparison.textContent = 'Completa ambos campos para realizar la comparación.';
+    comparison.style.color = '#b8d8d5';
+    return;
+  }
+  if(p1.value === p2.value){
+    comparison.textContent = '✓ Las dos contraseñas coinciden correctamente.';
+    comparison.style.color = '#9be7a6';
+  }else{
+    comparison.textContent = '✕ Las contraseñas son diferentes. Revisa ambos campos.';
+    comparison.style.color = '#ff8a80';
+  }
+}
+
+p1.addEventListener('input', evaluatePassword);
+p2.addEventListener('input', updateComparison);
+
+async function copyPassword(){
+  const password = p1.value;
+  if(!password){
+    show('Primero escribe tu contraseña.', 'err');
+    p1.focus();
+    return;
+  }
+
+  try{
+    if(navigator.clipboard && window.isSecureContext){
+      await navigator.clipboard.writeText(password);
+    }else{
+      const temporary = document.createElement('textarea');
+      temporary.value = password;
+      temporary.className = 'hidden-copy';
+      temporary.setAttribute('readonly', '');
+      document.body.appendChild(temporary);
+      temporary.focus();
+      temporary.select();
+      const copied = document.execCommand('copy');
+      document.body.removeChild(temporary);
+      if(!copied) throw new Error('No fue posible copiar la contraseña.');
+    }
+    show('✓ Contraseña copiada al portapapeles.', 'ok');
+  }catch(error){
+    show('No se pudo acceder al portapapeles. Comprueba los permisos de tu navegador.', 'err');
+  }
+}
+
+copyBtn.addEventListener('click', copyPassword);
+
+let previousVisibility = false;
+document.addEventListener('visibilitychange', () => {
+  if(document.hidden){
+    previousVisibility = p1.type === 'text' || p2.type === 'text';
+    setVisibility(p1, eye1, false);
+    setVisibility(p2, eye2, false);
+    return;
+  }
+  if(previousVisibility){
+    show('Por seguridad, vuelve a activar el ojo para visualizar tu contraseña.', '');
+    previousVisibility = false;
+  }
+});
+
+window.addEventListener('beforeprint', () => {
+  setVisibility(p1, eye1, false);
+  setVisibility(p2, eye2, false);
+});
 
 (async () => {
   try {
     const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
     const query = new URLSearchParams(window.location.search);
-    if (hash.get('error_description') || query.get('error_description')) {
+
+    if(hash.get('error_description') || query.get('error_description')){
       throw new Error((hash.get('error_description') || query.get('error_description')).replace(/\+/g, ' '));
     }
+
     const access_token = hash.get('access_token');
     const refresh_token = hash.get('refresh_token');
-    if (access_token && refresh_token) {
+
+    if(access_token && refresh_token){
       const { error } = await client.auth.setSession({ access_token, refresh_token });
-      if (error) throw error;
-    } else if (query.get('code')) {
+      if(error) throw error;
+    }else if(query.get('code')){
       const { error } = await client.auth.exchangeCodeForSession(query.get('code'));
-      if (error) throw error;
-    } else {
-      const { data } = await client.auth.getSession();
-      if (!data || !data.session) {
+      if(error) throw error;
+    }else{
+      const { data, error } = await client.auth.getSession();
+      if(error) throw error;
+      if(!data || !data.session){
         throw new Error('Enlace inválido o expirado. Pide un nuevo correo de recuperación.');
       }
     }
+
     history.replaceState(null, '', window.location.pathname);
     form.style.display = 'block';
+    document.getElementById('securityNote').style.display = 'block';
     show('');
-  } catch (e) {
+  }catch(e){
     show(e.message || String(e), 'err');
   }
 })();
 
-document.getElementById('btn').addEventListener('click', async () => {
-  const p1 = document.getElementById('p1').value;
-  const p2 = document.getElementById('p2').value;
-  const btn = document.getElementById('btn');
-  if (p1.length < 6) return show('La contraseña debe tener mínimo 6 caracteres.', 'err');
-  if (p1 !== p2) return show('Las contraseñas no coinciden.', 'err');
-  btn.disabled = true;
-  show('Guardando...');
-  const { error } = await client.auth.updateUser({ password: p1 });
-  if (error) {
-    btn.disabled = false;
-    return show(error.message, 'err');
+btn.addEventListener('click', async () => {
+  const password1 = p1.value;
+  const password2 = p2.value;
+
+  if(password1.length < 6){
+    return show('La contraseña debe tener mínimo 6 caracteres.', 'err');
   }
-  show('¡Contraseña actualizada! Redirigiendo al login...', 'ok');
-  await client.auth.signOut();
-  setTimeout(() => { window.location.href = '/'; }, 2500);
+  if(password1 !== password2){
+    return show('Las contraseñas no coinciden.', 'err');
+  }
+
+  btn.disabled = true;
+  copyBtn.disabled = true;
+  show('Guardando contraseña...');
+
+  try{
+    const { error } = await client.auth.updateUser({ password: password1 });
+    if(error) throw error;
+
+    show('¡Contraseña actualizada! Redirigiendo al login...', 'ok');
+    p1.value = '';
+    p2.value = '';
+    setVisibility(p1, eye1, false);
+    setVisibility(p2, eye2, false);
+    evaluatePassword();
+
+    await client.auth.signOut();
+    setTimeout(() => { window.location.href = '/'; }, 2500);
+  }catch(error){
+    btn.disabled = false;
+    copyBtn.disabled = false;
+    show(error.message || 'No fue posible actualizar la contraseña.', 'err');
+  }
 });
 </script>
+
 </body>
 </html>
