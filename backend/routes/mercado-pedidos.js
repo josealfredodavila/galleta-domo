@@ -2,23 +2,26 @@
 
 /**
  * ================================================================
- * MERCADO · PEDIDOS
+ * MERCADO · PEDIDOS (v4 · RFC validado obligatorio)
  * ================================================================
  *
  * Endpoints:
  *   POST /api/mercado/pedidos
  *   POST /api/mercado/pedidos/:id/estado
  *
- * v3:
- * - Crear pedido y cambiar estado son una sola transacción en la base
- *   (funciones mercado_crear_pedido_atomico y mercado_cambiar_estado_pedido_atomico).
- *   Descuento de stock, totales de tienda y devolución de stock quedan
- *   atómicos (bloqueo FOR UPDATE).
- * - comprador_id sale SIEMPRE del token. Nunca del body.
- * - Precios, promociones, envío, comisiones, retenciones y totales se
- *   calculan en el servidor a partir de mercado_productos y mercado_tiendas.
- *   Lo que envíe el cliente sobre precios se ignora.
- * - Repartidor asignado: se toma del token y debe estar verificado.
+ * v4:
+ * - Tienda sin RFC validado: el checkout la bloquea con un mensaje
+ *   neutro para el comprador (TIENDA_NO_DISPONIBLE). No se muestra
+ *   ningún detalle fiscal.
+ * - Repartidor sin RFC validado: no puede tomar entregas (asignado).
+ *   El mensaje va al repartidor, nunca al comprador.
+ * - Errores fiscales técnicos (FISCAL_RULE_MISSING) se registran y se
+ *   responden con un mensaje genérico. Nunca llegan al comprador.
+ * - Crear pedido y cambiar estado siguen siendo transacciones en la base
+ *   (funciones mercado_crear_pedido_atomico y
+ *   mercado_cambiar_estado_pedido_atomico).
+ * - comprador_id sale SIEMPRE del token. Precios, envío, comisiones y
+ *   totales se calculan en el servidor.
  * ================================================================
  */
 
@@ -97,8 +100,12 @@ const CODIGOS_CONFLICTO = [
 function errorDeBase(error) {
     const mensaje = (error && error.message) || '';
 
-    if (mensaje.includes('PEDIDO_NO_ENCONTRADO')) return { status: 404, codigo: 'PEDIDO_NO_ENCONTRADO', error: 'Pedido no encontrado' };
-    if (mensaje.includes('CANTIDAD_INVALIDA') || mensaje.includes('ITEMS_INVALIDOS')) return { status: 400, error: 'Datos del pedido inválidos' };
+    if (mensaje.includes('PEDIDO_NO_ENCONTRADO')) {
+        return { status: 404, codigo: 'PEDIDO_NO_ENCONTRADO', error: 'Pedido no encontrado' };
+    }
+    if (mensaje.includes('CANTIDAD_INVALIDA') || mensaje.includes('ITEMS_INVALIDOS')) {
+        return { status: 400, error: 'Datos del pedido inválidos' };
+    }
 
     const conflicto = CODIGOS_CONFLICTO.find(c => mensaje.includes(c));
     if (conflicto) {
@@ -111,6 +118,28 @@ function errorDeBase(error) {
             ORDER_STATE_CONFLICT: 'El pedido cambió antes de completar la operación. Recarga el pedido.'
         };
         return { status: 409, codigo: conflicto, error: textos[conflicto] };
+    }
+
+    return null;
+}
+
+/* Errores fiscales: se registran aquí y se responden de forma neutra. */
+function respuestaFiscalNeutra(error, contexto) {
+    if (error && error.code === 'RFC_VALIDADO_REQUERIDO') {
+        return {
+            status: 409,
+            codigo: 'TIENDA_NO_DISPONIBLE',
+            error: 'Esta tienda no puede recibir pedidos en este momento. Intenta con otra tienda.'
+        };
+    }
+
+    if (error && error.code === 'FISCAL_RULE_MISSING') {
+        console.error(`[Mercado Pedidos] CRÍTICO: falta regla fiscal (${contexto}):`, error.clave_isr, error.clave_iva);
+        return {
+            status: 503,
+            codigo: 'SERVICIO_NO_DISPONIBLE',
+            error: 'No se pudo completar la operación. Intenta más tarde.'
+        };
     }
 
     return null;
@@ -238,6 +267,17 @@ router.post('/', autenticarUsuario, async (req, res) => {
 
         if (!tienda) return res.status(404).json({ ok: false, error: 'Tienda no encontrada' });
         if (tienda.estado !== 'activa') return res.status(409).json({ ok: false, error: 'La tienda no está activa' });
+
+        /* Opción B: sin RFC validado la tienda no recibe pedidos.
+           El mensaje es neutro: el comprador no ve detalles fiscales. */
+        if (tienda.rfc_validado !== true) {
+            return res.status(409).json({
+                ok: false,
+                code: 'TIENDA_NO_DISPONIBLE',
+                error: 'Esta tienda no puede recibir pedidos en este momento. Intenta con otra tienda.'
+            });
+        }
+
         if (tipoEntrega === 'delivery' && tienda.acepta_delivery === false) {
             return res.status(409).json({ ok: false, error: 'La tienda no acepta entregas' });
         }
@@ -247,8 +287,8 @@ router.post('/', autenticarUsuario, async (req, res) => {
 
         /* ----------------------------------------------------
            PRECIOS Y STOCK (desde la base)
-           Es una lectura previa para calcular. La función SQL
-           vuelve a validar todo bajo bloqueo antes de escribir.
+           Lectura previa para calcular. La función SQL vuelve a
+           validar todo bajo bloqueo antes de escribir.
         ---------------------------------------------------- */
 
         const { data: productos, error: productosError } = await supabaseAdmin
@@ -317,22 +357,15 @@ router.post('/', autenticarUsuario, async (req, res) => {
         const total = dinero(subtotal + envio + comisionComprador);
 
         /* ----------------------------------------------------
-           RETENCIÓN DEL VENDEDOR
+           RETENCIÓN DEL VENDEDOR (la tienda ya tiene RFC validado)
         ---------------------------------------------------- */
-
-        const { data: vendedor, error: vendedorError } = await supabaseAdmin
-            .from('mercado_tiendas')
-            .select('rfc_validado')
-            .eq('id', tienda.id)
-            .single();
-        if (vendedorError) throw vendedorError;
 
         const fiscalVendedor = await calcularRetencionFiscal({
             supabaseAdmin,
             tipoParticipante: 'vendedor',
             tipoOperacion: 'venta_producto',
             baseMxn: subtotal,
-            rfcValidado: vendedor.rfc_validado === true
+            rfcValidado: true
         });
 
         const isrVendedor = dinero(fiscalVendedor.isr_retenido_mxn);
@@ -352,9 +385,6 @@ router.post('/', autenticarUsuario, async (req, res) => {
 
         /* ----------------------------------------------------
            TRANSACCIÓN ATÓMICA EN LA BASE
-           Valida precios y stock bajo bloqueo, crea pedido e items,
-           descuenta stock y actualiza totales de la tienda.
-           Si cualquier paso falla, no queda nada escrito.
         ---------------------------------------------------- */
 
         const pedidoPayload = {
@@ -407,7 +437,7 @@ router.post('/', autenticarUsuario, async (req, res) => {
         }
 
         /* ----------------------------------------------------
-           RESPUESTA: se lee el pedido creado de la base
+           RESPUESTA
         ---------------------------------------------------- */
 
         const { data: pedido, error: lecturaError } = await supabaseAdmin
@@ -422,12 +452,9 @@ router.post('/', autenticarUsuario, async (req, res) => {
     } catch (error) {
         console.error('[Mercado Pedidos] Error creando pedido:', error);
 
-        if (error.code === 'FISCAL_RULE_MISSING') {
-            return res.status(503).json({
-                ok: false,
-                error: 'No existe una regla fiscal configurada para esta operación.',
-                code: 'FISCAL_RULE_MISSING'
-            });
+        const neutra = respuestaFiscalNeutra(error, 'checkout');
+        if (neutra) {
+            return res.status(neutra.status).json({ ok: false, code: neutra.codigo, error: neutra.error });
         }
 
         return res.status(500).json({ ok: false, error: 'No se pudo crear el pedido' });
@@ -527,16 +554,25 @@ router.post('/:id/estado', autenticarUsuario, async (req, res) => {
         }
 
         if (nuevoEstado === 'asignado') {
-            /* El repartidor debe estar verificado y activo. El id sale del token, nunca del body. */
+            /* El repartidor debe estar verificado, activo y con RFC validado (Opción B).
+               El id sale del token, nunca del body. */
             const { data: repartidor, error: repError } = await supabaseAdmin
                 .from('mercado_repartidores')
-                .select('usuario_id, estado_verificacion, activo')
+                .select('usuario_id, estado_verificacion, activo, rfc_validado')
                 .eq('usuario_id', usuarioId)
                 .maybeSingle();
             if (repError) throw repError;
 
             if (!repartidor || repartidor.estado_verificacion !== 'activo' || repartidor.activo !== true) {
                 return res.status(403).json({ ok: false, error: 'Tu cuenta de repartidor no está activa' });
+            }
+
+            if (repartidor.rfc_validado !== true) {
+                return res.status(403).json({
+                    ok: false,
+                    code: 'REPARTIDOR_SIN_RFC',
+                    error: 'Necesitas tener tu RFC validado para tomar entregas.'
+                });
             }
 
             cambios.repartidor_id = usuarioId;
@@ -601,12 +637,17 @@ router.post('/:id/estado', autenticarUsuario, async (req, res) => {
     } catch (error) {
         console.error('[Mercado Pedidos] Error cambiando estado:', error);
 
-        if (error.code === 'FISCAL_RULE_MISSING') {
-            return res.status(503).json({
+        if (error && error.code === 'RFC_VALIDADO_REQUERIDO') {
+            return res.status(409).json({
                 ok: false,
-                error: 'No existe una regla fiscal configurada para esta operación.',
-                code: 'FISCAL_RULE_MISSING'
+                code: 'REPARTIDOR_SIN_RFC',
+                error: 'Necesitas tener tu RFC validado para completar entregas.'
             });
+        }
+
+        const neutra = respuestaFiscalNeutra(error, 'cambio_estado');
+        if (neutra) {
+            return res.status(neutra.status).json({ ok: false, code: neutra.codigo, error: neutra.error });
         }
 
         return res.status(500).json({ ok: false, error: 'No se pudo cambiar el estado del pedido' });
