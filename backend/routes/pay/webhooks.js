@@ -1,21 +1,21 @@
 // ================================================================
 // ROUTES/PAY/WEBHOOKS.JS
-// CSARIEL'S PAY - ROUTER DE WEBHOOKS CON LIBERACIÓN INSTANTÁNEA
+// CSARIEL'S PAY - ROUTER DE WEBHOOKS CON LIBERACIÓN
 // ================================================================
 // Endpoints:
 //   POST /api/pay/webhooks/stripe
 //   POST /api/pay/webhooks/fintoc
 //   POST /api/pay/webhooks/nowpayments
 //
-// Reglas:
-//   - El frontend NUNCA confirma pagos. Solo los webhooks lo hacen.
-//   - La firma se verifica en el adapter correspondiente.
-//   - La idempotencia la maneja pay_webhook_events (UNIQUE).
-//   - Errores reintentables -> 500 (el proveedor reintenta).
-//   - Errores permanentes -> 200 con noRetry (deja de reintentar).
-//
-// req.rawBody ya está disponible: server.js lo capturó con el
-// verify de express.json().
+// Versión de la Ronda 4:
+//   - Libera saldo SOLO cuando core responde accion 'intencion_confirmada'
+//     (primera confirmación). Se libera el monto NETO.
+//   - 'requiere_revision' (cancelada, monto distinto, no confirmable):
+//     200, sin liberar saldo, sin reintentos. Queda en pay_webhook_events.
+//   - Errores tipados: reintentable -> 500, permanente -> 200 noRetry.
+//     Sin tipo conocido -> 500 (el proveedor reintenta).
+//   - Si la liberación falla después de confirmar, NO se reintenta
+//     automáticamente (evita liberar dos veces). Se registra como crítico.
 // ================================================================
 
 'use strict';
@@ -27,12 +27,6 @@ const logger = require('../../utils/logger');
 const core = require('../../services/pay/core');
 const errors = require('../../services/pay/errors');
 
-// ================================================================
-// VALIDACIÓN AL ARRANQUE
-// ================================================================
-// Cargamos supabaseAdmin una sola vez, al arrancar el módulo.
-// Si no está disponible, lo loggeamos con fuerza.
-
 let supabaseAdmin = null;
 try {
     const moduloSupabase = require('../../config/supabase');
@@ -40,113 +34,84 @@ try {
 
     if (!supabaseAdmin) {
         logger.error(
-            '[Pay Webhook] ⚠️ config/supabase no exporta supabaseAdmin. ' +
+            '[Pay Webhook] config/supabase no exporta supabaseAdmin. ' +
             'La liberación automática de saldo NO funcionará.'
         );
     }
 } catch (err) {
     logger.error(
-        `[Pay Webhook] ⚠️ No se pudo cargar config/supabase: ${err.message}. ` +
+        `[Pay Webhook] No se pudo cargar config/supabase: ${err.message}. ` +
         'La liberación automática de saldo NO funcionará.'
     );
 }
 
 // ================================================================
-// HELPERS INTERNOS
+// LIBERAR SALDO (pendiente -> disponible) por el monto NETO
 // ================================================================
 
-/**
- * Libera el saldo pendiente después de confirmar un pago.
- * Llama a la RPC pay_liberar_saldo con la cuenta y el monto.
- *
- * IMPORTANTE: si esta función falla, NO rompemos el webhook.
- * El pago ya está confirmado. La liberación es un paso secundario.
- */
 async function liberarSaldoDeIntencion(resultado) {
     try {
         if (!supabaseAdmin) {
-            logger.warn(
-                '[Pay Webhook] supabaseAdmin no disponible, no se puede liberar saldo'
-            );
+            logger.warn('[Pay Webhook] supabaseAdmin no disponible, no se puede liberar saldo');
             return { ok: false, motivo: 'supabase_no_configurado' };
         }
 
         const cuentaId = resultado.cuenta_receptora_id;
-        const montoConfirmado = resultado.monto_confirmado;
+        const montoNeto = Number(resultado.monto_confirmado);
 
-        if (!cuentaId || !montoConfirmado) {
-            logger.warn(
-                `[Pay Webhook] Core no devolvió cuenta_receptora_id o monto_confirmado. ` +
-                `No se puede liberar saldo automáticamente. ` +
-                `Intención: ${resultado.intencion_id || 'desconocida'}`
+        if (!cuentaId || !Number.isFinite(montoNeto) || montoNeto <= 0) {
+            logger.error(
+                `[Pay Webhook] CRÍTICO: confirmación sin cuenta o monto válido. ` +
+                `Revisión manual. intencion=${resultado.intencion_id || 'desconocida'} ` +
+                `cuenta=${cuentaId} monto=${resultado.monto_confirmado}`
             );
             return { ok: false, motivo: 'datos_faltantes' };
         }
 
-        const monto = Number(montoConfirmado);
-
-        if (!Number.isFinite(monto) || monto <= 0) {
-            logger.warn(`[Pay Webhook] Monto inválido para liberar: ${montoConfirmado}`);
-            return { ok: false, motivo: 'monto_invalido' };
-        }
-
         const { data, error } = await supabaseAdmin.rpc('pay_liberar_saldo', {
             p_cuenta_id: cuentaId,
-            p_monto_mxn: monto
+            p_monto_mxn: montoNeto
         });
 
         if (error) {
-            // Si la RPC no existe, mensaje claro
-            if (
-                error.code === '42883' ||
-                (error.message && error.message.includes('does not exist'))
-            ) {
-                logger.error(
-                    '[Pay Webhook] ❌ La función RPC "pay_liberar_saldo" NO existe en Supabase. ' +
-                    'Créala en SQL Editor para que la liberación automática funcione.'
-                );
-                return { ok: false, motivo: 'rpc_no_existe', error: error.message };
-            }
-
             logger.error(
-                `[Pay Webhook] Error liberando saldo para cuenta ${cuentaId}: ${error.message}`
+                `[Pay Webhook] CRÍTICO: no se liberó saldo. Revisión manual. ` +
+                `intencion=${resultado.intencion_id} cuenta=${cuentaId} ` +
+                `monto=${montoNeto} error=${error.message}`
             );
             return { ok: false, motivo: 'rpc_error', error: error.message };
         }
 
         logger.info(
-            `[Pay Webhook] Saldo liberado: cuenta=${cuentaId} monto=${monto} ` +
+            `[Pay Webhook] Saldo liberado: cuenta=${cuentaId} neto=${montoNeto} ` +
             `intencion=${resultado.intencion_id || 'desconocida'}`
         );
 
-        return { ok: true, monto_liberado: monto, data: data };
+        return { ok: true, monto_liberado: montoNeto, data: data };
     } catch (err) {
-        logger.error(`[Pay Webhook] Excepción liberando saldo: ${err.message}`);
+        logger.error(
+            `[Pay Webhook] CRÍTICO: excepción liberando saldo intencion=${resultado.intencion_id}: ${err.message}`
+        );
         return { ok: false, motivo: 'excepcion', error: err.message };
     }
 }
 
 // ================================================================
-// HELPERS DE HTTP STATUS
+// MANEJADOR COMÚN
 // ================================================================
 
 async function manejarWebhook(proveedor, req, res) {
     const inicio = Date.now();
     const userAgent = req.headers['user-agent'] || 'unknown';
     const ip = req.headers['x-forwarded-for'] || req.ip || 'unknown';
-
     const logTag = `[Pay Webhook/${proveedor}]`;
 
     try {
-        // ---------- Delegar al Core ----------
         const resultado = await core.procesarWebhook(proveedor, req);
-
         const duracion = Date.now() - inicio;
 
-        // Validación defensiva del resultado
         if (!resultado || typeof resultado !== 'object') {
             logger.error(`${logTag} core.procesarWebhook devolvió un valor inválido`);
-
             return res.status(500).json({
                 received: false,
                 status: 'error',
@@ -155,7 +120,7 @@ async function manejarWebhook(proveedor, req, res) {
             });
         }
 
-        // ---------- Si confirmó intención, liberar saldo INMEDIATAMENTE ----------
+        // ---------- Liberación: solo en la primera confirmación ----------
         let liberacion = null;
 
         if (
@@ -165,24 +130,15 @@ async function manejarWebhook(proveedor, req, res) {
         ) {
             liberacion = await liberarSaldoDeIntencion(resultado);
 
-            if (liberacion.ok) {
-                logger.info(
-                    `${logTag} Saldo liberado automáticamente ` +
-                    `(monto: ${liberacion.monto_liberado})`
-                );
-            } else {
-                logger.warn(
-                    `${logTag} No se pudo liberar el saldo automáticamente: ${liberacion.motivo}`
+            if (!liberacion.ok) {
+                logger.error(
+                    `${logTag} Pago confirmado pero saldo NO liberado. Revisión manual. ` +
+                    `intencion=${resultado.intencion_id} motivo=${liberacion.motivo}`
                 );
             }
         }
 
-        // ---------- Decidir HTTP status ----------
         if (resultado.status === 'ok') {
-            if (!resultado.event_id) {
-                logger.warn(`${logTag} status=ok pero sin event_id (posible bug en Core)`);
-            }
-
             logger.info(
                 `${logTag} OK (${duracion}ms) event=${resultado.event_id || 'N/A'} ` +
                 `accion=${resultado.accion || 'ninguna'} ip=${ip}`
@@ -198,10 +154,7 @@ async function manejarWebhook(proveedor, req, res) {
         }
 
         if (resultado.status === 'duplicado') {
-            logger.info(
-                `${logTag} DUPLICADO (${duracion}ms) event=${resultado.event_id || 'N/A'}`
-            );
-
+            logger.info(`${logTag} DUPLICADO (${duracion}ms) event=${resultado.event_id || 'N/A'}`);
             return res.status(200).json({
                 received: true,
                 status: 'duplicado',
@@ -215,7 +168,6 @@ async function manejarWebhook(proveedor, req, res) {
                 `${logTag} IGNORADO (${duracion}ms) event=${resultado.event_id || 'N/A'} ` +
                 `motivo=${resultado.motivo || 'no_relevante'}`
             );
-
             return res.status(200).json({
                 received: true,
                 status: 'ignorado',
@@ -225,9 +177,22 @@ async function manejarWebhook(proveedor, req, res) {
             });
         }
 
-        // Status inesperado
-        logger.warn(`${logTag} Status inesperado: ${resultado.status}`);
+        if (resultado.status === 'requiere_revision') {
+            logger.error(
+                `${logTag} REQUIERE REVISIÓN (${duracion}ms) event=${resultado.event_id || 'N/A'} ` +
+                `motivo=${resultado.motivo} intencion=${resultado.intencion_id || 'N/A'}`
+            );
+            return res.status(200).json({
+                received: true,
+                status: 'requiere_revision',
+                proveedor: proveedor,
+                event_id: resultado.event_id || null,
+                motivo: resultado.motivo || null,
+                noRetry: true
+            });
+        }
 
+        logger.warn(`${logTag} Status inesperado: ${resultado.status}`);
         return res.status(500).json({
             received: false,
             status: 'error',
@@ -238,12 +203,8 @@ async function manejarWebhook(proveedor, req, res) {
     } catch (err) {
         const duracion = Date.now() - inicio;
 
-        // ---------- Error de firma: 401 ----------
         if (err && err.code === 'FIRMA_INVALIDA') {
-            logger.warn(
-                `${logTag} FIRMA INVÁLIDA (${duracion}ms) ip=${ip} ua=${userAgent}`
-            );
-
+            logger.warn(`${logTag} FIRMA INVÁLIDA (${duracion}ms) ip=${ip} ua=${userAgent}`);
             return res.status(401).json({
                 received: false,
                 status: 'firma_invalida',
@@ -251,15 +212,8 @@ async function manejarWebhook(proveedor, req, res) {
             });
         }
 
-        // ---------- Error de payload: 400 ----------
-        if (err && (
-            err.code === 'WEBHOOK_PAYLOAD_INVALIDO' ||
-            err.code === 'PARAMETRO_REQUERIDO'
-        )) {
-            logger.warn(
-                `${logTag} PAYLOAD INVÁLIDO (${duracion}ms) motivo=${err.message}`
-            );
-
+        if (err && (err.code === 'WEBHOOK_PAYLOAD_INVALIDO' || err.code === 'PARAMETRO_REQUERIDO')) {
+            logger.warn(`${logTag} PAYLOAD INVÁLIDO (${duracion}ms) motivo=${err.message}`);
             return res.status(400).json({
                 received: false,
                 status: 'payload_invalido',
@@ -268,18 +222,14 @@ async function manejarWebhook(proveedor, req, res) {
             });
         }
 
-        // ---------- Error tipado del Core ----------
-        const ErrorClase = errors && errors.ErrorCsarielsPay;
-
-        if (typeof ErrorClase === 'function' && err instanceof ErrorClase) {
-            const reintentable = err.reintentable === true;
-
+        // Error tipado del Core: reintentable explícito -> 500; permanente -> 200 noRetry.
+        if (err && typeof err.reintentable === 'boolean') {
             logger.error(
-                `${logTag} ${reintentable ? 'REINTENTABLE' : 'PERMANENTE'} ` +
-                `(${duracion}ms) code=${err.code} msg=${err.message}`
+                `${logTag} ${err.reintentable ? 'REINTENTABLE' : 'PERMANENTE'} (${duracion}ms) ` +
+                `code=${err.code} msg=${err.message}`
             );
 
-            if (reintentable) {
+            if (err.reintentable) {
                 return res.status(500).json({
                     received: false,
                     status: 'error_reintentable',
@@ -297,7 +247,6 @@ async function manejarWebhook(proveedor, req, res) {
             });
         }
 
-        // ---------- Error desconocido: 500 para reintentar ----------
         logger.error(
             `${logTag} ERROR DESCONOCIDO (${duracion}ms) ` +
             `msg=${err && err.message ? err.message : 'sin mensaje'}`
@@ -327,19 +276,11 @@ router.post('/nowpayments', async function (req, res) {
     return manejarWebhook('nowpayments', req, res);
 });
 
-// ================================================================
-// 404 DEL SUB-ROUTER
-// ================================================================
-
 router.use(function (req, res) {
     return res.status(404).json({
         received: false,
         error: 'Webhook no encontrado'
     });
 });
-
-// ================================================================
-// EXPORTAR
-// ================================================================
 
 module.exports = router;
