@@ -3,11 +3,13 @@
      Checkout / Confirmar pedido
      Ruta: /features/mercado/checkout.html
 
-     v3.4:
-     - Si el pedido es en USDT y el servidor devuelve `pago`, se muestra
-       un visor con dirección, monto en USDT, red y vigencia. Se puede copiar.
-     - Si `pago` viene null, el flujo es el de siempre.
-     - El selector de cripto solo ofrece USDT (el servidor acepta usdt).
+     v3.5:
+     - Carga el mínimo para USDT (TRC20) desde GET /api/mercado/config-pago.
+     - Aviso visible en el selector de pago con el mínimo en pesos y en USDT.
+     - La opción Cripto se atenúa y no se puede elegir si algún pedido
+       (una por tienda) no alcanza el mínimo; se indica cuánto falta.
+     - Si la opción queda deshabilitada y estaba seleccionada, se regresa a efectivo.
+     - Visor de pago USDT: dirección, monto exacto, red y vigencia.
      - Carrito verificado contra la sesión (mercado_carrito_owner_v1).
      ================================================================ -->
 <!DOCTYPE html>
@@ -295,6 +297,8 @@
         }
         .pago-opcion:hover { border-color: var(--gold); }
         .pago-opcion.activo { border-color: var(--gold); background: rgba(212,175,55,0.1); }
+        .pago-opcion.deshabilitado { opacity: 0.35; cursor: not-allowed; }
+        .pago-opcion.deshabilitado:hover { border-color: var(--glass-border); }
         .pago-opcion .icono {
             font-size: 1.3rem;
             color: var(--gold);
@@ -308,6 +312,27 @@
         @media (max-width: 480px) {
             .pago-opciones { grid-template-columns: 1fr; }
             .pago-opcion { flex-direction: row; justify-content: center; }
+        }
+
+        .aviso-cripto {
+            display: flex; gap: 10px; align-items: flex-start;
+            border-radius: 12px; padding: 12px 14px;
+            font-size: 0.72rem; line-height: 1.5; margin-top: 12px;
+        }
+        .aviso-cripto .simbolo {
+            font-family: 'Orbitron', monospace;
+            flex-shrink: 0; font-size: 1rem;
+        }
+        .aviso-cripto strong { color: inherit; }
+        .aviso-cripto.ok {
+            background: rgba(0,229,255,0.08);
+            border: 1px solid rgba(0,229,255,0.3);
+            color: var(--cyan);
+        }
+        .aviso-cripto.warn {
+            background: rgba(247,212,74,0.08);
+            border: 1px solid rgba(247,212,74,0.4);
+            color: var(--warning);
         }
 
         .aviso-envio {
@@ -701,6 +726,7 @@
     var aplicandoTraduccion = false;
     var pagoCripto = null;
     var pagoCriptoTimer = null;
+    var cfgPagoCripto = null;
     var borradorForm = {
         direccion: '',
         telefono: '',
@@ -763,6 +789,10 @@
 
     function formatearPrecio(n) {
         return '$' + parseFloat(n || 0).toFixed(2);
+    }
+
+    function redondearCentavos(n) {
+        return Math.ceil(n * 100) / 100;
     }
 
     /* ---------- Carrito: lectura y dueño ---------- */
@@ -900,6 +930,84 @@
         } catch (e) { /* respaldo activo */ }
     }
 
+    /* Mínimo para pagar con USDT (TRC20). Público. Si falla, el checkout no
+       bloquea la opción y el servidor sigue validando. */
+    async function cargarConfigPagoCripto() {
+        try {
+            var resp = await fetch('/api/mercado/config-pago', { cache: 'no-store' });
+            var json = await resp.json().catch(function () { return {}; });
+            if (resp.ok && json && json.ok) {
+                cfgPagoCripto = json;
+            } else {
+                cfgPagoCripto = null;
+            }
+        } catch (e) {
+            cfgPagoCripto = null;
+        }
+    }
+
+    /* Estado de la opción Cripto según el total de cada pedido (uno por tienda).
+       Cada pedido lleva su propio envío y su servicio de plataforma, así que
+       el mínimo se revisa por tienda, no sobre el total combinado. */
+    function estadoCripto() {
+        var cfg = cfgPagoCripto;
+
+        if (!cfg || !cfg.activo) {
+            return { activo: false, disponible: true, minimoMxn: null, minimoUsdt: null, faltaMxn: 0 };
+        }
+
+        var minimoUsdt = cfg.minimo_usdt;
+        var minimoMxn = cfg.minimo_mxn;
+
+        if (minimoMxn === null || minimoMxn === undefined) {
+            return { activo: true, disponible: true, minimoMxn: null, minimoUsdt: minimoUsdt, faltaMxn: 0 };
+        }
+
+        var faltaMxn = 0;
+
+        Object.keys(gruposTiendas).forEach(function (tid) {
+            var items = gruposTiendas[tid] || [];
+            var subtotalTienda = items.reduce(function (acc, it) {
+                return acc + parseFloat(it.subtotal || 0);
+            }, 0);
+            var t = tiendasCache[tid] || {};
+            var envioTienda = tipoEntrega === 'delivery' ? parseFloat(t.envio_mxn || 0) : 0;
+            var totalTienda = subtotalTienda + envioTienda + COMISION_COMPRADOR;
+
+            if (totalTienda < minimoMxn) {
+                faltaMxn = Math.max(faltaMxn, minimoMxn - totalTienda);
+            }
+        });
+
+        return {
+            activo: true,
+            disponible: faltaMxn <= 0,
+            minimoMxn: minimoMxn,
+            minimoUsdt: minimoUsdt,
+            faltaMxn: redondearCentavos(faltaMxn)
+        };
+    }
+
+    /* Aviso del mínimo en el selector de pago. */
+    function renderAvisoCripto() {
+        var e = estadoCripto();
+        if (!e.activo || e.minimoMxn === null) return '';
+
+        if (e.disponible) {
+            return '<div class="aviso-cripto ok">' +
+                '<span class="simbolo">✦</span>' +
+                '<div>Pago en <strong>USDT (TRC20)</strong>: monto mínimo <strong>' + formatearPrecio(e.minimoMxn) + ' MXN</strong> por pedido (≈ ' + escapeHTML(e.minimoUsdt) + ' USDT).</div>' +
+            '</div>';
+        }
+
+        return '<div class="aviso-cripto warn">' +
+            '<span class="simbolo">✶</span>' +
+            '<div>El pago en <strong>USDT (TRC20)</strong> requiere un mínimo de <strong>' + formatearPrecio(e.minimoMxn) + ' MXN</strong> por pedido (≈ ' + escapeHTML(e.minimoUsdt) + ' USDT). ' +
+                'Te faltan <strong>' + formatearPrecio(e.faltaMxn) + ' MXN</strong> en al menos una tienda. Agrega más productos o elige otro método.' +
+            '</div>' +
+        '</div>';
+    }
+
     async function prepararCheckout() {
         /* 1) El carrito debe ser de esta sesión antes de leer nada */
         if (!verificarDuenoCarrito()) {
@@ -1019,6 +1127,12 @@
         var container = document.getElementById('checkoutContainer');
         if (!container) return;
 
+        /* Si Cripto dejó de estar disponible, no puede quedar seleccionada. */
+        var cripto = estadoCripto();
+        if (!cripto.disponible && metodoPago === 'cripto') {
+            metodoPago = 'efectivo';
+        }
+
         var html = '';
 
         /* Visor de pago cripto: si ya hay un pedido pagable en memoria,
@@ -1130,12 +1244,14 @@
                     '<span class="icono">◇</span>' +
                     '<span class="texto">Transferencia</span>' +
                 '</div>' +
-                '<div class="pago-opcion ' + (metodoPago === 'cripto' ? 'activo' : '') + '" onclick="cambiarMetodoPago(\'cripto\')">' +
+                '<div class="pago-opcion ' + (metodoPago === 'cripto' ? 'activo' : '') + (cripto.disponible ? '' : ' deshabilitado') + '"' +
+                    (cripto.disponible ? ' onclick="cambiarMetodoPago(\'cripto\')"' : '') + '>' +
                     '<span class="icono">✦</span>' +
                     '<span class="texto">Cripto</span>' +
                 '</div>' +
             '</div>' +
-            (metodoPago === 'cripto' ?
+            renderAvisoCripto() +
+            (metodoPago === 'cripto' && cripto.disponible ?
                 '<div class="form-group" style="margin-top:14px; margin-bottom:0;">' +
                     '<label>Criptomoneda</label>' +
                     '<div class="helper" style="margin-bottom:8px;">◆ USDT (TRC20). Al confirmar verás la dirección y el monto exacto para pagar.</div>' +
@@ -1443,6 +1559,12 @@
     }
 
     function cambiarMetodoPago(metodo) {
+        if (metodo === 'cripto' && !estadoCripto().disponible) {
+            var e = estadoCripto();
+            showToast('El pago en USDT requiere un mínimo de ' + formatearPrecio(e.minimoMxn) + ' MXN por pedido.', 'warning');
+            return;
+        }
+
         guardarBorradorActual();
         metodoPago = metodo;
         var aceptaDelivery = Object.keys(gruposTiendas).every(function (tid) {
@@ -1595,6 +1717,12 @@
         if (metodoPago === 'transferencia') metodo = 'spei';
         if (metodoPago === 'cripto') metodo = 'usdt';
 
+        if (metodo === 'usdt' && !estadoCripto().disponible) {
+            var eCripto = estadoCripto();
+            showToast('El pago en USDT requiere un mínimo de ' + formatearPrecio(eCripto.minimoMxn) + ' MXN por pedido.', 'warning');
+            return;
+        }
+
         procesando = true;
         var btn = document.getElementById('btnConfirmar');
         if (btn) { btn.disabled = true; btn.innerHTML = '<span class="simbolo">◈</span> Procesando...'; }
@@ -1716,6 +1844,7 @@
         }
 
         await cargarComisionComprador();
+        await cargarConfigPagoCripto();
         await prepararCheckout();
 
         setTimeout(async function () {
