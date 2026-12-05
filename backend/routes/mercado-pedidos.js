@@ -2,25 +2,24 @@
 
 /**
  * ================================================================
- * MERCADO · PEDIDOS (v5.1 · pagos USDT con carga diferida)
+ * MERCADO · PEDIDOS (v5.2 · pagos USDT con mínimo y mensajes claros)
  * ================================================================
  *
  * Endpoints:
  *   POST /api/mercado/pedidos
  *   POST /api/mercado/pedidos/:id/estado
  *
- * v5.1:
- * - Los módulos de Csariel's Pay (services/pay/core y providers/nowpayments)
- *   se cargan solo cuando un pedido es en USDT. Si Pay no carga, el resto
- *   del Mercado (efectivo, transferencia, estados, repartidores) sigue
- *   funcionando. Un pedido USDT sin Pay disponible responde 503 y se cancela.
- * - Pedido en USDT: el checkout crea la intención en pay_intenciones (con
- *   pedido_id, sin comisión de plataforma) y el pago en NOWPayments.
+ * v5.2:
+ * - NOWPAYMENTS_MIN_USDT_TRC20 (opcional): si el total en USDT queda
+ *   por debajo, el checkout responde 422 MONTO_MINIMO_CRIPTO antes de
+ *   crear el pedido.
+ * - Si NOWPayments rechaza el monto por mínimo, el pedido se cancela y
+ *   se responde 422 MONTO_MINIMO_CRIPTO (en vez de un 503 genérico).
  * - Pedido en USDT: no se acepta hasta que el cobro esté pagado.
  * - Pedido en USDT: no se cancela si el cobro ya está en proceso o pagado.
+ * - Csariel's Pay se carga de forma diferida (efectivo/transferencia no
+ *   dependen de Pay).
  * - Tienda y repartidor: RFC validado obligatorio (Opción B).
- * - Crear pedido y cambiar estado siguen siendo transacciones en la base.
- * - comprador_id sale SIEMPRE del token.
  * ================================================================
  */
 
@@ -33,11 +32,15 @@ const { obtenerTipoCambioUSDTMXN } = require('../services/mercado/tipoCambio');
 const router = express.Router();
 
 /* ================================================================
-   SUPABASE ADMIN (service_role: solo vive en el servidor)
+   CONFIGURACIÓN
 ================================================================ */
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+/* Mínimo en USDT para pagar con NOWPayments (TRC20). Definir en Railway con el
+   valor que muestre NOWPayments. Si está vacío, no se valida antes del cobro. */
+const MINIMO_USDT_TRC20 = Number(process.env.NOWPAYMENTS_MIN_USDT_TRC20) || 0;
 
 if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
     console.warn('⚠️ Mercado pedidos: Supabase Admin no está configurado.');
@@ -168,6 +171,12 @@ function respuestaFiscalNeutra(error, contexto) {
     }
 
     return null;
+}
+
+/* NOWPayments rechaza montos por debajo de su mínimo para la moneda/red. */
+function esRechazoPorMinimo(error) {
+    const mensaje = String((error && error.message) || '').toLowerCase();
+    return mensaje.includes('less than minimal') || mensaje.includes('minimum');
 }
 
 function numeroPositivo(valor) {
@@ -450,6 +459,18 @@ router.post('/', autenticarUsuario, async (req, res) => {
         if (metodoPago === 'usdt') {
             snapshotFX = await obtenerTipoCambioUSDTMXN();
             criptoMonto = Number((total / snapshotFX.tipo_cambio_mxn).toFixed(8));
+
+            /* Mínimo de NOWPayments: se valida antes de crear el pedido. */
+            if (MINIMO_USDT_TRC20 > 0 && criptoMonto < MINIMO_USDT_TRC20) {
+                const minimoMxn = dinero(MINIMO_USDT_TRC20 * snapshotFX.tipo_cambio_mxn);
+                return res.status(422).json({
+                    ok: false,
+                    code: 'MONTO_MINIMO_CRIPTO',
+                    error: `El monto mínimo para pagar en USDT es ${MINIMO_USDT_TRC20} USDT (≈ $${minimoMxn} MXN). Agrega más productos o elige otro método de pago.`,
+                    minimo_usdt: MINIMO_USDT_TRC20,
+                    minimo_mxn: minimoMxn
+                });
+            }
         }
 
         /* ----------------------------------------------------
@@ -530,11 +551,21 @@ router.post('/', autenticarUsuario, async (req, res) => {
                     p_estado_esperado: 'pendiente',
                     p_nuevo_estado: 'cancelado',
                     p_cambios: {
-                        cancelado_motivo: 'No se pudo generar el pago en cripto',
+                        cancelado_motivo: esRechazoPorMinimo(errPago)
+                            ? 'Monto menor al mínimo de pago en cripto'
+                            : 'No se pudo generar el pago en cripto',
                         cancelado_por: 'sistema',
                         cancelado_en: new Date().toISOString()
                     }
                 });
+
+                if (esRechazoPorMinimo(errPago)) {
+                    return res.status(422).json({
+                        ok: false,
+                        code: 'MONTO_MINIMO_CRIPTO',
+                        error: 'El monto de tu pedido es menor al mínimo para pagar en USDT. Agrega más productos o elige otro método de pago.'
+                    });
+                }
 
                 return res.status(503).json({
                     ok: false,
