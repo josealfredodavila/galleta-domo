@@ -89,17 +89,18 @@
         .logo-badge .icon { width: 9px; height: 9px; fill: currentColor; stroke: none; }
         .header-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
         .launch-region-pill {
-            display: none; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border-radius: 999px;
-            background: rgba(0, 229, 255, .06); border: 1px solid rgba(0, 229, 255, .22);
+            display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border-radius: 999px;
+            background: rgba(0, 229, 255, .07); border: 1px solid rgba(0, 229, 255, .26);
             color: var(--text-2); font-size: .68rem; font-weight: 600; white-space: nowrap;
+            box-shadow: 0 0 12px rgba(0, 229, 255, .08);
         }
-        .launch-region-flag { font-size: .82rem; line-height: 1; }
-        .launch-region-tz { color: var(--muted); font-size: .64rem; }
+        .launch-region-flag { font-size: .88rem; line-height: 1; display: inline-flex; align-items: center; }
+        .launch-region-tz { display: none; color: var(--muted); font-size: .64rem; }
+        @media (min-width: 720px) { .launch-region-tz { display: inline; } }
         .launch-region-hora {
             font-family: 'Orbitron', monospace; font-size: .6rem; color: var(--cyan-2);
             padding-left: 6px; border-left: 1px solid rgba(0, 229, 255, .25);
         }
-        @media (min-width: 620px) { .launch-region-pill { display: inline-flex; } }
         .network-badge { display: none; align-items: center; gap: 6px; font-size: .7rem; color: var(--muted); padding: 4px 10px; border-radius: 999px; border: 1px solid var(--glass-border); }
         .network-badge .icon { width: 10px; height: 10px; fill: var(--success); stroke: none; }
         @media (min-width: 520px) { .network-badge { display: inline-flex; } }
@@ -322,7 +323,6 @@
         #emojiPicker .grid button { background: transparent; border: 0; font-size: 1.2rem; padding: 4px; border-radius: 8px; }
         #emojiPicker .grid button:hover { background: var(--surface-2); }
 
-        /* Contador de caracteres: oculto hasta que el usuario escribe */
         .pf-pie { display: flex; align-items: center; gap: 10px; }
         .pf-anillo {
             position: relative; width: 24px; height: 24px; display: flex; align-items: center; justify-content: center;
@@ -869,7 +869,6 @@
             </button>
         </div>
 
-        <!-- MENÚ DE OPCIONES (se llena desde JS) -->
         <div class="xv-menu-fondo" id="xvMenuFondo" hidden></div>
         <div class="xv-menu" id="xvMenu" role="menu" hidden></div>
     </div>
@@ -1237,7 +1236,6 @@
             arrancarHistorias();
         }
 
-        // Abrir una publicación desde un enlace compartido: muro.html#post-123
         var coincidencia = location.hash.match(/^#post-(\d+)$/);
         if (coincidencia) {
             var idBuscado = coincidencia[1];
@@ -1384,7 +1382,6 @@
             if (p && p.catch) p.catch(function () { vid.muted = true; iconoMute(); vid.play().catch(function () {}); });
         }
 
-        /* ---------- Estado visual ---------- */
         function pintarEstado() {
             likeN.textContent = String(actual.likes);
             likeBtn.classList.toggle('like-on', actual.liked);
@@ -1397,7 +1394,6 @@
             seguirBtn.textContent = actual.siguiendo ? 'Siguiendo' : 'Seguir';
         }
 
-        /* ---------- Carga del estado real desde Supabase ---------- */
         async function cargarEstado(id, token) {
             var c = sb();
             var uid = miId();
@@ -1424,7 +1420,6 @@
             pintarEstado();
         }
 
-        /* ---------- Abrir y cerrar ---------- */
         function abrir(o) {
             solicitud++;
             var token = solicitud;
@@ -1498,7 +1493,6 @@
             document.body.style.overflow = '';
         }
 
-        /* ---------- Acciones reales ---------- */
         async function alternarLike() {
             var uid = miId();
             if (!uid) return avisar('Inicia sesión para dar me gusta', 'error');
@@ -1631,7 +1625,6 @@
             }
         }
 
-        /* ---------- Menú de opciones ---------- */
         function renderMenu(titulo, opciones) {
             menu.innerHTML = '';
             menu.appendChild(Object.assign(document.createElement('div'), { className: 'xv-menu-tirador' }));
@@ -1719,7 +1712,6 @@
             renderMenu('Opciones', opciones);
         }
 
-        /* ---------- Eventos ---------- */
         window.abrirVisorMedia = abrir;
         window.cerrarVisorMedia = cerrarVisor;
 
