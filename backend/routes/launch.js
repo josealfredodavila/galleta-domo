@@ -31,6 +31,44 @@ const availability = require('../services/launch/availability');
 const { ESTADOS_PAIS, CLAVES_MODULO } = countryService;
 
 // ================================================================
+// CACHÉ EN MEMORIA (SOLO CATÁLOGO / CONFIGURACIÓN ESTÁTICA)
+// ================================================================
+
+const CACHE_TTL_MS = 60 * 1000; // 60 segundos en memoria
+const CACHE_MAX_ENTRIES = 64;
+const cacheStore = new Map();
+
+function leerCache(clave) {
+    const entrada = cacheStore.get(clave);
+    if (!entrada) return null;
+    if (Date.now() > entrada.expiraEn) {
+        cacheStore.delete(clave);
+        return null;
+    }
+    return entrada.datos;
+}
+
+function guardarCache(clave, datos) {
+    if (cacheStore.size >= CACHE_MAX_ENTRIES) {
+        const primeraClave = cacheStore.keys().next().value;
+        if (primeraClave !== undefined) {
+            cacheStore.delete(primeraClave);
+        }
+    }
+    cacheStore.set(clave, {
+        datos: datos,
+        expiraEn: Date.now() + CACHE_TTL_MS
+    });
+}
+
+function setCacheHeaders(res, maxAgeSec, staleWhileRevalidateSec) {
+    res.set(
+        'Cache-Control',
+        'public, max-age=' + maxAgeSec + ', stale-while-revalidate=' + staleWhileRevalidateSec
+    );
+}
+
+// ================================================================
 // HELPERS DE RESPUESTA
 // ================================================================
 
@@ -80,7 +118,8 @@ function queryString(valor) {
 // lista de países visibles, estados, módulos, zonas y ventana.
 
 router.get('/config', manejar(function (req, res) {
-    const soloVisibles = queryString(req.query.visibles);
+    const soloVisiblesRaw = queryString(req.query.visibles);
+    const soloVisibles = soloVisiblesRaw === '1' || soloVisiblesRaw === 'true';
     const estado = queryString(req.query.estado);
 
     if (estado && !Object.values(ESTADOS_PAIS).includes(estado)) {
@@ -91,16 +130,27 @@ router.get('/config', manejar(function (req, res) {
         );
     }
 
+    const claveCache = 'config:' + (estado || '*') + ':' + (soloVisibles ? '1' : '0');
+    setCacheHeaders(res, 60, 120);
+
+    const cacheada = leerCache(claveCache);
+    if (cacheada) {
+        return ok(res, cacheada);
+    }
+
     const resumenes = countryService.obtenerResumenPaises(estado);
-    const filtrados = soloVisibles === '1' || soloVisibles === 'true'
+    const filtrados = soloVisibles
         ? resumenes.filter(function (p) { return p.visible === true; })
         : resumenes;
 
-    return ok(res, {
+    const payload = {
         paises: filtrados,
         estados: Object.values(ESTADOS_PAIS),
         modulos: CLAVES_MODULO.slice()
-    });
+    };
+
+    guardarCache(claveCache, payload);
+    return ok(res, payload);
 }));
 
 // ================================================================
@@ -110,7 +160,16 @@ router.get('/config', manejar(function (req, res) {
 
 router.get('/paises', manejar(function (req, res) {
     const estado = queryString(req.query.estado);
+    const claveCache = 'paises:' + (estado || '*');
+    setCacheHeaders(res, 60, 120);
+
+    const cacheada = leerCache(claveCache);
+    if (cacheada) {
+        return ok(res, cacheada);
+    }
+
     const paises = countryService.obtenerResumenPaises(estado);
+    guardarCache(claveCache, paises);
     return ok(res, paises);
 }));
 
@@ -119,6 +178,15 @@ router.get('/paises', manejar(function (req, res) {
 // ================================================================
 
 router.get('/paises/:codigo', manejar(function (req, res) {
+    const codigoNormalizado = String(req.params.codigo || '').trim().toUpperCase();
+    const claveCache = 'pais:' + codigoNormalizado;
+    setCacheHeaders(res, 60, 120);
+
+    const cacheada = leerCache(claveCache);
+    if (cacheada) {
+        return ok(res, cacheada);
+    }
+
     const resumen = countryService.obtenerResumen(req.params.codigo);
     if (!resumen) {
         throw new countryService.LaunchError(
@@ -127,6 +195,8 @@ router.get('/paises/:codigo', manejar(function (req, res) {
             404
         );
     }
+
+    guardarCache(claveCache, resumen);
     return ok(res, resumen);
 }));
 
@@ -138,6 +208,7 @@ router.get('/paises/:codigo/zonas', manejar(function (req, res) {
     const pais = countryService.obtenerPaisObligatorio(req.params.codigo);
     const zonas = countryService.obtenerZonasDisponibles(pais.codigo);
 
+    setCacheHeaders(res, 300, 600);
     return ok(res, {
         pais: pais.codigo,
         zona_horaria_defecto: countryService.resolverZona(pais.codigo),
@@ -155,6 +226,7 @@ router.get('/paises/:codigo/hora', manejar(function (req, res) {
     const pais = countryService.obtenerPaisObligatorio(req.params.codigo);
     const zona = queryString(req.query.zona);
 
+    res.set('Cache-Control', 'no-store');
     const hora = availability.obtenerHoraLocal(pais.codigo, { zona: zona });
     return ok(res, hora);
 }));
@@ -192,6 +264,7 @@ router.get('/paises/:codigo/ventana', manejar(function (req, res) {
     const zona = queryString(req.query.zona);
     const ventana = leerVentanaDeQuery(req.query);
 
+    res.set('Cache-Control', 'no-store');
     const evaluacion = availability.evaluarVentana(pais.codigo, {
         zona: zona,
         ventana: ventana
@@ -211,6 +284,7 @@ router.get('/paises/:codigo/disponibilidad', manejar(function (req, res) {
     const zona = queryString(req.query.zona);
     const ventana = leerVentanaDeQuery(req.query);
 
+    res.set('Cache-Control', 'no-store');
     const evaluacion = availability.evaluarPais(pais.codigo, {
         zona: zona,
         ventana: ventana
@@ -224,12 +298,22 @@ router.get('/paises/:codigo/disponibilidad', manejar(function (req, res) {
 // Catálogo de módulos y su modo de disponibilidad horaria.
 
 router.get('/modulos', manejar(function (req, res) {
+    const claveCache = 'modulos:all';
+    setCacheHeaders(res, 300, 600);
+
+    const cacheada = leerCache(claveCache);
+    if (cacheada) {
+        return ok(res, cacheada);
+    }
+
     const lista = CLAVES_MODULO.map(function (clave) {
         return {
             clave: clave,
             modo: availability.modoDeModulo(clave)
         };
     });
+
+    guardarCache(claveCache, lista);
     return ok(res, lista);
 }));
 
