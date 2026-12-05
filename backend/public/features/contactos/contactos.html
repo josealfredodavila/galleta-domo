@@ -52,12 +52,40 @@
             color: #000000;
             background: #ffffff;
         }
+        .launch-region-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 6px 2px 2px;
+            font-size: 0.75rem;
+            opacity: 0.88;
+        }
+        .launch-region-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 3px 9px;
+            border-radius: 999px;
+            border: 1px solid rgba(212, 175, 55, 0.28);
+            background: rgba(11, 17, 24, 0.65);
+            color: inherit;
+        }
+        .launch-region-flag {
+            font-size: 0.92rem;
+            line-height: 1;
+        }
+        .launch-region-tz {
+            opacity: 0.78;
+            font-size: 0.7rem;
+        }
     </style>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
     <script src="/features/shared/js/auth-global.js"></script>
     <script src="/features/shared/js/presencia-global.js" defer></script>
     <script src="/features/shared/js/apariencia-global.js?v=7" defer></script>
+    <script src="/features/shared/js/timezone-global.js" defer></script>
 </head>
 
 <body>
@@ -96,6 +124,14 @@
             <span>Total<b id="totalContactos">0</b></span>
             <span><span class="dot-online"></span> En línea<b id="onlineContactos">0</b></span>
             <span class="net">Polygon</span>
+        </div>
+
+        <div class="launch-region-bar" id="launchRegionBar" aria-label="Región y zona horaria">
+            <span class="launch-region-pill" id="launchRegionBadge">
+                <span class="launch-region-flag" id="launchRegionFlag" aria-hidden="true">🌎</span>
+                <span id="launchRegionName">Región activa</span>
+                <span class="launch-region-tz" id="launchRegionTz"></span>
+            </span>
         </div>
 
         <div class="search" role="search">
@@ -271,6 +307,75 @@
             }
 
             cargarAvatar();
+        })();
+
+        // Sincronización visual de bandera y zona horaria (no bloqueante)
+        (function () {
+            var flagEl = document.getElementById('launchRegionFlag');
+            var nameEl = document.getElementById('launchRegionName');
+            var tzEl = document.getElementById('launchRegionTz');
+            if (!flagEl || !nameEl) return;
+
+            function detectarZonaLocal() {
+                try {
+                    return Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+                } catch (e) {
+                    return '';
+                }
+            }
+
+            function inferirCodigoPorZona(tz) {
+                var helper = window.CsarielsTimezone || window.timezoneGlobal || null;
+                if (helper && typeof helper.detectarPaisPorZona === 'function') {
+                    return helper.detectarPaisPorZona(tz);
+                }
+                if (!tz) return 'MX';
+                if (tz.indexOf('Guatemala') !== -1) return 'GT';
+                if (tz.indexOf('Bogota') !== -1) return 'CO';
+                if (tz.indexOf('Caracas') !== -1) return 'VE';
+                if (tz.indexOf('Sao_Paulo') !== -1) return 'BR';
+                if (tz.indexOf('Santiago') !== -1 || tz.indexOf('Easter') !== -1 || tz.indexOf('Punta_Arenas') !== -1) return 'CL';
+                if (tz.indexOf('Argentina') !== -1) return 'AR';
+                return 'MX';
+            }
+
+            async function pintarRegion() {
+                var tz = detectarZonaLocal();
+                var codigo = inferirCodigoPorZona(tz);
+                try {
+                    var res = await fetch('/api/launch', { credentials: 'same-origin' });
+                    if (res.ok) {
+                        var json = await res.json();
+                        var paises = (json && json.datos && Array.isArray(json.datos.paises)) ? json.datos.paises : [];
+                        var encontrado = null;
+                        for (var i = 0; i < paises.length; i++) {
+                            if (paises[i] && paises[i].codigo === codigo) {
+                                encontrado = paises[i];
+                                break;
+                            }
+                        }
+                        if (!encontrado && paises.length > 0) {
+                            encontrado = paises[0];
+                        }
+                        if (encontrado) {
+                            if (encontrado.bandera) flagEl.textContent = encontrado.bandera;
+                            if (encontrado.nombre) nameEl.textContent = encontrado.nombre;
+                            var zonaEfectiva = tz || encontrado.zona_horaria_defecto || '';
+                            if (tzEl && zonaEfectiva) tzEl.textContent = '· ' + zonaEfectiva;
+                            return;
+                        }
+                    }
+                } catch (e) {
+                    console.warn('No se pudo consultar /api/launch en contactos:', e);
+                }
+                if (tzEl && tz) tzEl.textContent = '· ' + tz;
+            }
+
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', pintarRegion, { once: true });
+            } else {
+                pintarRegion();
+            }
         })();
     </script>
 
