@@ -21,6 +21,7 @@
 <script src="/features/shared/js/auth-global.js"></script>
 <script src="/features/shared/js/presencia-global.js" defer></script>
 <script src="/features/shared/js/apariencia-global.js?v=7" defer></script>
+<script src="/features/shared/js/timezone-global.js" defer></script>
 
 <script>
 (function () {
@@ -214,6 +215,43 @@ select {
     background: #d4af37; border-radius: 3px 3px 0 0;
 }
 .nav a.live { color: #f07b83; }
+
+.launch-region-bar {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 5px 17px;
+    border-bottom: 1px solid var(--msg-line);
+    background: rgba(11, 17, 24, 0.55);
+    font-size: 0.72rem;
+    flex-shrink: 0;
+}
+.launch-region-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    border: 1px solid rgba(212, 175, 55, 0.28);
+    background: rgba(18, 27, 37, 0.85);
+    color: var(--msg-text);
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.launch-region-flag {
+    font-size: 0.88rem;
+    line-height: 1;
+    flex-shrink: 0;
+}
+.launch-region-tz {
+    color: var(--msg-muted);
+    font-size: 0.68rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
 
 .panel {
     flex: 1; min-height: 0; width: 100%; max-width: 1600px; margin: 0 auto;
@@ -559,6 +597,7 @@ select {
     .brand { width: 42px; height: 42px; border-radius: 13px; }
     .nav { height: 43px; min-height: 43px; justify-content: flex-start; gap: 25px; padding: 0 15px; }
     .nav a { font-size: .76rem; }
+    .launch-region-bar { padding: 4px 13px; }
 
     .panel { position: relative; display: block; overflow: hidden; }
     .sidebar { position: absolute; inset: 0; width: 100%; height: 100%; border-right: 0; z-index: 2; transition: transform .22s ease; }
@@ -652,6 +691,14 @@ select {
     <a href="/features/internet/internet.html">Internet</a>
     <a href="/features/videos/videos.html">Videos</a>
 </nav>
+
+<div class="launch-region-bar" id="launchRegionBar" aria-label="Región y zona horaria">
+    <span class="launch-region-pill" id="launchRegionBadge">
+        <span class="launch-region-flag" id="launchRegionFlag" aria-hidden="true">🇲🇽</span>
+        <span id="launchRegionName">México</span>
+        <span class="launch-region-tz" id="launchRegionTz"></span>
+    </span>
+</div>
 
 <main class="panel" id="panel">
 
@@ -1230,6 +1277,141 @@ select {
 <script src="/features/mensajes/js/mensajes-init.js?v=1" defer></script>
 <script src="/features/mensajes/js/llamadas-ui.js?v=3" defer></script>
 <script src="/features/mensajes/js/mensajes-contactos-flotante.js?v=1" defer></script>
+
+<script>
+/* Sincronización visual de región y zona horaria (no bloqueante, con respaldo de México) */
+(function () {
+    var flagEl = document.getElementById('launchRegionFlag');
+    var nameEl = document.getElementById('launchRegionName');
+    var tzEl = document.getElementById('launchRegionTz');
+    if (!flagEl || !nameEl) return;
+
+    var FALLBACK_PAISES = {
+        MX: { bandera: '🇲🇽', nombre: 'México', zona: 'America/Mexico_City' },
+        GT: { bandera: '🇬🇹', nombre: 'Guatemala', zona: 'America/Guatemala' },
+        CO: { bandera: '🇨🇴', nombre: 'Colombia', zona: 'America/Bogota' },
+        VE: { bandera: '🇻🇪', nombre: 'Venezuela', zona: 'America/Caracas' },
+        BR: { bandera: '🇧🇷', nombre: 'Brasil', zona: 'America/Sao_Paulo' },
+        CL: { bandera: '🇨🇱', nombre: 'Chile', zona: 'America/Santiago' },
+        AR: { bandera: '🇦🇷', nombre: 'Argentina', zona: 'America/Argentina/Buenos_Aires' }
+    };
+    var CACHE_KEY = 'csariels_launch_config_v1';
+    var CACHE_TTL_MS = 60 * 1000;
+
+    function detectarZonaLocal() {
+        try {
+            return Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Mexico_City';
+        } catch (e) {
+            return 'America/Mexico_City';
+        }
+    }
+
+    function inferirCodigoPorZona(tz) {
+        var helper = window.CsarielsTimezone || window.timezoneGlobal || null;
+        if (helper && typeof helper.detectarPaisPorZona === 'function') {
+            var detectado = helper.detectarPaisPorZona(tz);
+            if (detectado && FALLBACK_PAISES[detectado]) return detectado;
+        }
+        if (!tz) return 'MX';
+        if (tz.indexOf('Guatemala') !== -1) return 'GT';
+        if (tz.indexOf('Bogota') !== -1) return 'CO';
+        if (tz.indexOf('Caracas') !== -1) return 'VE';
+        if (tz.indexOf('Sao_Paulo') !== -1) return 'BR';
+        if (tz.indexOf('Santiago') !== -1 || tz.indexOf('Easter') !== -1 || tz.indexOf('Punta_Arenas') !== -1) return 'CL';
+        if (tz.indexOf('Argentina') !== -1) return 'AR';
+        return 'MX';
+    }
+
+    function aplicarDatos(bandera, nombre, zona) {
+        if (bandera) flagEl.textContent = bandera;
+        if (nombre) nameEl.textContent = nombre;
+        if (tzEl && zona) tzEl.textContent = '· ' + zona;
+    }
+
+    function leerCacheLocal() {
+        try {
+            if (!window.sessionStorage) return null;
+            var raw = sessionStorage.getItem(CACHE_KEY);
+            if (!raw) return null;
+            var parsed = JSON.parse(raw);
+            if (!parsed || !parsed.expiraEn || Date.now() > parsed.expiraEn) {
+                sessionStorage.removeItem(CACHE_KEY);
+                return null;
+            }
+            return Array.isArray(parsed.paises) ? parsed.paises : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function guardarCacheLocal(paises) {
+        try {
+            if (!window.sessionStorage || !Array.isArray(paises)) return;
+            sessionStorage.setItem(CACHE_KEY, JSON.stringify({
+                paises: paises,
+                expiraEn: Date.now() + CACHE_TTL_MS
+            }));
+        } catch (e) {}
+    }
+
+    function aplicarDesdeLista(paises, codigo, tz, base) {
+        if (!Array.isArray(paises)) return false;
+        for (var i = 0; i < paises.length; i++) {
+            if (paises[i] && paises[i].codigo === codigo) {
+                aplicarDatos(
+                    paises[i].bandera || base.bandera,
+                    paises[i].nombre || base.nombre,
+                    tz || paises[i].zona_horaria_defecto || base.zona
+                );
+                return true;
+            }
+        }
+        return false;
+    }
+
+    async function pintarRegion() {
+        var tz = detectarZonaLocal();
+        var codigo = inferirCodigoPorZona(tz);
+        var base = FALLBACK_PAISES[codigo] || FALLBACK_PAISES.MX;
+
+        aplicarDatos(base.bandera, base.nombre, tz || base.zona);
+
+        var paisesCache = leerCacheLocal();
+        if (paisesCache && aplicarDesdeLista(paisesCache, codigo, tz, base)) {
+            return;
+        }
+
+        var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        var timer = controller ? setTimeout(function () { controller.abort(); }, 2000) : null;
+
+        try {
+            var baseApi = (window.API_BASE_URL || window.__API_BASE || '').replace(/\/+$/, '');
+            var url = (baseApi || '') + '/api/launch/config?visibles=1';
+            var opts = { credentials: 'same-origin' };
+            if (controller) opts.signal = controller.signal;
+            var res = await fetch(url, opts);
+            if (timer) clearTimeout(timer);
+            if (!res.ok) return;
+
+            var json = await res.json();
+            var paises = (json && json.datos && Array.isArray(json.datos.paises)) ? json.datos.paises : [];
+            if (paises.length > 0) {
+                guardarCacheLocal(paises);
+                aplicarDesdeLista(paises, codigo, tz, base);
+            }
+        } catch (e) {
+            if (timer) clearTimeout(timer);
+            aplicarDatos(base.bandera, base.nombre, tz || base.zona);
+        }
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', pintarRegion, { once: true });
+    } else {
+        pintarRegion();
+    }
+})();
+</script>
 
 <script>
 /* Redirección segura si algún script abre la ruta antigua de perfil-publico.html */
