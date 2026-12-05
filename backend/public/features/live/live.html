@@ -113,7 +113,7 @@
         .live-header {
             display: flex; justify-content: space-between; align-items: center;
             flex-wrap: wrap; gap: 10px;
-            padding: 14px 20px; margin-bottom: 16px;
+            padding: 14px 20px; margin-bottom: 14px;
             background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-xl);
         }
         .live-header h1 {
@@ -128,6 +128,86 @@
         .live-status { font-size: 0.6rem; color: var(--text-secondary); font-family: 'Orbitron', monospace; }
         .live-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 
+        /* ---------- Bloque de invitación (llamada a la acción) ---------- */
+        .live-hero {
+            position: relative; overflow: hidden;
+            display: flex; flex-direction: column; align-items: center; text-align: center; gap: 14px;
+            padding: 22px 20px 20px; margin-bottom: 16px;
+            background: var(--card); border: 1px solid var(--line-strong); border-radius: var(--radius-xl);
+        }
+        .live-hero::before {
+            content: ''; position: absolute; inset: 0; pointer-events: none;
+            background: radial-gradient(circle at 50% 0%, var(--accent-soft), transparent 60%);
+        }
+        .live-hero-kicker {
+            position: relative; font-family: 'Orbitron', monospace; font-size: 0.55rem;
+            letter-spacing: 3px; text-transform: uppercase; color: var(--text-secondary);
+        }
+        .live-hero-title {
+            position: relative; font-family: 'Orbitron', monospace; font-size: 1.15rem;
+            font-weight: 900; letter-spacing: 1px; line-height: 1.25; color: var(--text-primary);
+        }
+        .live-hero-text {
+            position: relative; font-size: 0.78rem; color: var(--text-secondary);
+            line-height: 1.5; max-width: 420px;
+        }
+        .live-hero-buttons {
+            position: relative; display: flex; gap: 10px; flex-wrap: wrap;
+            justify-content: center; width: 100%;
+        }
+
+        /* Botón principal: "Iniciar live" con resplandor y brillo que cruza */
+        .btn-cta-live {
+            position: relative; overflow: hidden;
+            display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+            min-width: 220px; padding: 15px 30px; border-radius: 40px; border: none;
+            background: var(--gold); color: var(--space);
+            font-family: 'Orbitron', monospace; font-size: 0.8rem; font-weight: 900;
+            letter-spacing: 1px; text-transform: uppercase; cursor: pointer;
+            box-shadow: 0 0 0 0 var(--focus);
+            animation: cta-pulse 2.2s ease-out infinite;
+            transition: transform .2s ease;
+        }
+        .btn-cta-live::after {
+            content: ''; position: absolute; top: 0; bottom: 0; left: -60%; width: 40%;
+            background: linear-gradient(100deg, transparent, rgba(128,128,128,0.45), transparent);
+            transform: skewX(-20deg);
+            animation: cta-shine 3s ease-in-out infinite;
+        }
+        .btn-cta-live:hover { transform: translateY(-2px) scale(1.03); }
+        .btn-cta-live:active { transform: scale(0.97); }
+        .btn-cta-live:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+        @keyframes cta-pulse {
+            0%   { box-shadow: 0 0 0 0 rgba(128,128,128,0.55); }
+            70%  { box-shadow: 0 0 0 16px rgba(128,128,128,0); }
+            100% { box-shadow: 0 0 0 0 rgba(128,128,128,0); }
+        }
+        @keyframes cta-shine {
+            0%, 60% { left: -60%; }
+            100%    { left: 130%; }
+        }
+
+        /* Botón secundario: "Suscribirme" con borde fuerte */
+        .btn-cta-sub {
+            display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+            min-width: 180px; padding: 15px 26px; border-radius: 40px;
+            background: transparent; color: var(--text-primary);
+            border: 2px solid var(--text-primary);
+            font-family: 'Orbitron', monospace; font-size: 0.8rem; font-weight: 900;
+            letter-spacing: 1px; text-transform: uppercase; cursor: pointer;
+            transition: var(--transition);
+        }
+        .btn-cta-sub:hover { background: var(--text-primary); color: var(--space); transform: translateY(-2px); }
+        .btn-cta-sub[aria-pressed="true"] { background: var(--text-primary); color: var(--space); }
+        .btn-cta-sub:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+
+        .live-hero-perks {
+            position: relative; display: flex; gap: 8px; flex-wrap: wrap; justify-content: center;
+            font-size: 0.6rem; color: var(--text-muted);
+        }
+        .live-hero-perks span { border: 1px solid var(--line); border-radius: 20px; padding: 4px 10px; }
+
+        /* Botones de acción secundarios de la barra superior */
         .btn {
             display: inline-flex; align-items: center; gap: 6px;
             padding: 8px 18px; border-radius: 30px; font-size: 0.7rem; font-weight: 600;
@@ -161,13 +241,25 @@
             display: flex; justify-content: space-between; align-items: flex-start;
             background: linear-gradient(to bottom, rgba(0,0,0,0.6), transparent);
         }
+
+        /* Indicador EN VIVO: anillo que late alrededor de la píldora */
         .live-badge {
+            position: relative;
             display: flex; align-items: center; gap: 8px;
             background: var(--danger); padding: 6px 14px 6px 10px; border-radius: 30px;
         }
+        .live-badge::after {
+            content: ''; position: absolute; inset: -5px; border-radius: 34px;
+            border: 2px solid var(--focus); opacity: 0;
+            animation: live-ring 1.8s ease-out infinite; pointer-events: none;
+        }
+        @keyframes live-ring {
+            0%   { opacity: .9; transform: scale(0.96); }
+            100% { opacity: 0;  transform: scale(1.12); }
+        }
         .live-badge .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--space); animation: pulse-dot 1s infinite; }
-        .live-badge .text { font-size: 0.65rem; font-weight: 700; color: var(--space); font-family: 'Orbitron', monospace; letter-spacing: 1px; }
-        .live-badge .viewers { font-size: 0.55rem; color: var(--space); opacity: 0.7; margin-left: 4px; }
+        .live-badge .text { font-size: 0.65rem; font-weight: 900; color: var(--space); font-family: 'Orbitron', monospace; letter-spacing: 1.5px; }
+        .live-badge .viewers { font-size: 0.55rem; color: var(--space); opacity: 0.75; margin-left: 4px; }
         .live-title {
             font-size: 0.7rem; color: #fff; background: rgba(0,0,0,0.5);
             padding: 4px 14px; border-radius: 20px; max-width: 60%;
@@ -233,6 +325,7 @@
             .live-controls-bottom { gap: 6px; padding: 12px 8px 14px; }
             .ctrl-btn { width: 38px; height: 38px; }
             .ctrl-end { width: 42px; height: 42px; }
+            .btn-cta-live, .btn-cta-sub { min-width: 0; width: 100%; }
         }
 
         /* ---------- Anuncio ---------- */
@@ -344,6 +437,7 @@
             display: flex; align-items: center; justify-content: center; font-size: 2rem; position: relative;
         }
         .stream-card .stream-thumb .live-badge { position: absolute; top: 6px; left: 6px; font-size: 0.4rem; padding: 2px 10px; }
+        .stream-card .stream-thumb .live-badge::after { display: none; }
         .stream-card .stream-name { font-weight: 600; font-size: 0.8rem; margin-top: 8px; }
         .stream-card .stream-host { font-size: 0.65rem; color: var(--text-muted); }
         .empty-state { text-align: center; padding: 40px 20px; color: var(--text-muted); }
@@ -418,6 +512,11 @@
             font: 600 .72rem 'Inter', sans-serif; text-align: left;
         }
         .game-option:hover { border-color: var(--gold); }
+
+        /* Sin animaciones si el usuario lo pide en su teléfono */
+        @media (prefers-reduced-motion: reduce) {
+            .btn-cta-live, .btn-cta-live::after, .live-badge::after, .live-dot, .live-badge .dot { animation: none !important; }
+        }
     </style>
 </head>
 <body>
@@ -454,13 +553,28 @@
             <div class="live-header">
                 <h1><span class="live-dot"></span> ◉ Live <span class="live-status">● En vivo</span></h1>
                 <div class="live-actions">
-                    <button class="btn btn-gold btn-sm" id="btnIniciarLive" data-action="iniciar-live">◉ Iniciar live</button>
                     <button class="btn btn-outline btn-sm" data-action="ver-todas">◈ Ver todas</button>
                     <button class="btn btn-outline btn-sm" data-action="estadisticas">◈ Estadísticas</button>
                     <button class="btn btn-outline btn-sm" data-action="mi-livepass">◆ Mi Live Pass</button>
                     <button class="btn btn-outline btn-sm" id="btnAppJuegos" data-action="abrir-app-juegos" data-juego-id="" data-package="" data-nombre="" disabled hidden>🎮 Transmitir juego (app)</button>
                 </div>
             </div>
+
+            <!-- Invitación: entrar, participar y suscribirse -->
+            <section class="live-hero" aria-labelledby="liveHeroTitulo">
+                <span class="live-hero-kicker">◉ Directo ahora</span>
+                <h2 class="live-hero-title" id="liveHeroTitulo">Entra al live, participa y no te pierdas ninguno</h2>
+                <p class="live-hero-text">Chatea en vivo con el creador, mándale tu reacción y recibe aviso cada vez que empiece una transmisión.</p>
+                <div class="live-hero-buttons">
+                    <button class="btn-cta-live" id="btnIniciarLive" data-action="iniciar-live">◉ Iniciar live</button>
+                    <button class="btn-cta-sub" id="btnSuscribir" data-action="suscribirse" aria-pressed="false">✦ Suscribirme</button>
+                </div>
+                <div class="live-hero-perks">
+                    <span>● Chat en vivo</span>
+                    <span>● Aviso al empezar</span>
+                    <span>● Apoya con donaciones</span>
+                </div>
+            </section>
 
             <div class="live-metricas" id="liveMetricas" aria-label="Métricas del live">
                 <div class="metrica"><span class="metrica-valor" id="metSeguidores">0</span><span class="metrica-label">Seguidores</span></div>
