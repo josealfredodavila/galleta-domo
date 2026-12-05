@@ -1,0 +1,567 @@
+/**
+ * ================================================================
+ * CSARIEL'S · TIMEZONE GLOBAL (FRONTEND)
+ * Ruta: backend/public/features/shared/js/timezone-global.js
+ *
+ * Script de navegador (sin require/module.exports). Expone utilidades
+ * en window.CsarielTZ para:
+ *   - detectar la zona IANA del navegador con fallback seguro
+ *   - consultar /api/launch (países, zonas, hora, ventana, disponibilidad)
+ *   - formatear horas locales del mercado
+ *   - leer banderas de módulos activos por país
+ *
+ * Convive con idiomas.js:
+ *   - usa window.supabaseClient si ya existe (para reutilizar la sesión)
+ *   - usa window.obtenerCodigoIdiomaActual() para enviar el idioma
+ *   - mismo patrón de caché en localStorage con TTL
+ *
+ * No pisa ninguna función global existente: si algo ya está definido
+ * en window con el mismo nombre, se respeta y solo se completa lo que
+ * falte. Todo el namespace vive bajo window.CsarielTZ.
+ * ================================================================
+ */
+(function (global) {
+    'use strict';
+
+    // Si ya fue cargado, no redefinir.
+    if (global.CsarielTZ && global.CsarielTZ.__version) {
+        return;
+    }
+
+    // ============================================================
+    // CONSTANTES
+    // ============================================================
+
+    var VERSION = '1.0.0';
+    var API_BASE = '/api/launch';
+    var CACHE_PREFIX = 'csariel_tz_v1_';
+
+    // TTL por tipo de recurso (ms).
+    var TTL = {
+        config: 30 * 60 * 1000,        // 30 min  · catálogo de países
+        paises: 30 * 60 * 1000,        // 30 min
+        pais: 30 * 60 * 1000,          // 30 min
+        zonas: 60 * 60 * 1000,         // 60 min  · casi estático
+        hora: 30 * 1000,               // 30 seg  · cambia seguido
+        ventana: 60 * 1000,            // 1 min   · cambia por horario
+        disponibilidad: 60 * 1000      // 1 min
+    };
+
+    var ZONA_FALLBACK = 'UTC';
+
+    // ============================================================
+    // CACHÉ EN LOCALSTORAGE CON TTL
+    // ============================================================
+    // Mismo patrón que idiomas.js: JSON { v, t } con timestamp.
+    // Si localStorage no está disponible (modo privado, SSR), se
+    // degrada a un Map en memoria.
+
+    var memoriaCache = {};
+
+    function lsDisponible() {
+        try {
+            var k = '__tz_probe__';
+            global.localStorage.setItem(k, '1');
+            global.localStorage.removeItem(k);
+            return true;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    var HAY_LS = lsDisponible();
+
+    function cacheGet(clave, ttl) {
+        var raw = null;
+        if (HAY_LS) {
+            try { raw = global.localStorage.getItem(CACHE_PREFIX + clave); } catch (e) { raw = null; }
+        } else {
+            raw = memoriaCache[clave] || null;
+        }
+        if (!raw) return null;
+        try {
+            var obj = JSON.parse(raw);
+            if (!obj || typeof obj.t !== 'number') return null;
+            if (Date.now() - obj.t > ttl) return null;
+            return obj.v;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function cacheSet(clave, valor) {
+        var raw = JSON.stringify({ v: valor, t: Date.now() });
+        if (HAY_LS) {
+            try { global.localStorage.setItem(CACHE_PREFIX + clave, raw); } catch (e) { /* quota */ }
+        } else {
+            memoriaCache[clave] = raw;
+        }
+    }
+
+    function cacheClear() {
+        if (HAY_LS) {
+            try {
+                var pref = CACHE_PREFIX;
+                var borrar = [];
+                for (var i = 0; i < global.localStorage.length; i++) {
+                    var k = global.localStorage.key(i);
+                    if (k && k.indexOf(pref) === 0) borrar.push(k);
+                }
+                borrar.forEach(function (k) { global.localStorage.removeItem(k); });
+            } catch (e) { /* noop */ }
+        }
+        memoriaCache = {};
+    }
+
+    // ============================================================
+    // IDIOMA (compatible con idiomas.js)
+    // ============================================================
+
+    function idiomaActual() {
+        try {
+            if (typeof global.obtenerCodigoIdiomaActual === 'function') {
+                var v = global.obtenerCodigoIdiomaActual();
+                if (typeof v === 'string' && v.length > 0) return v;
+            }
+        } catch (e) { /* noop */ }
+        // Fallback: navegador, luego es-MX.
+        try {
+            if (global.navigator && global.navigator.language) return global.navigator.language;
+        } catch (e) { /* noop */ }
+        return 'es-MX';
+    }
+
+    // ============================================================
+    // ZONA HORARIA DEL NAVEGADOR
+    // ============================================================
+
+    /**
+     * Devuelve la zona IANA del navegador o 'UTC' como fallback.
+     * Verifica que el ID sea usable por Intl antes de devolverlo.
+     */
+    function zonaNavegador() {
+        var zona = null;
+        try {
+            if (global.Intl && typeof global.Intl.DateTimeFormat === 'function') {
+                zona = global.Intl.DateTimeFormat().resolvedOptions().timeZone;
+            }
+        } catch (e) { zona = null; }
+
+        if (!zona || typeof zona !== 'string') return ZONA_FALLBACK;
+
+        // Verificación real.
+        try {
+            new global.Intl.DateTimeFormat('en-US', { timeZone: zona });
+            return zona;
+        } catch (e) {
+            return ZONA_FALLBACK;
+        }
+    }
+
+    /**
+     * Valida una zona IANA arbitraria.
+     * @param {string} zona
+     * @returns {boolean}
+     */
+    function esZonaValida(zona) {
+        if (typeof zona !== 'string' || zona.length === 0) return false;
+        try {
+            new global.Intl.DateTimeFormat('en-US', { timeZone: zona });
+            return true;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    // ============================================================
+    // HTTP
+    // ============================================================
+
+    /**
+     * GET a /api/launch con cabeceras de idioma y auth opcional.
+     * Devuelve el campo `datos` o lanza Error.
+     */
+    function apiGet(ruta, opciones) {
+        var opts = opciones || {};
+        var url = API_BASE + ruta + construirQuery(opts.query);
+
+        var headers = {
+            'Accept': 'application/json',
+            'Accept-Language': idiomaActual()
+        };
+
+        // Reutiliza sesión de Supabase si idiomas.js ya la inicializó.
+        try {
+            var sb = global.supabaseClient;
+            if (sb && sb.auth && typeof sb.auth.getSession === 'function') {
+                // getSession es sincrónico en algunas versiones y promesa en otras.
+                // Para no complicar el GET, leemos el token desde localStorage si existe.
+            }
+        } catch (e) { /* noop */ }
+
+        // Token opcional desde localStorage de Supabase (patrón estándar).
+        try {
+            var claves = Object.keys(global.localStorage);
+            for (var i = 0; i < claves.length; i++) {
+                if (claves[i].indexOf('sb-') === 0 && claves[i].indexOf('-auth-token') !== -1) {
+                    var raw = global.localStorage.getItem(claves[i]);
+                    if (raw) {
+                        var parsed = JSON.parse(raw);
+                        if (parsed && parsed.access_token) {
+                            headers['Authorization'] = 'Bearer ' + parsed.access_token;
+                        }
+                    }
+                    break;
+                }
+            }
+        } catch (e) { /* noop */ }
+
+        return fetch(url, { method: 'GET', headers: headers, credentials: 'same-origin' })
+            .then(function (res) {
+                return res.json().then(function (body) {
+                    if (!res.ok || !body || body.ok !== true) {
+                        var msg = (body && body.error && body.error.mensaje) || ('HTTP ' + res.status);
+                        var err = new Error(msg);
+                        err.status = res.status;
+                        err.codigo = body && body.error && body.error.codigo;
+                        throw err;
+                    }
+                    return body.datos;
+                });
+            });
+    }
+
+    function construirQuery(query) {
+        if (!query || typeof query !== 'object') return '';
+        var partes = [];
+        Object.keys(query).forEach(function (k) {
+            var v = query[k];
+            if (v === undefined || v === null || v === '') return;
+            partes.push(encodeURIComponent(k) + '=' + encodeURIComponent(String(v)));
+        });
+        return partes.length ? ('?' + partes.join('&')) : '';
+    }
+
+    // ============================================================
+    // API PÚBLICA · CATÁLOGO
+    // ============================================================
+
+    function obtenerConfig(opciones) {
+        var opts = opciones || {};
+        var clave = 'config_' + (opts.visibles ? 'v' : 'all') + '_' + (opts.estado || 'todos');
+
+        if (!opts.forzar) {
+            var hit = cacheGet(clave, TTL.config);
+            if (hit) return Promise.resolve(hit);
+        }
+        return apiGet('/config', { query: { visibles: opts.visibles ? 1 : undefined, estado: opts.estado } })
+            .then(function (datos) {
+                cacheSet(clave, datos);
+                return datos;
+            });
+    }
+
+    function listarPaises(estado, opciones) {
+        var opts = opciones || {};
+        var clave = 'paises_' + (estado || 'todos');
+
+        if (!opts.forzar) {
+            var hit = cacheGet(clave, TTL.paises);
+            if (hit) return Promise.resolve(hit);
+        }
+        return apiGet('/paises', { query: { estado: estado } })
+            .then(function (datos) {
+                cacheSet(clave, datos);
+                return datos;
+            });
+    }
+
+    function obtenerPais(codigoPais, opciones) {
+        var opts = opciones || {};
+        var codigo = normalizarCodigo(codigoPais);
+        if (!codigo) return Promise.reject(new Error('Código de país inválido'));
+
+        var clave = 'pais_' + codigo;
+        if (!opts.forzar) {
+            var hit = cacheGet(clave, TTL.pais);
+            if (hit) return Promise.resolve(hit);
+        }
+        return apiGet('/paises/' + codigo)
+            .then(function (datos) {
+                cacheSet(clave, datos);
+                return datos;
+            });
+    }
+
+    function obtenerZonas(codigoPais, opciones) {
+        var opts = opciones || {};
+        var codigo = normalizarCodigo(codigoPais);
+        if (!codigo) return Promise.reject(new Error('Código de país inválido'));
+
+        var clave = 'zonas_' + codigo;
+        if (!opts.forzar) {
+            var hit = cacheGet(clave, TTL.zonas);
+            if (hit) return Promise.resolve(hit);
+        }
+        return apiGet('/paises/' + codigo + '/zonas')
+            .then(function (datos) {
+                cacheSet(clave, datos);
+                return datos;
+            });
+    }
+
+    // ============================================================
+    // API PÚBLICA · HORA / VENTANA / DISPONIBILIDAD
+    // ============================================================
+
+    /**
+     * Hora local del país. `zona` opcional; si no se pasa, el backend
+     * usa la zona por defecto del país.
+     * @returns {Promise<object>}
+     */
+    function obtenerHoraLocal(codigoPais, zona, opciones) {
+        var opts = opciones || {};
+        var codigo = normalizarCodigo(codigoPais);
+        if (!codigo) return Promise.reject(new Error('Código de país inválido'));
+
+        var clave = 'hora_' + codigo + '_' + (zona || 'def');
+        if (!opts.forzar) {
+            var hit = cacheGet(clave, TTL.hora);
+            if (hit) return Promise.resolve(hit);
+        }
+        return apiGet('/paises/' + codigo + '/hora', { query: { zona: zona } })
+            .then(function (datos) {
+                cacheSet(clave, datos);
+                return datos;
+            });
+    }
+
+    /**
+     * Estado de la ventana de atención (soporte humano, reparto, etc.).
+     * @param {string} codigoPais
+     * @param {object} [opciones] { zona, desde, hasta, dias:[1..7], forzar }
+     */
+    function obtenerVentana(codigoPais, opciones) {
+        var opts = opciones || {};
+        var codigo = normalizarCodigo(codigoPais);
+        if (!codigo) return Promise.reject(new Error('Código de país inválido'));
+
+        var query = {
+            zona: opts.zona,
+            desde: opts.desde,
+            hasta: opts.hasta,
+            dias: Array.isArray(opts.dias) ? opts.dias.join(',') : opts.dias
+        };
+        var clave = 'ventana_' + codigo + '_' + (opts.zona || 'def') + '_' +
+                    (query.desde || '') + '_' + (query.hasta || '') + '_' + (query.dias || '');
+
+        if (!opts.forzar) {
+            var hit = cacheGet(clave, TTL.ventana);
+            if (hit) return Promise.resolve(hit);
+        }
+        return apiGet('/paises/' + codigo + '/ventana', { query: query })
+            .then(function (datos) {
+                cacheSet(clave, datos);
+                return datos;
+            });
+    }
+
+    /**
+     * Disponibilidad completa de módulos por país (combina catálogo +
+     * horario). Ideal para pintar "abierto/cerrado" en la UI.
+     */
+    function obtenerDisponibilidad(codigoPais, opciones) {
+        var opts = opciones || {};
+        var codigo = normalizarCodigo(codigoPais);
+        if (!codigo) return Promise.reject(new Error('Código de país inválido'));
+
+        var query = {
+            zona: opts.zona,
+            desde: opts.desde,
+            hasta: opts.hasta,
+            dias: Array.isArray(opts.dias) ? opts.dias.join(',') : opts.dias
+        };
+        var clave = 'disp_' + codigo + '_' + (opts.zona || 'def') + '_' +
+                    (query.desde || '') + '_' + (query.hasta || '') + '_' + (query.dias || '');
+
+        if (!opts.forzar) {
+            var hit = cacheGet(clave, TTL.disponibilidad);
+            if (hit) return Promise.resolve(hit);
+        }
+        return apiGet('/paises/' + codigo + '/disponibilidad', { query: query })
+            .then(function (datos) {
+                cacheSet(clave, datos);
+                return datos;
+            });
+    }
+
+    function listarModulos(opciones) {
+        var opts = opciones || {};
+        var clave = 'modulos';
+        if (!opts.forzar) {
+            var hit = cacheGet(clave, TTL.zonas);
+            if (hit) return Promise.resolve(hit);
+        }
+        return apiGet('/modulos').then(function (datos) {
+            cacheSet(clave, datos);
+            return datos;
+        });
+    }
+
+    // ============================================================
+    // HELPERS DE FORMATO
+    // ============================================================
+
+    function normalizarCodigo(codigo) {
+        if (typeof codigo !== 'string') return null;
+        var c = codigo.trim().toUpperCase();
+        return /^[A-Z]{2}$/.test(c) ? c : null;
+    }
+
+    /**
+     * Formatea una hora local del mercado a partir de un objeto
+     * devuelto por obtenerHoraLocal o directamente de un Date + zona.
+     *
+     * Uso A (objeto del backend):
+     *   formatearHoraLocal(datosHora, { formato: '12h' })
+     * Uso B (Date + zona IANA):
+     *   formatearHoraLocal(new Date(), 'America/Mexico_City')
+     *
+     * @param {object|Date} entrada
+     * @param {string|object} [opciones]
+     * @returns {string}
+     */
+    function formatearHoraLocal(entrada, opciones) {
+        var opts = {};
+        if (typeof opciones === 'string') opts.zona = opciones;
+        else if (opciones && typeof opciones === 'object') opts = opciones;
+
+        var fecha, zona;
+
+        if (entrada instanceof Date) {
+            fecha = entrada;
+            zona = opts.zona || zonaNavegador();
+        } else if (entrada && typeof entrada === 'object' && entrada.local && entrada.zona) {
+            // Construimos un Date local aproximado a partir del snapshot.
+            var L = entrada.local;
+            // Nota: el snapshot ya está en hora local del mercado; lo usamos
+            // directamente para formatos de reloj, sin re-zonificar.
+            fecha = new Date(Date.UTC(L.year, L.month - 1, L.day, L.hour, L.minute, L.second));
+            zona = entrada.zona;
+        } else if (typeof entrada === 'string') {
+            fecha = new Date(entrada);
+            zona = opts.zona || zonaNavegador();
+        } else {
+            fecha = new Date();
+            zona = opts.zona || zonaNavegador();
+        }
+
+        if (isNaN(fecha.getTime())) return '';
+        if (!esZonaValida(zona)) zona = ZONA_FALLBACK;
+
+        var opcionesIntl = {
+            timeZone: zona,
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: opts.formato === '12h' ? true : false
+        };
+        if (opts.segundos) opcionesIntl.second = '2-digit';
+
+        try {
+            return new Intl.DateTimeFormat(opts.locale || idiomaActual(), opcionesIntl).format(fecha);
+        } catch (e) {
+            return '';
+        }
+    }
+
+    /**
+     * Atajo: ¿está abierta la atención humana ahora?
+     * @returns {Promise<boolean>}
+     */
+    function atencionAbierta(codigoPais, opciones) {
+        return obtenerVentana(codigoPais, opciones)
+            .then(function (v) { return !!v.abierta; })
+            .catch(function () { return false; });
+    }
+
+    /**
+     * Atajo: banderas de módulos activos por país (booleanos ya
+     * evaluados por estado + horario).
+     * @returns {Promise<object>} { cripto: true, ... }
+     */
+    function modulosActivos(codigoPais, opciones) {
+        return obtenerDisponibilidad(codigoPais, opciones)
+            .then(function (d) {
+                var out = {};
+                var mods = (d && d.modulos) || {};
+                Object.keys(mods).forEach(function (k) {
+                    out[k] = !!(mods[k] && mods[k].disponible_ahora);
+                });
+                return out;
+            })
+            .catch(function () { return {}; });
+    }
+
+    // ============================================================
+    // ZONA PREFERIDA DEL USUARIO (persistida en localStorage)
+    // ============================================================
+
+    function guardarZonaPreferida(zona) {
+        if (!esZonaValida(zona)) return false;
+        try { global.localStorage.setItem(CACHE_PREFIX + 'pref_zona', zona); } catch (e) { /* noop */ }
+        return true;
+    }
+
+    function leerZonaPreferida() {
+        try {
+            var v = global.localStorage.getItem(CACHE_PREFIX + 'pref_zona');
+            return esZonaValida(v) ? v : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    /**
+     * Resuelve la zona a usar: preferida → navegador → UTC.
+     */
+    function zonaEfectiva() {
+        return leerZonaPreferida() || zonaNavegador();
+    }
+
+    // ============================================================
+    // EXPOSICIÓN GLOBAL
+    // ============================================================
+    // Se completa sin pisar funciones ya existentes en el namespace.
+
+    var api = global.CsarielTZ || {};
+
+    function definir(nombre, fn) {
+        if (typeof api[nombre] === 'function') return;
+        api[nombre] = fn;
+    }
+
+    definir('obtenerConfig', obtenerConfig);
+    definir('listarPaises', listarPaises);
+    definir('obtenerPais', obtenerPais);
+    definir('obtenerZonas', obtenerZonas);
+    definir('obtenerHoraLocal', obtenerHoraLocal);
+    definir('obtenerVentana', obtenerVentana);
+    definir('obtenerDisponibilidad', obtenerDisponibilidad);
+    definir('listarModulos', listarModulos);
+    definir('formatearHoraLocal', formatearHoraLocal);
+    definir('atencionAbierta', atencionAbierta);
+    definir('modulosActivos', modulosActivos);
+    definir('zonaNavegador', zonaNavegador);
+    definir('zonaEfectiva', zonaEfectiva);
+    definir('esZonaValida', esZonaValida);
+    definir('guardarZonaPreferida', guardarZonaPreferida);
+    definir('leerZonaPreferida', leerZonaPreferida);
+    definir('limpiarCache', cacheClear);
+
+    // Metadatos (no se pisan si ya existen).
+    if (!api.__version) api.__version = VERSION;
+    if (!api.__apiBase) api.__apiBase = API_BASE;
+
+    global.CsarielTZ = api;
+
+}(typeof window !== 'undefined' ? window : this));
