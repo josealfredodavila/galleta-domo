@@ -1,5 +1,5 @@
 // ================================================================
-// LIVE · JS v4.4 — Csariel's
+// LIVE · JS v4.5 — Csariel's
 // Cliente de transmisión en vivo. El SERVIDOR decide roles, publicación,
 // Live Pass, dueño del live, acceso de pago y autor de los mensajes.
 // Las validaciones del navegador son solo experiencia de usuario.
@@ -10,6 +10,8 @@
 // v4.4: suscripción a creadores (live_seguidores, RLS: solo el propio
 //       seguidor inserta o borra su fila). Paleta blanco y negro del
 //       ecosistema: sin verdes ni dorados fijos.
+// v4.5: métrica de suscriptores contada directamente desde live_seguidores
+//       (ya no depende de ranking_creadores ni del contador general).
 // ================================================================
 'use strict';
 
@@ -1333,7 +1335,7 @@ function detenerEsperaPagoAcceso() {
     _pagoAccesoTimer = null;
 }
 
-// ---------- MÉTRICAS DEL HEADER (seguidores, espectadores, vistas, donaciones) ----------
+// ---------- MÉTRICAS DEL HEADER (suscriptores, espectadores, vistas, donaciones) ----------
 function setMetrica(id, texto) {
     const n = $(id);
     if (n) n.textContent = texto;
@@ -1348,17 +1350,17 @@ async function cargarMetricas(streamId) {
             .maybeSingle();
         if (!t) return;
 
-        // Seguidores y totales del creador desde la vista pública del ranking
-        let seguidores = 0;
+        // Suscriptores del canal: conteo directo en live_seguidores.
+        // La política de lectura es pública; no depende del contador general de usuarios.
+        let suscriptores = 0;
         if (t.streamer_id) {
-            const { data: r } = await sb.from('ranking_creadores')
-                .select('seguidores_count')
-                .eq('usuario_id', t.streamer_id)
-                .maybeSingle();
-            seguidores = Number(r?.seguidores_count) || 0;
+            const { count } = await sb.from('live_seguidores')
+                .select('id', { count: 'exact', head: true })
+                .eq('streamer_id', t.streamer_id);
+            suscriptores = Number(count) || 0;
         }
 
-        setMetrica('metSeguidores', String(seguidores));
+        setMetrica('metSeguidores', String(suscriptores));
         setMetrica('metVistas', String(Number(t.espectadores) || 0));
         setMetrica('metDonaciones', formatoUsd(t.donaciones_totales));
         setMetrica('metPrecio', textoPrecio(t.precio_acceso));
