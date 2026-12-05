@@ -2,16 +2,14 @@
 // SERVICES/PAY/CORE.JS
 // CSARIEL'S PAY - PAYMENT CORE
 // ================================================================
-// Versión de la Ronda 6:
-//   - procesarWebhook devuelve pedido_id, monto_bruto_mxn, comision_mxn
-//     y folio del cobro confirmado. El router decide con pedido_id si
-//     libera el saldo o lo deja retenido.
-//   - Comisión de plataforma 3.5% solo en cobros SIN pedido_id, calculada
-//     en centavos enteros (igual que el CHECK de pay_intenciones).
-//   - red_cripto opcional, validada contra el método elegido.
-//   - Confirmación: solo 'intencion_confirmada' cuando la RPC responde
-//     ok=true e idempotent=false. Cancelada o no confirmable ->
-//     'requiere_revision' (no libera saldo).
+// Versión de la Ronda 19:
+//   - services/pay/retiros.js se carga de forma diferida (solo al cerrar
+//     un retiro). Si el módulo de payouts falta, los cobros siguen
+//     funcionando y el evento de payout responde con error reintentable.
+//   - Comisión de plataforma 3.5% solo en cobros SIN pedido_id, en centavos.
+//   - red_cripto opcional, validada contra el método.
+//   - Confirmación: 'intencion_confirmada' solo si la RPC responde ok=true
+//     e idempotent=false. Cancelada o no confirmable -> 'requiere_revision'.
 //   - monto_confirmado = monto NETO (lo que entró a pendiente_mxn).
 //   - El monto del evento debe coincidir con el de la intención.
 // ================================================================
@@ -25,7 +23,35 @@ const logger = require('../../utils/logger');
 
 const paises = require('./geo/paises');
 const errors = require('./errors');
-const retirosService = require('./retiros');
+
+// ================================================================
+// RETIROS (carga diferida)
+// ================================================================
+// Solo se necesita para eventos de payout. Cargarlo al arrancar hacía que
+// un archivo faltante (fintoc-payout) tumbara también los cobros.
+
+let retirosCargados = false;
+let retirosModulo = null;
+
+function obtenerRetirosService() {
+    if (!retirosCargados) {
+        retirosCargados = true;
+        try {
+            retirosModulo = require('./retiros');
+        } catch (error) {
+            console.error('[Pay Core] services/pay/retiros.js no disponible:', error.message);
+            retirosModulo = null;
+        }
+    }
+
+    if (!retirosModulo) {
+        const error = new Error('RETIROS_NO_DISPONIBLE');
+        error.code = 'RETIROS_NO_DISPONIBLE';
+        throw error;
+    }
+
+    return retirosModulo;
+}
 
 // ================================================================
 // VALIDACIÓN DE DEPENDENCIAS AL ARRANQUE
@@ -591,7 +617,6 @@ async function obtenerIntencionPorTokenPublico(publicToken) {
 // Resultado status 'ok' (accion 'intencion_confirmada'):
 //   intencion_id, pedido_id, cuenta_receptora_id,
 //   monto_confirmado (NETO), monto_bruto_mxn, comision_mxn, folio.
-// pedido_id != null -> el router NO libera saldo (retención por pedido).
 // ================================================================
 
 async function procesarWebhook(proveedor, req) {
@@ -784,7 +809,7 @@ async function procesarWebhook(proveedor, req) {
 
             let cierre;
             try {
-                cierre = await retirosService.cerrarRetiro(resultado.retiro_id, estadoFinal, {
+                cierre = await obtenerRetirosService().cerrarRetiro(resultado.retiro_id, estadoFinal, {
                     provider_transfer_id: resultado.provider_transaction_id || null,
                     provider_status: resultado.provider_status || null,
                     error_code: estadoFinal === 'failed' ? 'PROVEEDOR_PAYOUT_FALLIDO' : null,
