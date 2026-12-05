@@ -1,18 +1,22 @@
 // ================================================================
-// CSARIEL'S · VIDEOS · REACCIONES (v1.3)
+// CSARIEL'S · VIDEOS · REACCIONES (v1.4)
 // ================================================================
 // Acciones de reacción sobre un video y hoja de resumen.
 // - Elegir: crea el voto si no existe.
 // - Cambiar: actualiza el voto si ya tenía otro emoji.
 // - Quitar: borra el voto si toca el mismo emoji otra vez.
-// - Resumen (v1.3): al tocar el número de reacciones se abre la hoja
+// - Resumen: al tocar el número de reacciones se abre la hoja
 //   #hojaReacciones con cada emoji que tiene votos, el total y "Tu
-//   reacción". Se pinta desde caché y luego se consulta videos_likes
-//   para ese video. Cambiar reacción desde la hoja usa elegirReaccion.
+//   reacción". Se pinta desde caché y luego se consulta videos_likes.
+// v1.4: valida que el ID del video sea un UUID antes de cualquier
+//       llamada a la base. Si llega "null" u otro valor inválido, no se
+//       envía nada y se muestra un aviso claro (antes Postgres respondía
+//       'invalid input syntax for type uuid: "null"').
 // Mantiene S.likeCache y S.reaccionesCache sincronizadas.
 // Candado por videoId: un toque rápido no lanza dos operaciones a la vez.
-// Tabla: CONFIG.TABLA_VIDEOS_LIKES (videos_likes), UNIQUE (video_id, usuario_id)
-// y RLS: SELECT público; INSERT/UPDATE/DELETE solo sobre usuario_id = auth.uid().
+// Tabla: CONFIG.TABLA_VIDEOS_LIKES (videos_likes): video_id uuid NOT NULL,
+// usuario_id uuid NOT NULL, tipo text, UNIQUE (video_id, usuario_id).
+// RLS: SELECT público; INSERT/UPDATE/DELETE solo sobre usuario_id = auth.uid().
 // Expuesto en window.VideosApp.reacciones y window.elegirReaccion.
 // Requiere: config, utils, feed, controles, hojas.
 // ================================================================
@@ -46,6 +50,9 @@
     var resumenVideoId = null;
     var estiloInyectado = false;
 
+    /* UUID v1-v5 en formato estándar. La base exige UUID en video_id. */
+    var UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
     /* Nombre visible de cada reacción. Si falta alguna, se usa "Reacción". */
     var NOMBRES = {
         '❤️': 'Me gusta',
@@ -54,6 +61,17 @@
         '💎': 'Me encanta',
         '🤩': 'Me asombra'
     };
+
+    function esVideoIdValido(v) {
+        return typeof v === 'string' && UUID_RE.test(v);
+    }
+
+    /* Aviso único cuando el ID de la tarjeta no es válido. Se registra en consola
+       para poder rastrear qué tarjeta lo produce. */
+    function avisarIdInvalido(valor) {
+        console.warn('[Videos] ID de video inválido en la tarjeta:', valor);
+        U.showToast('No pudimos identificar este video. Recarga la página.', 'error');
+    }
 
     function emojisPermitidos() {
         if (!listaPermitidas) return [];
@@ -83,6 +101,7 @@
     /* Repinta el botón, el contador y la marca de la barra en cada tarjeta
        conectada de ese video. */
     function refrescarReaccionUI(videoId) {
+        if (!esVideoIdValido(videoId)) return;
         var tarjetas = document.querySelectorAll('.video-card[data-video-id="' + videoId + '"]');
         if (!tarjetas.length) return;
 
@@ -268,7 +287,10 @@
 
     /* Abre la hoja de resumen de un video. Pinta desde caché y luego actualiza. */
     function abrirResumen(videoId) {
-        if (!videoId) return;
+        if (!esVideoIdValido(videoId)) {
+            avisarIdInvalido(videoId);
+            return;
+        }
         resumenVideoId = videoId;
 
         var hoja = document.getElementById(ID_HOJA);
@@ -325,7 +347,12 @@
             U.showToast('Inicia sesión para reaccionar', 'error');
             return;
         }
-        if (!videoId) return;
+
+        /* Validación antes de cualquier llamada a la base. */
+        if (!esVideoIdValido(videoId)) {
+            avisarIdInvalido(videoId);
+            return;
+        }
 
         var permitidos = emojisPermitidos();
         if (permitidos.indexOf(emoji) === -1) return;
