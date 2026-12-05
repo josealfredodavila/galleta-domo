@@ -2,27 +2,25 @@
 
 /**
  * ================================================================
- * MERCADO · PEDIDOS (v5 · pagos USDT ligados a pay_*)
+ * MERCADO · PEDIDOS (v5.1 · pagos USDT con carga diferida)
  * ================================================================
  *
  * Endpoints:
  *   POST /api/mercado/pedidos
  *   POST /api/mercado/pedidos/:id/estado
  *
- * v5:
- * - Pedido en USDT: el checkout crea la intención en pay_intenciones
- *   (con pedido_id, sin comisión de plataforma) y el pago en NOWPayments.
- *   La respuesta trae `pago` con pay_address y pay_amount.
- * - Si no se puede generar el pago USDT, el pedido se cancela y se
- *   devuelve el stock (no queda un pedido sin cobro).
+ * v5.1:
+ * - Los módulos de Csariel's Pay (services/pay/core y providers/nowpayments)
+ *   se cargan solo cuando un pedido es en USDT. Si Pay no carga, el resto
+ *   del Mercado (efectivo, transferencia, estados, repartidores) sigue
+ *   funcionando. Un pedido USDT sin Pay disponible responde 503 y se cancela.
+ * - Pedido en USDT: el checkout crea la intención en pay_intenciones (con
+ *   pedido_id, sin comisión de plataforma) y el pago en NOWPayments.
  * - Pedido en USDT: no se acepta hasta que el cobro esté pagado.
  * - Pedido en USDT: no se cancela si el cobro ya está en proceso o pagado.
- *   Al cancelar, la intención pendiente pasa a cancelada.
- * - Repartidor y tienda: RFC validado obligatorio (Opción B).
- * - Crear pedido y cambiar estado siguen siendo transacciones en la base
- *   (mercado_crear_pedido_atomico y mercado_cambiar_estado_pedido_atomico).
- * - comprador_id sale SIEMPRE del token. Precios, envío, comisiones y
- *   totales se calculan en el servidor.
+ * - Tienda y repartidor: RFC validado obligatorio (Opción B).
+ * - Crear pedido y cambiar estado siguen siendo transacciones en la base.
+ * - comprador_id sale SIEMPRE del token.
  * ================================================================
  */
 
@@ -31,8 +29,6 @@ const { createClient } = require('@supabase/supabase-js');
 
 const { calcularRetencionFiscal } = require('../services/mercado/fiscal');
 const { obtenerTipoCambioUSDTMXN } = require('../services/mercado/tipoCambio');
-const core = require('../services/pay/core');
-const nowpayments = require('../services/pay/providers/nowpayments');
 
 const router = express.Router();
 
@@ -52,6 +48,32 @@ const supabaseAdmin = SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY
         auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false }
     })
     : null;
+
+/* ================================================================
+   CARGA DIFERIDA DE CSARIEL'S PAY
+================================================================ */
+
+let pagosCargados = false;
+let modulosPago = null;
+
+function cargarModulosPago() {
+    if (pagosCargados) return modulosPago;
+
+    pagosCargados = true;
+
+    try {
+        modulosPago = {
+            core: require('../services/pay/core'),
+            nowpayments: require('../services/pay/providers/nowpayments')
+        };
+        console.log('✅ [Mercado Pedidos] Csariel\'s Pay cargado para pagos USDT');
+    } catch (error) {
+        console.error('❌ [Mercado Pedidos] Csariel\'s Pay no disponible:', error.message);
+        modulosPago = null;
+    }
+
+    return modulosPago;
+}
 
 /* ================================================================
    AUTENTICACIÓN
@@ -194,12 +216,20 @@ async function obtenerConfiguracion() {
  * La cuenta receptora es la de la tienda (se crea si no existe).
  */
 async function crearCobroCriptoPedido({ pedido, tienda, total, compradorId }) {
-    const cuenta = await core.asegurarCuentaPay(tienda.usuario_id, {
+    const pagos = cargarModulosPago();
+
+    if (!pagos) {
+        const error = new Error('PAGOS_NO_DISPONIBLE');
+        error.code = 'PAGOS_NO_DISPONIBLE';
+        throw error;
+    }
+
+    const cuenta = await pagos.core.asegurarCuentaPay(tienda.usuario_id, {
         tipo: 'vendedor',
         tiendaId: tienda.id
     });
 
-    const intencion = await core.crearIntencion({
+    const intencion = await pagos.core.crearIntencion({
         cuentaReceptoraId: cuenta.id,
         compradorId: compradorId,
         monto: total,
@@ -211,7 +241,7 @@ async function crearCobroCriptoPedido({ pedido, tienda, total, compradorId }) {
         datosExtra: { origen: 'mercado', pedido_codigo: pedido.codigo }
     });
 
-    const pago = await nowpayments.crearPago(intencion);
+    const pago = await pagos.nowpayments.crearPago(intencion);
 
     return {
         intencion_id: intencion.id,
@@ -735,8 +765,7 @@ router.post('/:id/estado', autenticarUsuario, async (req, res) => {
         }
 
         /* Pedido cancelado con cobro USDT pendiente: la intención también se cancela.
-           Se hace después de cambiar el pedido; si el pago llega después, el webhook
-           lo marca para revisión en lugar de acreditarlo. */
+           Si el pago llega después, el webhook lo marca para revisión en lugar de acreditarlo. */
         if (pedido.forma_pago === 'usdt' && nuevoEstado === 'cancelado') {
             const { error: errCancelarCobro } = await supabaseAdmin
                 .from('pay_intenciones')
