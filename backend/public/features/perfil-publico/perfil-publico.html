@@ -47,7 +47,8 @@
     /* Optimización de renderizado en Android para scroll fluido */
     #pvPubLista .pv-post,
     #pvGaleriaSection,
-    #pvAmigosSection {
+    #pvAmigosSection,
+    #pcSection {
         content-visibility: auto;
         contain-intrinsic-size: auto 260px;
     }
@@ -311,6 +312,36 @@
                 <button type="button" class="btn btn-outline btn-sm pv-mas" id="pvGaleriaMas" hidden>Cargar más</button>
             </section>
 
+            <!-- COMENTARIOS GLOBALES DEL PERFIL (visibles para todos) -->
+            <section class="panel" id="pcSection" hidden>
+
+                <div class="pv-pub-head">
+                    <h3>Comentarios</h3>
+                    <span class="pv-pub-contador" id="pcContador"></span>
+                </div>
+
+                <p class="pv-pub-msg" id="pcMsg" hidden></p>
+
+                <div id="pcLista"></div>
+
+                <form id="pcForm" class="pc-form" hidden>
+                    <textarea
+                        id="pcTexto"
+                        maxlength="500"
+                        rows="2"
+                        placeholder="Escribe un comentario para esta persona..."
+                        aria-label="Escribe un comentario"
+                    ></textarea>
+                    <div class="pc-pie">
+                        <span class="pc-cont" id="pcCont">0 / 500</span>
+                        <button type="submit" class="btn btn-gold btn-sm" id="pcEnviar">Comentar</button>
+                    </div>
+                </form>
+
+                <p class="pc-sesion" id="pcSesionMsg" hidden>Inicia sesión para comentar.</p>
+
+            </section>
+
             <!-- ESCRIBIR EN EL MURO (solo contactos activos) -->
             <section id="pvMuroSection" aria-label="Escribir en el muro" hidden>
                 <div class="web3-composer" id="pvMuroComposer">
@@ -432,6 +463,7 @@
 <script src="/features/perfil-publico/js/amigos.js" defer></script>
 <script src="/features/shared/js/visor-media-global.js?v=2.2" defer></script>
 <script src="/features/perfil-publico/js/perfil-publico.js?v=5.5" defer></script>
+<script src="/features/perfil-publico/js/perfil-publico-comentarios.js?v=1.0" defer></script>
 <script src="/features/shared/js/idiomas.js?v=9" defer></script>
 <script src="/features/anuncios/anuncios-carrusel.js" defer></script>
 
