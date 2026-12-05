@@ -5,129 +5,206 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#000000" />
     <title>Live Pass · Sariel's</title>
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect x='10' y='10' width='80' height='80' rx='12' fill='%230F2D1A' stroke='%23D4AF37' stroke-width='4'/><text x='50' y='68' font-family='Orbitron,monospace' font-size='50' font-weight='900' fill='%23D4AF37' text-anchor='middle'>◈</text></svg>" />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect x='10' y='10' width='80' height='80' rx='12' fill='%23111111' stroke='%23888888' stroke-width='4'/><text x='50' y='68' font-family='Orbitron,monospace' font-size='50' font-weight='900' fill='%23ffffff' text-anchor='middle'>◈</text></svg>" />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/features/shared/config-layout.css" />
 
-    <!-- ✅ CONFIGURACIÓN API PRIMERO -->
+    <!-- Configuración API primero -->
     <script src="/features/shared/js/api-config.js"></script>
 
-    <!-- ✅ SDK Supabase -->
+    <!-- SDK Supabase -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 
-    <!-- ✅ AUTH GLOBAL (crea el cliente singleton) -->
+    <!-- Auth global (crea el cliente singleton) -->
     <script src="/features/shared/js/auth-global.js"></script>
 
-    <!-- ✅ APARIENCIA GLOBAL v3.0 -->
+    <!-- Apariencia global (tema blanco y negro desde Supabase) -->
     <script src="/features/shared/js/apariencia-global.js?v=7" defer></script>
 
     <style>
         html:not(.auth-ready) body { visibility: hidden; }
         html.auth-ready body { visibility: visible; }
-        .cfg-live-hero { margin: 16px; padding: 32px 20px; background: linear-gradient(135deg, rgba(212,175,55,.15), rgba(15,45,26,.5), rgba(212,175,55,.1)); background-size: 200% 200%; border: 2px solid rgba(212,175,55,.4); border-radius: 24px; text-align: center; position: relative; overflow: hidden; animation: gradientMove 8s ease infinite; }
-        @keyframes gradientMove { 0%,100% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } }
-        .cfg-live-icon { font-size: 3.5rem; display: block; margin-bottom: 10px; filter: drop-shadow(0 0 25px rgba(212,175,55,.6)); animation: pulse 2s ease-in-out infinite; }
-        @keyframes pulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.08); } }
-        .cfg-live-title { font-family: 'Orbitron', monospace; font-size: 1.5rem; font-weight: 900; color: var(--cfg-gold); letter-spacing: 2px; margin-bottom: 8px; }
-        .cfg-live-subtitle { font-size: .8rem; color: var(--cfg-text-muted); margin-bottom: 24px; }
-        .cfg-plan-card { margin: 16px; padding: 20px; border-radius: 20px; border: 2px solid; position: relative; overflow: hidden; transition: all .3s ease; }
-        .cfg-plan-card.basico { border-color: rgba(212,175,55,.3); background: linear-gradient(135deg, rgba(212,175,55,.05), rgba(15,45,26,.3)); }
-        .cfg-plan-card.pro { border-color: rgba(168,85,247,.4); background: linear-gradient(135deg, rgba(168,85,247,.08), rgba(15,45,26,.3)); }
-        .cfg-plan-card:hover { transform: translateY(-4px); }
-        .cfg-plan-card.basico:hover { box-shadow: 0 12px 40px rgba(212,175,55,.25); }
-        .cfg-plan-card.pro:hover { box-shadow: 0 12px 40px rgba(168,85,247,.3); }
-        .cfg-plan-badge { display: inline-block; padding: 4px 12px; border-radius: 20px; font-family: 'Orbitron', monospace; font-size: .55rem; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 12px; }
-        .cfg-plan-card.basico .cfg-plan-badge { background: rgba(212,175,55,.2); color: var(--cfg-gold); }
-        .cfg-plan-card.pro .cfg-plan-badge { background: rgba(168,85,247,.25); color: #a855f7; }
-        .cfg-plan-name { font-family: 'Orbitron', monospace; font-size: 1.3rem; font-weight: 900; margin-bottom: 6px; }
-        .cfg-plan-card.basico .cfg-plan-name { color: var(--cfg-gold); }
-        .cfg-plan-card.pro .cfg-plan-name { color: #a855f7; }
-        .cfg-plan-price { font-family: 'Orbitron', monospace; font-size: 2rem; font-weight: 900; color: var(--cfg-text); margin: 8px 0 4px; }
-        .cfg-plan-price .currency { font-size: .7em; color: var(--cfg-text-muted); }
-        .cfg-plan-duration { font-size: .75rem; color: var(--cfg-text-muted); margin-bottom: 16px; }
-        .cfg-plan-features { list-style: none; padding: 0; margin: 16px 0; }
-        .cfg-plan-features li { padding: 8px 0; color: var(--cfg-text-secondary); font-size: .82rem; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid rgba(255,255,255,.05); }
-        .cfg-plan-features li:last-child { border-bottom: none; }
-        .cfg-plan-features li::before { content: '✓'; font-weight: 900; font-size: 1rem; }
-        .cfg-plan-card.basico .cfg-plan-features li::before { color: var(--cfg-gold); }
-        .cfg-plan-card.pro .cfg-plan-features li::before { color: #a855f7; }
-        .cfg-plan-btn { width: 100%; padding: 14px 24px; border-radius: 30px; border: none; font-family: 'Inter', sans-serif; font-size: .9rem; font-weight: 700; cursor: pointer; transition: all .3s ease; letter-spacing: .5px; }
-        .cfg-plan-card.basico .cfg-plan-btn { background: linear-gradient(135deg, var(--cfg-gold), var(--cfg-gold-dark)); color: var(--cfg-space); box-shadow: 0 8px 30px rgba(212,175,55,.3); }
-        .cfg-plan-card.pro .cfg-plan-btn { background: linear-gradient(135deg, #a855f7, #7c3aed); color: #fff; box-shadow: 0 8px 30px rgba(168,85,247,.35); }
-        .cfg-plan-btn:hover { transform: translateY(-2px); }
-        .cfg-plan-btn:disabled { opacity: .5; cursor: not-allowed; }
+
+        /* Alias hacia la paleta global. config-layout.css los usa. */
+        :root {
+            --cfg-gold: var(--gold, #ffffff);
+            --cfg-gold-dark: var(--text-secondary, #a3a3a3);
+            --cfg-text: var(--text-primary, #ffffff);
+            --cfg-text-secondary: var(--text-secondary, #a3a3a3);
+            --cfg-text-muted: var(--text-muted, #737373);
+            --cfg-space: var(--space, #000000);
+            --cfg-line: var(--line, rgba(255,255,255,0.12));
+            --cfg-card: var(--card, #111111);
+        }
+
+        .lp-wrap { max-width: 520px; margin: 0 auto; padding: 16px; }
+
+        .lp-hero {
+            text-align: center; padding: 34px 20px 26px; margin-bottom: 16px;
+            background: var(--card, #111111);
+            border: 1px solid var(--line, rgba(255,255,255,0.12));
+            border-radius: 24px;
+        }
+        .lp-hero-icon {
+            font-family: 'Orbitron', monospace; font-size: 2.4rem; display: block; margin-bottom: 10px;
+            color: var(--text-primary, #fff);
+        }
+        .lp-hero-title {
+            font-family: 'Orbitron', monospace; font-size: 1.4rem; font-weight: 900;
+            letter-spacing: 2px; color: var(--text-primary, #fff); margin-bottom: 8px;
+        }
+        .lp-hero-sub { font-size: .82rem; color: var(--text-secondary, #a3a3a3); line-height: 1.5; }
+
+        .lp-plan {
+            position: relative; margin-bottom: 16px; padding: 22px 20px;
+            background: var(--card, #111111);
+            border: 1px solid var(--line, rgba(255,255,255,0.12));
+            border-radius: 20px; transition: border-color .25s ease;
+        }
+        .lp-plan:hover { border-color: var(--line-strong, rgba(255,255,255,0.22)); }
+        .lp-plan.destacado { border: 1px solid var(--text-primary, #fff); }
+
+        .lp-badge {
+            display: inline-block; padding: 4px 12px; border-radius: 20px;
+            font-family: 'Orbitron', monospace; font-size: .55rem; font-weight: 700;
+            letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 12px;
+            border: 1px solid var(--line-strong, rgba(255,255,255,0.22));
+            color: var(--text-secondary, #a3a3a3);
+        }
+        .lp-plan.destacado .lp-badge { background: var(--text-primary, #fff); color: var(--space, #000); border-color: transparent; }
+
+        .lp-name {
+            font-family: 'Orbitron', monospace; font-size: 1.2rem; font-weight: 900;
+            color: var(--text-primary, #fff); margin-bottom: 4px;
+        }
+        .lp-price {
+            font-family: 'Orbitron', monospace; font-size: 2rem; font-weight: 900;
+            color: var(--text-primary, #fff); margin: 6px 0 2px;
+        }
+        .lp-price .cur { font-size: .6em; color: var(--text-muted, #737373); margin-right: 2px; }
+        .lp-duration { font-size: .75rem; color: var(--text-muted, #737373); margin-bottom: 14px; }
+
+        .lp-features { list-style: none; margin: 14px 0 18px; padding: 0; }
+        .lp-features li {
+            display: flex; align-items: center; gap: 10px; padding: 8px 0;
+            font-size: .82rem; color: var(--text-secondary, #a3a3a3);
+            border-bottom: 1px solid var(--line, rgba(255,255,255,0.12));
+        }
+        .lp-features li:last-child { border-bottom: none; }
+        .lp-features li::before { content: '✓'; font-weight: 900; color: var(--text-primary, #fff); }
+        .lp-features strong { color: var(--text-primary, #fff); font-weight: 700; }
+
+        .lp-btn {
+            width: 100%; padding: 14px 24px; border-radius: 30px; border: none;
+            font-family: 'Inter', sans-serif; font-size: .9rem; font-weight: 700;
+            letter-spacing: .4px; cursor: pointer; transition: opacity .2s ease, transform .2s ease;
+            background: var(--text-primary, #fff); color: var(--space, #000);
+        }
+        .lp-btn:hover { transform: translateY(-1px); opacity: .92; }
+        .lp-btn:disabled { opacity: .45; cursor: not-allowed; transform: none; }
+        .lp-plan:not(.destacado) .lp-btn {
+            background: transparent; color: var(--text-primary, #fff);
+            border: 1px solid var(--line-strong, rgba(255,255,255,0.22));
+        }
+
+        .lp-estado {
+            margin-bottom: 16px; padding: 18px 20px;
+            background: var(--card, #111111); border: 1px solid var(--line, rgba(255,255,255,0.12));
+            border-radius: 20px;
+        }
+        .lp-estado ul { list-style: none; padding: 0; margin: 0 0 14px; }
+        .lp-estado li {
+            padding: 8px 0; font-size: .84rem; color: var(--text-secondary, #a3a3a3);
+            border-bottom: 1px solid var(--line, rgba(255,255,255,0.12));
+        }
+        .lp-estado li:last-child { border-bottom: none; }
+        .lp-estado li strong { color: var(--text-primary, #fff); }
+
+        .lp-aviso {
+            font-size: .72rem; color: var(--text-muted, #737373); line-height: 1.55;
+            text-align: center; padding: 12px 8px;
+        }
+
+        .lp-footer {
+            text-align: center; font-size: .7rem; color: var(--text-muted, #737373);
+            padding: 20px 0 8px; border-top: 1px solid var(--line, rgba(255,255,255,0.12)); margin-top: 8px;
+        }
+        .lp-footer strong { color: var(--text-primary, #fff); }
     </style>
 </head>
 <body class="cfg-page">
     <div id="cfgHeaderSlot"></div>
-    <main class="cfg-content">
-        <div id="estadoCargando" style="text-align: center; padding: 60px 20px; color: var(--cfg-text-muted);">
-            <div style="font-size: 2rem; margin-bottom: 12px;">⟡</div>
-            <div style="font-size: 0.85rem;">Cargando...</div>
+
+    <main class="cfg-content lp-wrap">
+        <div id="estadoCargando" style="text-align:center; padding:60px 20px; color: var(--text-muted, #737373);">
+            <div style="font-family:'Orbitron',monospace; font-size:1.6rem; margin-bottom:12px;">◈</div>
+            <div style="font-size:.85rem;">Cargando...</div>
         </div>
 
-        <div id="estadoNoPass" style="display: none;">
-            <div class="cfg-live-hero">
-                <span class="cfg-live-icon">◉</span>
-                <div class="cfg-live-title">Sariel's Live</div>
-                <div class="cfg-live-subtitle">Compra tu Live Pass y comienza a transmitir</div>
+        <!-- Sin Live Pass activo: muestra los planes -->
+        <div id="estadoNoPass" style="display:none;">
+            <div class="lp-hero">
+                <span class="lp-hero-icon">◉</span>
+                <div class="lp-hero-title">Sariel's Live</div>
+                <div class="lp-hero-sub">Compra tu Live Pass y comienza a transmitir</div>
             </div>
 
-            <div class="cfg-plan-card basico" id="cardBasico">
-                <span class="cfg-plan-badge">⚡ Básico</span>
-                <div class="cfg-plan-name">Live Básico</div>
-                <div class="cfg-plan-price" id="precioBasico"><span class="currency">$</span>—</div>
-                <div class="cfg-plan-duration" id="periodoBasico">/ 30 días</div>
-                <ul class="cfg-plan-features">
+            <div class="lp-plan" id="cardBasico">
+                <span class="lp-badge">Básico</span>
+                <div class="lp-name">Live Básico</div>
+                <div class="lp-price" id="precioBasico"><span class="cur">$</span>—</div>
+                <div class="lp-duration" id="periodoBasico">/ 30 días</div>
+                <ul class="lp-features">
                     <li><strong>2 horas al día</strong> para transmitir</li>
                     <li>Hasta 30 días de acceso</li>
                     <li>Puedes partir las horas en el día</li>
                     <li>Se renuevan cada día</li>
                 </ul>
-                <button class="cfg-plan-btn" id="btnBasico" onclick="window.onComprarLive('live_basico')">🚀 Comprar Live Básico</button>
+                <button class="lp-btn" id="btnBasico" onclick="window.onComprarLive('live_basico')">Comprar Live Básico</button>
             </div>
 
-            <div class="cfg-plan-card pro" id="cardPro">
-                <span class="cfg-plan-badge">👑 Pro</span>
-                <div class="cfg-plan-name">Live Pro</div>
-                <div class="cfg-plan-price" id="precioPro"><span class="currency">$</span>—</div>
-                <div class="cfg-plan-duration" id="periodoPro">/ 30 días</div>
-                <ul class="cfg-plan-features">
+            <div class="lp-plan destacado" id="cardPro">
+                <span class="lp-badge">Pro · Recomendado</span>
+                <div class="lp-name">Live Pro</div>
+                <div class="lp-price" id="precioPro"><span class="cur">$</span>—</div>
+                <div class="lp-duration" id="periodoPro">/ 30 días</div>
+                <ul class="lp-features">
                     <li><strong>5 horas al día</strong> para transmitir</li>
                     <li>Hasta 30 días de acceso</li>
                     <li>Puedes partir las horas en el día</li>
                     <li>Se renuevan cada día</li>
                     <li><strong>Más tiempo para tus lives</strong></li>
                 </ul>
-                <button class="cfg-plan-btn" id="btnPro" onclick="window.onComprarLive('live_pro')">🚀 Comprar Live Pro</button>
+                <button class="lp-btn" id="btnPro" onclick="window.onComprarLive('live_pro')">Comprar Live Pro</button>
             </div>
 
-            <div class="cfg-aviso cfg-aviso-info">
-                ℹ️ Es un pago único en cripto (USDT). Activa tu Live Pass por 30 días. No se renueva automáticamente.
+            <div class="lp-aviso">
+                Pago único en USDT. Tu Live Pass dura 30 días y no se renueva automáticamente.
             </div>
         </div>
 
-        <div id="estadoPassActivo" style="display: none;">
-            <div class="cfg-live-hero">
-                <span class="cfg-live-icon">✅</span>
-                <div class="cfg-live-title" id="passTipo">Live Pass Activo</div>
-                <div class="cfg-live-subtitle" id="passVence">—</div>
+        <!-- Con Live Pass activo: muestra el estado -->
+        <div id="estadoPassActivo" style="display:none;">
+            <div class="lp-hero">
+                <span class="lp-hero-icon">◈</span>
+                <div class="lp-hero-title" id="passTipo">Live Pass Activo</div>
+                <div class="lp-hero-sub" id="passVence">—</div>
             </div>
 
-            <div class="cfg-plan-card basico" id="cardEstado" style="display: none;">
-                <div class="cfg-plan-features">
+            <div class="lp-estado" id="cardEstado" style="display:none;">
+                <ul>
                     <li><strong id="estadoHoras">—</strong> disponibles por día</li>
                     <li id="estadoUsadoHoy">—</li>
                     <li id="estadoRestantes">—</li>
                     <li id="estadoRenueva">Se renuevan cada día a medianoche</li>
-                </div>
-                <button class="cfg-plan-btn" onclick="window.onComprarLive(window.passTipoActual)">🔄 Extender 30 días más</button>
+                </ul>
+                <button class="lp-btn" onclick="window.onComprarLive(window.passTipoActual)">Extender 30 días más</button>
             </div>
         </div>
 
-        <div class="cfg-footer">
+        <footer class="lp-footer">
             <strong>◈ Sariel's</strong> · Live Pass
-        </div>
+        </footer>
     </main>
 
     <script src="/features/shared/config-icons.js"></script>
@@ -176,19 +253,19 @@
         function pintarPrecios() {
             if (precios.live_basico) {
                 const el = $('#precioBasico');
-                if (el) el.innerHTML = '<span class="currency">$</span>' + precios.live_basico.precio;
+                if (el) el.innerHTML = '<span class="cur">$</span>' + precios.live_basico.precio;
                 const pb = $('#periodoBasico');
                 if (pb) pb.textContent = '/ ' + precios.live_basico.dias + ' días';
                 const btn = $('#btnBasico');
-                if (btn) { btn.disabled = false; btn.textContent = '🚀 Comprar Live Básico por ' + formatoMxn(precios.live_basico.precio); }
+                if (btn) { btn.disabled = false; btn.textContent = 'Comprar Live Básico por ' + formatoMxn(precios.live_basico.precio); }
             }
             if (precios.live_pro) {
                 const el = $('#precioPro');
-                if (el) el.innerHTML = '<span class="currency">$</span>' + precios.live_pro.precio;
+                if (el) el.innerHTML = '<span class="cur">$</span>' + precios.live_pro.precio;
                 const pp = $('#periodoPro');
                 if (pp) pp.textContent = '/ ' + precios.live_pro.dias + ' días';
                 const btn = $('#btnPro');
-                if (btn) { btn.disabled = false; btn.textContent = '🚀 Comprar Live Pro por ' + formatoMxn(precios.live_pro.precio); }
+                if (btn) { btn.disabled = false; btn.textContent = 'Comprar Live Pro por ' + formatoMxn(precios.live_pro.precio); }
             }
         }
 
@@ -254,8 +331,8 @@
             });
             if (!ok) return;
             const btn = planTipo === 'live_pro' ? $('#btnPro') : $('#btnBasico');
-            if (btn) { btn.disabled = true; btn.textContent = '⏳ Procesando...'; }
-            cfgToast('⏳ Creando tu pago...', '', 4000);
+            if (btn) { btn.disabled = true; btn.textContent = 'Procesando...'; }
+            cfgToast('Creando tu pago...', '', 4000);
             try {
                 const client = await esperarCliente();
                 const { data: sessionData } = await client.auth.getSession();
@@ -281,7 +358,7 @@
             await cargarEstado();
             const params = new URLSearchParams(window.location.search);
             if (params.get('payment') === 'success' && !passActivo) {
-                cfgToast('⏳ Confirmando tu pago...', '', 5000);
+                cfgToast('Confirmando tu pago...', '', 5000);
                 for (let i = 0; i < 24; i++) {
                     await new Promise(r => setTimeout(r, 5000));
                     await cargarEstado();
