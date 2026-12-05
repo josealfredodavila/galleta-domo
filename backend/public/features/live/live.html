@@ -38,6 +38,7 @@
     <script src="/features/shared/js/auth-global.js"></script>
     <script src="/features/shared/js/presencia-global.js" defer></script>
     <script src="/features/shared/js/apariencia-global.js?v=7" defer></script>
+    <script src="/features/shared/js/timezone-global.js" defer></script>
 
     <style>
         :root {
@@ -65,6 +66,32 @@
         .logo-text span { color: var(--gold); }
         .logo-badge { font-size: 0.45rem; background: linear-gradient(135deg, var(--gold), var(--gold-light)); color: var(--space); padding: 2px 10px; border-radius: 20px; font-weight: 700; }
         .network-badge { display: flex; align-items: center; gap: 6px; font-size: 0.6rem; color: var(--gold); background: rgba(212, 175, 55, 0.1); padding: 4px 12px; border-radius: 20px; border: 1px solid rgba(212, 175, 55, 0.1); }
+        .launch-region-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 3px 9px;
+            border-radius: 999px;
+            border: 1px solid rgba(212, 175, 55, 0.28);
+            background: rgba(11, 17, 24, 0.72);
+            color: var(--text-primary);
+            font-size: 0.72rem;
+            max-width: 100%;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .launch-region-flag {
+            font-size: 0.88rem;
+            line-height: 1;
+            flex-shrink: 0;
+        }
+        .launch-region-tz {
+            color: var(--text-muted);
+            font-size: 0.68rem;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
         .main-nav { display: flex; gap: 4px; background: rgba(15,45,26,0.3); border-radius: var(--radius); padding: 4px; border: 1px solid var(--glass-border); margin: 12px 16px 16px; overflow-x: auto; backdrop-filter: blur(10px); }
         .main-nav .nav-link { padding: 8px 16px; border-radius: 12px; color: var(--text-muted); text-decoration: none; font-size: 0.7rem; transition: var(--transition); white-space: nowrap; }
         .main-nav .nav-link:hover { color: var(--text-primary); background: rgba(212,175,55,0.05); }
@@ -230,7 +257,12 @@
                 <span class="logo-text">Csariel<span>'s</span></span>
                 <span class="logo-badge">◇ WEB3</span>
             </a>
-            <div class="header-actions">
+            <div class="header-actions" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span class="launch-region-pill" id="launchRegionBadge" aria-label="Región y zona horaria">
+                    <span class="launch-region-flag" id="launchRegionFlag" aria-hidden="true">🇲🇽</span>
+                    <span id="launchRegionName">México</span>
+                    <span class="launch-region-tz" id="launchRegionTz"></span>
+                </span>
                 <span class="network-badge"><span class="dot"></span> Polygon</span>
             </div>
         </header>
@@ -374,6 +406,143 @@
         </footer>
     </div>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <!-- SINCRONIZACIÓN VISUAL DE REGIÓN Y ZONA HORARIA (NO BLOQUEANTE, CON RESPALDO DE MÉXICO) -->
+    <script>
+    (function () {
+        'use strict';
+
+        var flagEl = document.getElementById('launchRegionFlag');
+        var nameEl = document.getElementById('launchRegionName');
+        var tzEl = document.getElementById('launchRegionTz');
+        if (!flagEl || !nameEl) return;
+
+        var FALLBACK_PAISES = {
+            MX: { bandera: '🇲🇽', nombre: 'México', zona: 'America/Mexico_City' },
+            GT: { bandera: '🇬🇹', nombre: 'Guatemala', zona: 'America/Guatemala' },
+            CO: { bandera: '🇨🇴', nombre: 'Colombia', zona: 'America/Bogota' },
+            VE: { bandera: '🇻🇪', nombre: 'Venezuela', zona: 'America/Caracas' },
+            BR: { bandera: '🇧🇷', nombre: 'Brasil', zona: 'America/Sao_Paulo' },
+            CL: { bandera: '🇨🇱', nombre: 'Chile', zona: 'America/Santiago' },
+            AR: { bandera: '🇦🇷', nombre: 'Argentina', zona: 'America/Argentina/Buenos_Aires' }
+        };
+        var CACHE_KEY = 'csariels_launch_config_v1';
+        var CACHE_TTL_MS = 60 * 1000;
+
+        function detectarZonaLocal() {
+            try {
+                return Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Mexico_City';
+            } catch (e) {
+                return 'America/Mexico_City';
+            }
+        }
+
+        function inferirCodigoPorZona(tz) {
+            var helper = window.CsarielsTimezone || window.timezoneGlobal || null;
+            if (helper && typeof helper.detectarPaisPorZona === 'function') {
+                var detectado = helper.detectarPaisPorZona(tz);
+                if (detectado && FALLBACK_PAISES[detectado]) return detectado;
+            }
+            if (!tz) return 'MX';
+            if (tz.indexOf('Guatemala') !== -1) return 'GT';
+            if (tz.indexOf('Bogota') !== -1) return 'CO';
+            if (tz.indexOf('Caracas') !== -1) return 'VE';
+            if (tz.indexOf('Sao_Paulo') !== -1) return 'BR';
+            if (tz.indexOf('Santiago') !== -1 || tz.indexOf('Easter') !== -1 || tz.indexOf('Punta_Arenas') !== -1) return 'CL';
+            if (tz.indexOf('Argentina') !== -1) return 'AR';
+            return 'MX';
+        }
+
+        function aplicarDatos(bandera, nombre, zona) {
+            if (bandera) flagEl.textContent = bandera;
+            if (nombre) nameEl.textContent = nombre;
+            if (tzEl && zona) tzEl.textContent = '· ' + zona;
+        }
+
+        function leerCacheLocal() {
+            try {
+                if (!window.sessionStorage) return null;
+                var raw = sessionStorage.getItem(CACHE_KEY);
+                if (!raw) return null;
+                var parsed = JSON.parse(raw);
+                if (!parsed || !parsed.expiraEn || Date.now() > parsed.expiraEn) {
+                    sessionStorage.removeItem(CACHE_KEY);
+                    return null;
+                }
+                return Array.isArray(parsed.paises) ? parsed.paises : null;
+            } catch (e) {
+                return null;
+            }
+        }
+
+        function guardarCacheLocal(paises) {
+            try {
+                if (!window.sessionStorage || !Array.isArray(paises)) return;
+                sessionStorage.setItem(CACHE_KEY, JSON.stringify({
+                    paises: paises,
+                    expiraEn: Date.now() + CACHE_TTL_MS
+                }));
+            } catch (e) {}
+        }
+
+        function aplicarDesdeLista(paises, codigo, tz, base) {
+            if (!Array.isArray(paises)) return false;
+            for (var i = 0; i < paises.length; i++) {
+                if (paises[i] && paises[i].codigo === codigo) {
+                    aplicarDatos(
+                        paises[i].bandera || base.bandera,
+                        paises[i].nombre || base.nombre,
+                        tz || paises[i].zona_horaria_defecto || base.zona
+                    );
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        async function pintarRegion() {
+            var tz = detectarZonaLocal();
+            var codigo = inferirCodigoPorZona(tz);
+            var base = FALLBACK_PAISES[codigo] || FALLBACK_PAISES.MX;
+
+            aplicarDatos(base.bandera, base.nombre, tz || base.zona);
+
+            var paisesCache = leerCacheLocal();
+            if (paisesCache && aplicarDesdeLista(paisesCache, codigo, tz, base)) {
+                return;
+            }
+
+            var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            var timer = controller ? setTimeout(function () { controller.abort(); }, 2000) : null;
+
+            try {
+                var baseApi = (window.API_BASE_URL || window.__API_BASE || '').replace(/\/+$/, '');
+                var url = (baseApi || '') + '/api/launch/config?visibles=1';
+                var opts = { credentials: 'same-origin' };
+                if (controller) opts.signal = controller.signal;
+                var res = await fetch(url, opts);
+                if (timer) clearTimeout(timer);
+                if (!res.ok) return;
+
+                var json = await res.json();
+                var paises = (json && json.datos && Array.isArray(json.datos.paises)) ? json.datos.paises : [];
+                if (paises.length > 0) {
+                    guardarCacheLocal(paises);
+                    aplicarDesdeLista(paises, codigo, tz, base);
+                }
+            } catch (e) {
+                if (timer) clearTimeout(timer);
+                aplicarDatos(base.bandera, base.nombre, tz || base.zona);
+            }
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', pintarRegion, { once: true });
+        } else {
+            pintarRegion();
+        }
+    })();
+    </script>
 
     <script src="/features/shared/js/idiomas.js?v=9" defer></script>
     <script type="module" src="/features/live/live.js?v=4.2"></script>
