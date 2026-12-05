@@ -128,8 +128,8 @@
 
         <div class="launch-region-bar" id="launchRegionBar" aria-label="Región y zona horaria">
             <span class="launch-region-pill" id="launchRegionBadge">
-                <span class="launch-region-flag" id="launchRegionFlag" aria-hidden="true">🌎</span>
-                <span id="launchRegionName">Región activa</span>
+                <span class="launch-region-flag" id="launchRegionFlag" aria-hidden="true">🇲🇽</span>
+                <span id="launchRegionName">México</span>
                 <span class="launch-region-tz" id="launchRegionTz"></span>
             </span>
         </div>
@@ -309,25 +309,36 @@
             cargarAvatar();
         })();
 
-        // Sincronización visual de bandera y zona horaria (no bloqueante)
+        // Sincronización visual de bandera y zona horaria con respaldo inmediato de México
         (function () {
             var flagEl = document.getElementById('launchRegionFlag');
             var nameEl = document.getElementById('launchRegionName');
             var tzEl = document.getElementById('launchRegionTz');
             if (!flagEl || !nameEl) return;
 
+            var FALLBACK_PAISES = {
+                MX: { bandera: '🇲🇽', nombre: 'México', zona: 'America/Mexico_City' },
+                GT: { bandera: '🇬🇹', nombre: 'Guatemala', zona: 'America/Guatemala' },
+                CO: { bandera: '🇨🇴', nombre: 'Colombia', zona: 'America/Bogota' },
+                VE: { bandera: '🇻🇪', nombre: 'Venezuela', zona: 'America/Caracas' },
+                BR: { bandera: '🇧🇷', nombre: 'Brasil', zona: 'America/Sao_Paulo' },
+                CL: { bandera: '🇨🇱', nombre: 'Chile', zona: 'America/Santiago' },
+                AR: { bandera: '🇦🇷', nombre: 'Argentina', zona: 'America/Argentina/Buenos_Aires' }
+            };
+
             function detectarZonaLocal() {
                 try {
-                    return Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+                    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Mexico_City';
                 } catch (e) {
-                    return '';
+                    return 'America/Mexico_City';
                 }
             }
 
             function inferirCodigoPorZona(tz) {
                 var helper = window.CsarielsTimezone || window.timezoneGlobal || null;
                 if (helper && typeof helper.detectarPaisPorZona === 'function') {
-                    return helper.detectarPaisPorZona(tz);
+                    var detectado = helper.detectarPaisPorZona(tz);
+                    if (detectado && FALLBACK_PAISES[detectado]) return detectado;
                 }
                 if (!tz) return 'MX';
                 if (tz.indexOf('Guatemala') !== -1) return 'GT';
@@ -339,36 +350,50 @@
                 return 'MX';
             }
 
+            function aplicarDatos(bandera, nombre, zona) {
+                if (bandera) flagEl.textContent = bandera;
+                if (nombre) nameEl.textContent = nombre;
+                if (tzEl && zona) tzEl.textContent = '· ' + zona;
+            }
+
             async function pintarRegion() {
                 var tz = detectarZonaLocal();
                 var codigo = inferirCodigoPorZona(tz);
+                var base = FALLBACK_PAISES[codigo] || FALLBACK_PAISES.MX;
+
+                // Pintado inmediato sin esperar la red
+                aplicarDatos(base.bandera, base.nombre, tz || base.zona);
+
+                var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+                var timer = controller ? setTimeout(function () { controller.abort(); }, 2000) : null;
+
                 try {
-                    var res = await fetch('/api/launch', { credentials: 'same-origin' });
-                    if (res.ok) {
-                        var json = await res.json();
-                        var paises = (json && json.datos && Array.isArray(json.datos.paises)) ? json.datos.paises : [];
-                        var encontrado = null;
-                        for (var i = 0; i < paises.length; i++) {
-                            if (paises[i] && paises[i].codigo === codigo) {
-                                encontrado = paises[i];
-                                break;
-                            }
-                        }
-                        if (!encontrado && paises.length > 0) {
-                            encontrado = paises[0];
-                        }
-                        if (encontrado) {
-                            if (encontrado.bandera) flagEl.textContent = encontrado.bandera;
-                            if (encontrado.nombre) nameEl.textContent = encontrado.nombre;
-                            var zonaEfectiva = tz || encontrado.zona_horaria_defecto || '';
-                            if (tzEl && zonaEfectiva) tzEl.textContent = '· ' + zonaEfectiva;
-                            return;
+                    var opts = { credentials: 'same-origin' };
+                    if (controller) opts.signal = controller.signal;
+                    var res = await fetch('/api/launch', opts);
+                    if (timer) clearTimeout(timer);
+                    if (!res.ok) return;
+
+                    var json = await res.json();
+                    var paises = (json && json.datos && Array.isArray(json.datos.paises)) ? json.datos.paises : [];
+                    var encontrado = null;
+                    for (var i = 0; i < paises.length; i++) {
+                        if (paises[i] && paises[i].codigo === codigo) {
+                            encontrado = paises[i];
+                            break;
                         }
                     }
+                    if (encontrado) {
+                        aplicarDatos(
+                            encontrado.bandera || base.bandera,
+                            encontrado.nombre || base.nombre,
+                            tz || encontrado.zona_horaria_defecto || base.zona
+                        );
+                    }
                 } catch (e) {
-                    console.warn('No se pudo consultar /api/launch en contactos:', e);
+                    if (timer) clearTimeout(timer);
+                    aplicarDatos(base.bandera, base.nombre, tz || base.zona);
                 }
-                if (tzEl && tz) tzEl.textContent = '· ' + tz;
             }
 
             if (document.readyState === 'loading') {
