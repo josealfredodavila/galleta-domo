@@ -27,6 +27,7 @@
 //       eventos de visualización y votos «¿Te interesa?»). El registro
 //       de eventos queda fuera del límite general de peticiones, porque
 //       el visor envía lotes cada pocos segundos.
+// v4.10: Lanzamiento internacional montado en /api/launch.
 // ================================================================
 
 require('dotenv').config();
@@ -1073,6 +1074,9 @@ montarRouter('/api/wallet', './routes/wallet', 'routes/wallet');
 
 // Web Push
 montarRouter('/api/push', './routes/push', 'routes/push');
+
+// Lanzamiento internacional (países, zonas IANA, módulos y disponibilidad)
+montarRouter('/api/launch', './routes/launch', 'routes/launch');
 
 // Admin IA
 try {
