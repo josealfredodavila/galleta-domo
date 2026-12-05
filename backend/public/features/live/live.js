@@ -1,5 +1,5 @@
 // ================================================================
-// LIVE · JS v4.3 — Csariel's
+// LIVE · JS v4.4 — Csariel's
 // Cliente de transmisión en vivo. El SERVIDOR decide roles, publicación,
 // Live Pass, dueño del live, acceso de pago y autor de los mensajes.
 // Las validaciones del navegador son solo experiencia de usuario.
@@ -7,8 +7,9 @@
 // v4.2: detección móvil (esMovil), compartir pantalla solo en escritorio,
 //       abrirAppJuegos() para lanzar la app Android con sariels://stream.
 // v4.3: Uniform Video Display Engine (UVDE) integrado.
-//       El video se renderiza dentro de un contenedor 9:16.
-//       Sin deformación, object-fit: cover.
+// v4.4: suscripción a creadores (live_seguidores, RLS: solo el propio
+//       seguidor inserta o borra su fila). Paleta blanco y negro del
+//       ecosistema: sin verdes ni dorados fijos.
 // ================================================================
 'use strict';
 
@@ -41,10 +42,10 @@ const APP_JUEGOS_SCHEME = 'sariels://stream';
 
 // Montos de donación (deben coincidir con MONTOS_DONACION de routes/live.js)
 const DONACIONES = {
-    20:  { nombre: 'Cohete Bronce',    emoji: '▲', color: '#CD7F32', duracion: 6000 },
-    50:  { nombre: 'Cohete Esmeralda', emoji: '▲', color: '#50C878', duracion: 8000 },
-    100: { nombre: 'Cohete Diamante',  emoji: '◇', color: '#B9F2FF', duracion: 10000 },
-    200: { nombre: 'Cohete Rubí',      emoji: '◆', color: '#E0115F', duracion: 12000 }
+    20:  { nombre: 'Cohete Bronce',    emoji: '▲', duracion: 6000 },
+    50:  { nombre: 'Cohete Esmeralda', emoji: '▲', duracion: 8000 },
+    100: { nombre: 'Cohete Diamante',  emoji: '◇', duracion: 10000 },
+    200: { nombre: 'Cohete Rubí',      emoji: '◆', duracion: 12000 }
 };
 
 const REDES_DONACION = [
@@ -91,9 +92,8 @@ const TIMEOUT_DONACION_MS = 10 * 60 * 1000;
 const INTERVALO_METRICAS_MS = 10000;
 const INTERVALO_PAGO_ACCESO_MS = 5000;
 const TIMEOUT_PAGO_ACCESO_MS = 30 * 60 * 1000;
-const COLOR_HEX_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 const LABEL_STYLE = 'display:block;color:var(--text-secondary);font-size:.75rem;margin-bottom:6px;text-align:left;';
-const INPUT_STYLE = 'width:100%;padding:12px 14px;margin-bottom:14px;border-radius:12px;border:1px solid var(--glass-border);background:rgba(0,0,0,.35);color:var(--text-primary);font-size:.9rem;outline:none;font-family:inherit;';
+const INPUT_STYLE = 'width:100%;padding:12px 14px;margin-bottom:14px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--text-primary);font-size:.9rem;outline:none;font-family:inherit;';
 
 // ---------- ESTADO ----------
 let supabaseClient = null;
@@ -103,6 +103,9 @@ let _rol = 'idle';                     // 'idle' | 'streamer' | 'viewer'
 let _modoActual = null;                // 'camara' | 'juego'
 let currentUser = null;
 let currentStreamId = null;            // entero (bigint de la base)
+let currentStreamerId = null;          // uuid del creador del live activo
+let _suscrito = false;                 // ¿el usuario sigue al creador actual?
+let _suscribiendo = false;
 let gameScreenStream = null;
 let _pendienteFinalizar = null;        // id que no se pudo cerrar en servidor
 let _iniciando = false;
@@ -201,10 +204,6 @@ function textoPrecio(precio) {
 // móvil no soporta: captura de pantalla desde el navegador.
 function esMovil() {
     return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
-}
-
-function esIOS() {
-    return /iPad|iPhone|iPod/i.test(navigator.userAgent || '');
 }
 
 // La captura de pantalla solo funciona en escritorio. En móvil se transmite juego desde la app.
@@ -702,7 +701,7 @@ function mostrarTocarParaReproducir() {
     cont.append(el('button', {
         id: 'tocarOverlay', type: 'button', 'data-action': 'reanudar-remoto',
         'aria-label': 'Reproducir transmisión con sonido',
-        style: 'position:absolute;inset:0;z-index:20;background:rgba(0,0,0,.6);color:#D4AF37;border:0;cursor:pointer;font:700 1rem Orbitron,monospace;',
+        style: 'position:absolute;inset:0;z-index:20;background:rgba(0,0,0,.6);color:var(--text-primary);border:0;cursor:pointer;font:700 1rem Orbitron,monospace;',
         text: '▶ Toca para ver y escuchar'
     }));
 }
@@ -761,6 +760,8 @@ function resetearEstadoLocal() {
     _rol = 'idle';
     _modoActual = null;
     currentStreamId = null;
+    currentStreamerId = null;
+    _suscrito = false;
     setTitulo('Transmisión en vivo');
     setContadorEspectadores(0);
     aplicarRolUI('idle');
@@ -834,6 +835,7 @@ async function activarStreamer({ streamId, titulo, modo, pass, gameStream = null
     _rol = 'streamer';
     _modoActual = modo;
     currentStreamId = streamId;
+    currentStreamerId = currentUser?.id ?? null;   // el creador es el propio usuario
     await conectarStreamer({ streamId, modo, gameStream });
     sincronizarPass(pass);
     iniciarTimersLivePass();
@@ -1103,6 +1105,7 @@ async function unirseATransmision(streamId) {
 
         _rol = 'viewer';
         currentStreamId = id;
+        currentStreamerId = fila.streamer_id ?? null;
         setTitulo(fila.titulo || 'EN VIVO');
 
         room.remoteParticipants.forEach((p) => {
@@ -1117,6 +1120,7 @@ async function unirseATransmision(streamId) {
         iniciarMetricas(id);
         resetEstadoAnuncios();
         iniciarRefrescoAnuncios();
+        cargarEstadoSuscripcion();
         showToast('📺 Conectado', 'success', 2000);
     } catch (e) {
         console.error('[Live] unirse', e);
@@ -1129,6 +1133,75 @@ async function unirseATransmision(streamId) {
         showToast('❌ ' + (e.message || 'No se pudo unir al live'), 'error', 5000);
     } finally {
         _iniciando = false;
+    }
+}
+
+// ---------- SUSCRIPCIÓN AL CREADOR (live_seguidores) ----------
+// RLS: cada usuario solo inserta o borra su propia fila (seguidor_id = auth.uid()).
+// Índice único (streamer_id, seguidor_id): no se duplican suscripciones.
+function actualizarBotonSuscribir() {
+    const b = $('btnSuscribir');
+    if (!b) return;
+    const esViewer = _rol === 'viewer' && !!currentStreamerId;
+    const esPropio = !!currentUser && currentStreamerId === currentUser.id;
+    b.style.display = esViewer && !esPropio ? '' : 'none';
+    b.setAttribute('aria-pressed', String(_suscrito));
+    b.disabled = _suscribiendo;
+    b.textContent = _suscrito ? '✦ Suscrito' : '✦ Suscribirme';
+    b.setAttribute('aria-label', _suscrito ? 'Dejar de seguir a este creador' : 'Suscribirme a este creador');
+}
+
+async function cargarEstadoSuscripcion() {
+    _suscrito = false;
+    actualizarBotonSuscribir();
+    if (!currentUser || !currentStreamerId || currentStreamerId === currentUser.id) return;
+    try {
+        const sb = await sbOrThrow();
+        const { data } = await sb.from('live_seguidores')
+            .select('id')
+            .eq('streamer_id', currentStreamerId)
+            .eq('seguidor_id', currentUser.id)
+            .maybeSingle();
+        _suscrito = !!data;
+    } catch {}
+    actualizarBotonSuscribir();
+}
+
+async function alternarSuscripcion() {
+    if (_suscribiendo) return;
+    if (_rol !== 'viewer' || !currentStreamerId) { showToast('⚠️ Entra a un live para suscribirte', 'warning'); return; }
+    if (!(await requerirSesion())) return;
+    if (currentStreamerId === currentUser.id) { showToast('No puedes suscribirte a tu propio canal', 'warning'); return; }
+
+    _suscribiendo = true;
+    actualizarBotonSuscribir();
+    const creador = currentStreamerId;
+    const quiereSeguir = !_suscrito;
+    try {
+        const sb = await sbOrThrow();
+        if (quiereSeguir) {
+            const { error } = await sb.from('live_seguidores')
+                .insert({ streamer_id: creador, seguidor_id: currentUser.id });
+            // 23505 = ya existía la suscripción: el estado final es el mismo
+            if (error && error.code !== '23505') throw error;
+            _suscrito = true;
+            showToast('🎉 ¡Suscrito! Te avisaremos cuando empiece su próximo live', 'success', 4000);
+        } else {
+            const { error } = await sb.from('live_seguidores')
+                .delete()
+                .eq('streamer_id', creador)
+                .eq('seguidor_id', currentUser.id);
+            if (error) throw error;
+            _suscrito = false;
+            showToast('Dejaste de seguir a este creador', '', 3000);
+        }
+        if (currentStreamId && _rol !== 'idle') cargarMetricas(currentStreamId);
+    } catch (e) {
+        console.error('[Live] suscripción', e);
+        showToast('❌ No se pudo actualizar tu suscripción', 'error', 4000);
+    } finally {
+        _suscribiendo = false;
+        actualizarBotonSuscribir();
     }
 }
 
@@ -1204,7 +1277,7 @@ function mostrarDepositoAcceso(orden, streamId) {
         texto: `Envía exactamente ${orden.pay_amount ?? '—'} ${moneda} por la red correcta. Tu entrada se libera sola al confirmarse.`,
         contenido: [
             el('div', { class: 'deposito-monto', style: 'font-family:Orbitron,monospace;color:var(--gold);font-size:1rem;margin-bottom:6px;', text: `${orden.pay_amount ?? '—'} ${moneda}` }),
-            el('div', { style: 'font-size:.72rem;color:#f7d44a;margin-bottom:10px;', text: 'Red: TRON (TRC20). Solo USDT por esta red.' }),
+            el('div', { style: 'font-size:.72rem;color:var(--text-secondary);font-weight:700;margin-bottom:10px;', text: 'Red: TRON (TRC20). Solo USDT por esta red.' }),
             qrBox,
             direccion,
             el('div', { class: 'livepass-modal-actions' }, copiar, cancelar)
@@ -1380,6 +1453,8 @@ function aplicarRolUI(rol) {
     if (chatBtn) chatBtn.disabled = rol === 'idle';
 
     if (!esViewer) $('marketingAdContainer')?.classList.remove('visible');
+
+    actualizarBotonSuscribir();
 }
 
 // ---------- LISTADO ----------
@@ -1564,8 +1639,8 @@ function seleccionarMontoDonacion(monto) {
     montoDonacionSeleccionado = Number(monto);
     document.querySelectorAll('#donacionMontos .btn-donacion').forEach((b) => {
         const sel = Number(b.dataset.monto) === montoDonacionSeleccionado;
-        b.style.borderColor = sel ? 'var(--gold)' : 'rgba(255,255,255,0.06)';
-        b.style.background = sel ? 'rgba(212,175,55,0.15)' : 'rgba(255,255,255,0.02)';
+        b.style.borderColor = sel ? 'var(--gold)' : 'var(--line)';
+        b.style.background = sel ? 'var(--accent-soft)' : 'var(--card)';
         b.setAttribute('aria-pressed', String(sel));
     });
     actualizarBotonDonacion();
@@ -1576,8 +1651,8 @@ function seleccionarRedDonacion(redId) {
     redDonacionSeleccionada = redId;
     document.querySelectorAll('#donacionRedes .btn-donacion').forEach((b) => {
         const sel = b.dataset.red === redId;
-        b.style.borderColor = sel ? 'var(--gold)' : 'rgba(255,255,255,0.06)';
-        b.style.background = sel ? 'rgba(212,175,55,0.15)' : 'rgba(255,255,255,0.02)';
+        b.style.borderColor = sel ? 'var(--gold)' : 'var(--line)';
+        b.style.background = sel ? 'var(--accent-soft)' : 'var(--card)';
         b.setAttribute('aria-pressed', String(sel));
     });
     actualizarBotonDonacion();
@@ -1689,18 +1764,16 @@ function detenerTodosSondeos() {
     for (const id of [..._donacionesPendientes.keys()]) detenerSondeoDonacion(id);
 }
 
+// Efecto de donación en blanco y negro: el emoji de cada nivel marca el monto
 function mostrarEfectoDonacion(monto, nombreDonador) {
     const d = DONACIONES[monto];
     const cont = $('liveVideoContainer');
     if (!d || !cont) return;
-    const color = COLOR_HEX_RE.test(d.color) ? d.color : '#D4AF37';
-    const textoColor = el('div', { style: 'font-size:1.5rem;', text: `${String(nombreDonador || 'Alguien').slice(0, 40)} donó $${monto}` });
-    textoColor.style.color = color;
     const overlay = el('div', {
         style: 'position:absolute;inset:0;display:flex;align-items:center;justify-content:center;z-index:10;pointer-events:none;'
-    }, el('div', { style: 'text-align:center;' },
-        el('div', { style: 'font-size:8rem;', text: d.emoji }),
-        textoColor));
+    }, el('div', { style: 'text-align:center;color:var(--text-primary);' },
+        el('div', { style: 'font-size:8rem;line-height:1;', text: d.emoji }),
+        el('div', { style: 'font-family:Orbitron,monospace;font-size:1.2rem;margin-top:10px;', text: `${String(nombreDonador || 'Alguien').slice(0, 40)} donó $${monto}` })));
     cont.append(overlay);
     setTimeout(() => overlay.remove(), d.duracion + 500);
 }
@@ -1842,6 +1915,7 @@ const ACCIONES = new Map([
     ['mi-livepass', () => abrirMembresiaLive()],
     ['abrir-membresia', () => abrirMembresiaLive()],
     ['cerrar-livepass-modal', () => cerrarModalLivePass()],
+    ['suscribirse', () => alternarSuscripcion()],
     ['toggle-play', () => togglePlay()],
     ['toggle-mute', () => toggleMute()],
     ['capturar-pantalla', () => capturarPantalla()],
@@ -1906,6 +1980,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (!s && _rol !== 'idle') {
             desconectarSala().then(resetearEstadoLocal);
         }
+        actualizarBotonSuscribir();
     });
 
     setTimeout(async () => {
