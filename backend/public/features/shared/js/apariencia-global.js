@@ -1,5 +1,5 @@
 /* ================================================================
-   SARIEL'S ECOSYSTEM · APARIENCIA GLOBAL v4.1 (blanco y negro)
+   SARIEL'S ECOSYSTEM · APARIENCIA GLOBAL v4.2 (blanco y negro)
    Archivo: backend/public/features/shared/js/apariencia-global.js
 
    Dos temas, ambos en blanco y negro puro:
@@ -19,6 +19,12 @@
    - setColor() queda como función vacía (ya no hay acento).
    - Se conservan: tamaño de fuente (80–140 %), sincronización con
      Supabase, window.SarielApariencia y la inyección de mascotas.
+
+   CAMBIOS v4.2:
+   - Carga diferida de nieve-global.js (nieve navideña en todo el
+     ecosistema). Es un script aparte e independiente: si no carga,
+     solo se registra un aviso en consola y nada más cambia.
+     No se duplica si config-layout.js ya lo cargó.
 
    CAMBIOS v4.1:
    - Las mascotas (Marquinhos, Capitán Maíz, Itlasuhua) no se montan
@@ -968,8 +974,39 @@
         inyectarCapitanMaizPet();
         inyectarItlasuhuaPet();
 
-        console.log('[Apariencia] Módulo global v4.1 cargado. Tema:', prefsActuales.tema,
+        console.log('[Apariencia] Módulo global v4.2 cargado. Tema:', prefsActuales.tema,
             '· Mascota activa:', getMascotaActiva());
+    }
+
+    /* ================================================================
+       NIEVE NAVIDEÑA GLOBAL
+       Carga diferida de nieve-global.js. Es independiente: si el
+       archivo no existe o falla, solo se registra un aviso en
+       consola y todo lo demás sigue igual. No se duplica si
+       config-layout.js (o una etiqueta <script>) ya lo cargó.
+       Ruta: backend/public/features/shared/js/nieve-global.js
+       ================================================================ */
+
+    const RUTA_NIEVE_GLOBAL = '/features/shared/js/nieve-global.js?v=1';
+
+    function cargarNieveGlobal() {
+        try {
+            if (window.CsNieve) return;
+
+            if (document.querySelector('script[src*="nieve-global"]')) {
+                return;
+            }
+
+            const script = document.createElement('script');
+            script.src = RUTA_NIEVE_GLOBAL;
+            script.async = true;
+
+            script.onerror = function () {
+                console.warn('[Apariencia] No se pudo cargar nieve-global.js');
+            };
+
+            (document.head || document.documentElement).appendChild(script);
+        } catch (_) {}
     }
 
     /* ================================================================
@@ -977,7 +1014,10 @@
        Primero sincroniza tema, fuente y mascota con Supabase;
        después inyecta la mascota. Si algo falla, igual se inyecta
        con lo que haya en localStorage.
+       La nieve se carga aparte y de inmediato: no depende de Supabase.
        ================================================================ */
+
+    cargarNieveGlobal();
 
     inicializar()
         .catch(function (error) {
