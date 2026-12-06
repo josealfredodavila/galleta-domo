@@ -2,6 +2,8 @@
      CSARIEL'S ECOSYSTEM
      Csariel's Pay - Cobrar con QR
      Ruta: /features/pay/cobrar.html
+     v2.0: en la app Android (Google Play / WebView) no se generan cobros.
+           Se muestra un aviso neutro. Ver muroEsEntornoApp() en el script.
      ================================================================ -->
 <!DOCTYPE html>
 <html lang="es">
@@ -206,6 +208,11 @@
         .intencion-item .estado-mini.pending { background: rgba(247,212,74,0.15); color: var(--warning); }
         .intencion-item .estado-mini.expired, .intencion-item .estado-mini.failed, .intencion-item .estado-mini.cancelled { background: rgba(255,51,102,0.15); color: var(--danger); }
 
+        .aviso-app {
+            text-align: center; padding: 40px 20px; color: var(--text-secondary); font-size: 0.85rem;
+        }
+        .aviso-app a { color: var(--gold); text-decoration: underline; display: inline-block; margin-top: 14px; }
+
         .toast {
             position: fixed; bottom: 30px; right: 20px; background: var(--green-deep);
             border: 1px solid var(--gold); color: var(--gold); padding: 14px 24px;
@@ -394,12 +401,13 @@
 // ================================================================
 // CSARIEL'S PAY - COBRAR CON QR
 // ================================================================
+// - En la app Android (Google Play / WebView) NO se generan cobros:
+//   el cobro puede usarse para vender bienes digitales fuera de Play
+//   Billing. Se muestra un aviso neutro y generarQR() no hace nada.
 // - Los métodos se resuelven contra GET /api/pay/metodos-disponibles.
 //   Un método no disponible queda deshabilitado.
-// - "Cualquiera" envía TODOS los métodos disponibles como aceptados:
-//   el comprador elige el que prefiera. Un método concreto envía solo ese.
-// - El monto siempre es MXN. El proveedor calcula la cripto.
-// - El link del QR es /pay/cobrar/<public_token>.
+// - "Cualquiera" envía TODOS los métodos disponibles como aceptados.
+// - El monto siempre es MXN. El link del QR es /pay/cobrar/<public_token>.
 // ================================================================
 
 var supabaseUrl = 'https://zultnlogdoajehbswlih.supabase.co';
@@ -419,6 +427,48 @@ var POLLING_INTERVAL_MS = 5000;
 
 var STORAGE_KEY_INTENCION = 'csariels_pay_intencion_actual';
 var ESTADOS_FINALES = ['paid', 'expired', 'cancelled', 'failed', 'refunded'];
+
+// ================================================================
+// ENTORNO APP (misma detección que el Muro)
+// ================================================================
+// Señales: CsarielEntorno.esApp(), window.CsarielApp, ?app=android
+// y el user agent del WebView de Android.
+function esEntornoApp() {
+    try {
+        if (window.CsarielEntorno && typeof window.CsarielEntorno.esApp === 'function') {
+            return window.CsarielEntorno.esApp() === true;
+        }
+    } catch (e) { /* seguir con el respaldo */ }
+
+    try {
+        if (window.CsarielApp) return true;
+    } catch (e) { /* ignorar */ }
+
+    try {
+        if (new URLSearchParams(window.location.search).get('app') === 'android') return true;
+    } catch (e) { /* ignorar */ }
+
+    var ua = (navigator && navigator.userAgent) || '';
+    return /Android/i.test(ua) && /; wv\)/i.test(ua);
+}
+
+function mostrarAvisoEntornoApp() {
+    var form = document.getElementById('cardFormulario');
+    var qr = document.getElementById('qrCard');
+    var hist = document.getElementById('cardHistorial');
+    if (form) form.style.display = 'none';
+    if (qr) qr.classList.remove('activo');
+    if (hist) hist.style.display = 'none';
+
+    var contenedor = document.querySelector('.pay-header');
+    if (contenedor && !document.getElementById('avisoEntornoApp')) {
+        var aviso = document.createElement('div');
+        aviso.id = 'avisoEntornoApp';
+        aviso.className = 'aviso-app';
+        aviso.textContent = 'Esta función estará disponible próximamente en la app.';
+        contenedor.insertAdjacentElement('afterend', aviso);
+    }
+}
 
 // ================================================================
 // UTILIDADES
@@ -670,6 +720,12 @@ async function cancelarCobroPendiente() {
 // ================================================================
 
 async function generarQR() {
+    // Guard: en la app no se crean cobros, aunque se invoque desde consola.
+    if (esEntornoApp()) {
+        mostrarAvisoEntornoApp();
+        return;
+    }
+
     var btn = document.getElementById('btnGenerar');
     var inpMonto = document.getElementById('inpMonto');
     var inpDesc = document.getElementById('inpDescripcion');
@@ -1024,6 +1080,12 @@ async function restaurarIntencionGuardada() {
 // ================================================================
 
 document.addEventListener('DOMContentLoaded', async function () {
+    // En la app no se carga ningún flujo de cobro.
+    if (esEntornoApp()) {
+        mostrarAvisoEntornoApp();
+        return;
+    }
+
     var result = await supabaseClient.auth.getSession();
     sessionUser = result.data.session ? result.data.session.user : null;
 
