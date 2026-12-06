@@ -16,6 +16,7 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
     <script src="/features/shared/js/auth-global.js"></script>
     <script src="/features/shared/js/apariencia-global.js?v=7" defer></script>
+    <script src="/features/shared/js/region-badge.js" defer></script>
 
     <style>
         html:not(.auth-ready) body { visibility: hidden; }
@@ -37,6 +38,45 @@
 
         * {
             box-sizing: border-box;
+        }
+
+        .launch-region-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            min-height: 28px;
+            width: auto;
+            max-width: 100%;
+            padding: 3px 11px;
+            border-radius: 999px;
+            background: rgba(0, 229, 255, 0.08);
+            border: 1px solid rgba(0, 229, 255, 0.28);
+            color: var(--text-secondary, #a3a3a3);
+            font-size: 0.7rem;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+
+        .launch-region-flag {
+            font-size: 0.9rem;
+            line-height: 1;
+            display: inline-flex;
+            align-items: center;
+            flex-shrink: 0;
+        }
+
+        .launch-region-tz {
+            display: inline;
+            color: var(--text-muted, #737373);
+            font-size: 0.64rem;
+        }
+
+        .launch-region-hora {
+            font-family: 'Orbitron', monospace;
+            font-size: 0.62rem;
+            color: #00e5ff;
+            padding-left: 6px;
+            border-left: 1px solid rgba(0, 229, 255, 0.25);
         }
 
         .lp-wrap {
@@ -582,6 +622,20 @@
         .lp-delay-2 { animation-delay: .16s; }
         .lp-delay-3 { animation-delay: .24s; }
 
+        @media (max-width: 768px) {
+            .launch-region-pill {
+                width: auto;
+                max-width: 100%;
+                font-size: 0.66rem;
+                padding: 3px 9px;
+            }
+
+            .launch-region-tz {
+                display: inline;
+                font-size: 0.6rem;
+            }
+        }
+
         @media (max-width: 360px) {
             .lp-wrap { padding: 10px 12px 25px; }
             .lp-plan { padding: 19px 15px; }
@@ -608,6 +662,15 @@
     <div id="cfgHeaderSlot"></div>
 
     <main class="cfg-content lp-wrap">
+
+        <div style="display:flex; justify-content:flex-end; margin-bottom:10px;">
+            <span class="launch-region-pill" id="launchRegionBadge" aria-label="Región y hora local">
+                <span class="launch-region-flag" id="launchRegionFlag" aria-hidden="true">🇲🇽</span>
+                <span id="launchRegionName">México</span>
+                <span class="launch-region-tz" id="launchRegionTz"></span>
+                <span class="launch-region-hora" id="launchRegionHora" aria-label="Hora local"></span>
+            </span>
+        </div>
 
         <div id="estadoCargando" style="text-align:center; padding:60px 20px; color:var(--text-muted,#737373);">
             <div style="font-family:'Orbitron',monospace;font-size:2rem;color:#D4AF37;margin-bottom:14px;">◈</div>
