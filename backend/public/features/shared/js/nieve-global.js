@@ -1,18 +1,20 @@
 // ================================================================
-// CSARIEL'S · NIEVE NAVIDEÑA GLOBAL · v1.0
+// CSARIEL'S · NIEVE NAVIDEÑA GLOBAL · v1.1
 // ================================================================
-// Efecto de nieve ligera para todo el ecosistema.
-// - Archivo NUEVO y autocontenido: no modifica ni depende de ningún
-//   otro archivo, función, endpoint ni variable global existente.
+// Polvo luminoso dorado para todo el ecosistema.
+// - Archivo autocontenido: no modifica ni depende de ningún otro
+//   archivo, función, endpoint ni variable global existente.
 // - Un solo <canvas> fijo, con pointer-events:none (no bloquea toques,
 //   scroll ni botones) y z-index por debajo de modales y visores.
-// - Poca nieve: entre 22 y 60 copos según el tamaño de pantalla.
-// - 3 capas de profundidad (lejos / medio / cerca), brisa suave,
-//   cristales giratorios y destellos cyan y dorados (marca Csariel's).
+// - Micro-esferas muy pequeñas con halo suave y un leve titileo,
+//   solo en tonos dorados cálidos (champagne, oro, ámbar).
+// - Poca cantidad (22 a 60 partículas según la pantalla), caída lenta
+//   y brisa suave, 3 capas de profundidad con distinta opacidad.
 // - Eficiente: sprites pre-renderizados, ~45 fps máx., pausa si la
 //   pestaña está oculta o la batería está en 15% o menos sin cargar,
 //   respeta "reducir movimiento" y "ahorro de datos".
-// - Se adapta al tema día/noche (html.tema-dia / html[data-tema="dia"]).
+// - Se adapta al tema día/noche (html.tema-dia / html[data-tema="dia"]):
+//   en tema claro usa un dorado/ámbar más profundo para verse sobre blanco.
 // - Activa solo en temporada (1 dic - 6 ene) salvo que se fuerce.
 //
 // CARGA (una sola línea, en cada página, o desde el cargador global):
@@ -25,6 +27,8 @@
 //   CsNieve.activar() · CsNieve.desactivar() · CsNieve.alternar()
 //   CsNieve.estaActiva()
 // Preferencia guardada en localStorage "csNieve" ("on" / "off").
+//
+// v1.1: micro-esferas doradas (sin cristales ni cyan), más lentas y sutiles.
 // ================================================================
 (function () {
     'use strict';
@@ -58,21 +62,24 @@
 
     // Capas de profundidad: r = radio del sprite (px), v = velocidad (px/s)
     var CAPAS = [
-        { r0: 2.2, r1: 3.2, v0: 22, v1: 34, a: 0.45, prof: 0.5 },   // lejos
-        { r0: 3.4, r1: 4.8, v0: 36, v1: 52, a: 0.70, prof: 1.0 },   // medio
-        { r0: 5.0, r1: 7.5, v0: 60, v1: 85, a: 0.85, prof: 1.6 }    // cerca
+        { r0: 1.2, r1: 1.8, v0: 14, v1: 22, a: 0.35, prof: 0.5 },   // lejos
+        { r0: 1.8, r1: 2.6, v0: 22, v1: 32, a: 0.55, prof: 1.0 },   // medio
+        { r0: 2.6, r1: 3.6, v0: 34, v1: 48, a: 0.78, prof: 1.5 }    // cerca
     ];
 
+    // Tonos dorados cálidos (tema oscuro)
     var COLORES_NOCHE = {
-        blanco: [255, 255, 255],
-        cyan: [170, 240, 255],
-        oro: [247, 217, 138]
+        champagne: [255, 238, 200],
+        oro: [247, 217, 138],
+        ambar: [236, 184, 96]
     };
+    // Dorado / ámbar más profundo para verse sobre blanco sin chillar (tema día)
     var COLORES_DIA = {
-        blanco: [120, 160, 190],
-        cyan: [0, 160, 200],
-        oro: [200, 150, 30]
+        champagne: [196, 150, 52],
+        oro: [184, 134, 30],
+        ambar: [160, 108, 20]
     };
+    var ESCALA_ALFA_DIA = 0.9;
 
     // ------------------------------------------------------------
     // Utilidades
@@ -119,80 +126,57 @@
     var FACTOR_RENDIMIENTO = factorRendimiento();
 
     // ------------------------------------------------------------
-    // Sprites pre-renderizados (clave: "tipo_color")
+    // Sprites pre-renderizados (clave: nombre del tono dorado)
     // ------------------------------------------------------------
     function crearSprite(clave) {
-        var partes = clave.split('_');
-        var tipo = partes[0];
         var paleta = dia ? COLORES_DIA : COLORES_NOCHE;
-        var rgb = (paleta[partes[1]] || paleta.blanco).join(',');
+        var rgb = (paleta[clave] || paleta.oro).join(',');
         var S = 32;
         var c = document.createElement('canvas');
         c.width = S;
         c.height = S;
         var g = c.getContext('2d');
 
-        if (tipo === 'suave') {
-            var gr = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
-            gr.addColorStop(0, 'rgba(' + rgb + ',1)');
-            gr.addColorStop(0.45, 'rgba(' + rgb + ',0.85)');
-            gr.addColorStop(1, 'rgba(' + rgb + ',0)');
-            g.fillStyle = gr;
-            g.fillRect(0, 0, S, S);
-        } else {
-            g.translate(S / 2, S / 2);
-            g.strokeStyle = 'rgba(' + rgb + ',0.95)';
-            g.lineWidth = 1.6;
-            g.lineCap = 'round';
-            for (var i = 0; i < 6; i++) {
-                g.save();
-                g.rotate(i * Math.PI / 3);
-                g.beginPath();
-                g.moveTo(0, 0);
-                g.lineTo(0, -13);
-                g.moveTo(0, -8);
-                g.lineTo(-3.5, -11.5);
-                g.moveTo(0, -8);
-                g.lineTo(3.5, -11.5);
-                g.stroke();
-                g.restore();
-            }
-        }
+        // Micro-esfera: núcleo brillante y halo suave
+        var gr = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+        gr.addColorStop(0, 'rgba(' + rgb + ',1)');
+        gr.addColorStop(0.30, 'rgba(' + rgb + ',0.95)');
+        gr.addColorStop(0.55, 'rgba(' + rgb + ',0.28)');
+        gr.addColorStop(1, 'rgba(' + rgb + ',0)');
+        g.fillStyle = gr;
+        g.fillRect(0, 0, S, S);
 
         cache[clave] = c;
         return c;
     }
 
     // ------------------------------------------------------------
-    // Copos
+    // Partículas
     // ------------------------------------------------------------
     function nuevoCopo(inicial) {
         var s = Math.random();
         var capa = s < 0.5 ? 0 : (s < 0.85 ? 1 : 2);
         var P = CAPAS[capa];
-        var cristal = (capa === 2 && Math.random() < 0.45);
-        var color = 'blanco';
+
+        var tono = 'champagne';
         var q = Math.random();
-        if (q < 0.08) color = 'oro';
-        else if (q < 0.30) color = 'cyan';
+        if (q >= 0.85) tono = 'ambar';
+        else if (q >= 0.45) tono = 'oro';
 
         var r = rango(P.r0, P.r1);
-        if (cristal) r *= 1.2;
 
         return {
             x: Math.random() * W,
             y: inicial ? Math.random() * H : -r * 2 - Math.random() * 40,
             r: r,
             vy: rango(P.v0, P.v1),
-            amp: rango(6, 16) * P.prof,
+            amp: rango(4, 10) * P.prof,
             fase: Math.random() * 6.283,
-            vf: rango(0.6, 1.6),
+            vf: rango(0.5, 1.3),
+            tw: Math.random() * 6.283,
             prof: P.prof,
-            a: P.a * rango(0.8, 1),
-            k: (cristal ? 'cristal_' : 'suave_') + color,
-            cristal: cristal,
-            ang: Math.random() * 6.283,
-            vang: rango(-0.6, 0.6)
+            a: P.a * rango(0.85, 1),
+            k: tono
         };
     }
 
@@ -270,7 +254,8 @@
         ctx.clearRect(0, 0, W, H);
 
         // Brisa suave y lenta (px/s)
-        var viento = Math.sin(t / 4000) * 14 + Math.sin(t / 9000) * 8;
+        var viento = Math.sin(t / 4000) * 9 + Math.sin(t / 9000) * 5;
+        var escalaAlfa = dia ? ESCALA_ALFA_DIA : 1;
 
         for (var i = 0; i < copos.length; i++) {
             var c = copos[i];
@@ -287,18 +272,11 @@
             else if (c.x > W + 12) c.x = -12;
 
             var s = cache[c.k] || crearSprite(c.k);
-            ctx.globalAlpha = c.a;
 
-            if (c.cristal) {
-                c.ang += c.vang * dt;
-                ctx.save();
-                ctx.translate(c.x, c.y);
-                ctx.rotate(c.ang);
-                ctx.drawImage(s, -c.r, -c.r, c.r * 2, c.r * 2);
-                ctx.restore();
-            } else {
-                ctx.drawImage(s, c.x - c.r, c.y - c.r, c.r * 2, c.r * 2);
-            }
+            // Titileo muy leve (polvo luminoso)
+            var brillo = 0.78 + 0.22 * Math.sin(c.fase * 1.7 + c.tw);
+            ctx.globalAlpha = c.a * brillo * escalaAlfa;
+            ctx.drawImage(s, c.x - c.r, c.y - c.r, c.r * 2, c.r * 2);
         }
         ctx.globalAlpha = 1;
     }
@@ -360,7 +338,7 @@
     // API pública
     // ------------------------------------------------------------
     window.CsNieve = {
-        version: '1.0',
+        version: '1.1',
         activar: function () { guardarPref('on'); iniciar(); return corriendo; },
         desactivar: function () { guardarPref('off'); detener(); return corriendo; },
         alternar: function () {
