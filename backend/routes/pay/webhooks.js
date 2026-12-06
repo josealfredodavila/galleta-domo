@@ -14,6 +14,10 @@
 //     pendiente_mxn hasta la regla de entrega del pedido (pendiente).
 //   - 'requiere_revision': 200, sin liberar, sin reintentos.
 //   - Errores tipados: reintentable -> 500; permanente -> 200 noRetry.
+//
+// v2 (Ronda 20): la liberación usa pay_liberar_saldo_intencion, que es
+//   idempotente por intención (tabla pay_liberaciones). Un reenvío del
+//   mismo cobro responde idempotent=true y NO vuelve a mover saldo.
 // ================================================================
 
 'use strict';
@@ -55,6 +59,7 @@ function debeLiberarseAlConfirmar(resultado) {
 
 // ================================================================
 // LIBERAR SALDO (pendiente -> disponible) por el monto NETO
+// Usa la versión idempotente por intención.
 // ================================================================
 
 async function liberarSaldoDeIntencion(resultado) {
@@ -64,19 +69,21 @@ async function liberarSaldoDeIntencion(resultado) {
             return { ok: false, motivo: 'supabase_no_configurado' };
         }
 
+        const intencionId = resultado.intencion_id;
         const cuentaId = resultado.cuenta_receptora_id;
         const montoNeto = Number(resultado.monto_confirmado);
 
-        if (!cuentaId || !Number.isFinite(montoNeto) || montoNeto <= 0) {
+        if (!intencionId || !cuentaId || !Number.isFinite(montoNeto) || montoNeto <= 0) {
             logger.error(
-                `[Pay Webhook] CRÍTICO: confirmación sin cuenta o monto válido. ` +
-                `Revisión manual. intencion=${resultado.intencion_id || 'desconocida'} ` +
+                `[Pay Webhook] CRÍTICO: confirmación sin intención, cuenta o monto válido. ` +
+                `Revisión manual. intencion=${intencionId || 'desconocida'} ` +
                 `cuenta=${cuentaId} monto=${resultado.monto_confirmado}`
             );
             return { ok: false, motivo: 'datos_faltantes' };
         }
 
-        const { data, error } = await supabaseAdmin.rpc('pay_liberar_saldo', {
+        const { data, error } = await supabaseAdmin.rpc('pay_liberar_saldo_intencion', {
+            p_intencion_id: intencionId,
             p_cuenta_id: cuentaId,
             p_monto_mxn: montoNeto
         });
@@ -84,18 +91,26 @@ async function liberarSaldoDeIntencion(resultado) {
         if (error) {
             logger.error(
                 `[Pay Webhook] CRÍTICO: no se liberó saldo. Revisión manual. ` +
-                `intencion=${resultado.intencion_id} cuenta=${cuentaId} ` +
+                `intencion=${intencionId} cuenta=${cuentaId} ` +
                 `monto=${montoNeto} error=${error.message}`
             );
             return { ok: false, motivo: 'rpc_error', error: error.message };
         }
 
+        if (data && data.idempotent === true) {
+            logger.info(
+                `[Pay Webhook] Liberación ya aplicada antes, sin cambios: ` +
+                `intencion=${intencionId} cuenta=${cuentaId}`
+            );
+            return { ok: true, idempotente: true, monto_liberado: 0, data: data };
+        }
+
         logger.info(
             `[Pay Webhook] Saldo liberado: cuenta=${cuentaId} neto=${montoNeto} ` +
-            `intencion=${resultado.intencion_id || 'desconocida'}`
+            `intencion=${intencionId}`
         );
 
-        return { ok: true, monto_liberado: montoNeto, data: data };
+        return { ok: true, idempotente: false, monto_liberado: montoNeto, data: data };
     } catch (err) {
         logger.error(
             `[Pay Webhook] CRÍTICO: excepción liberando saldo intencion=${resultado.intencion_id}: ${err.message}`
@@ -162,7 +177,9 @@ async function manejarWebhook(proveedor, req, res) {
                 proveedor: proveedor,
                 event_id: resultado.event_id || null,
                 liberacion: liberacion
-                    ? (liberacion.ok ? 'liberado' : liberacion.motivo)
+                    ? (liberacion.ok
+                        ? (liberacion.idempotente ? 'ya_liberado' : 'liberado')
+                        : liberacion.motivo)
                     : null
             });
         }
