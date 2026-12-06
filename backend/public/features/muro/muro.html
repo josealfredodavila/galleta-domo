@@ -12,6 +12,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Orbitron:wght@500;700&display=swap" rel="stylesheet">
 
     <script src="/features/shared/js/apariencia-global.js"></script>
+    <script src="/features/shared/js/region-badge.js" defer></script>
 
     <link rel="stylesheet" href="/features/muro/css/muro.css">
     <link rel="stylesheet" href="/features/muro/css/muro-social-actions.css">
@@ -1046,115 +1047,6 @@
         <span id="errorBannerText"></span>
         <button type="button" onclick="document.getElementById('errorBanner').style.display='none'" style="float:right;background:none;border:1px solid #fff;color:#fff;border-radius:6px;padding:2px 10px;">Cerrar</button>
     </div>
-
-    <!-- SCRIPTS DE REGIÓN Y ZONA HORARIA -->
-    <script src="/features/shared/js/timezone-global.js" defer></script>
-
-    <!-- REGIÓN, HORA LOCAL Y CATÁLOGO DE PAÍSES (NO BLOQUEANTE, CON RESPALDO DE MÉXICO) -->
-    <script>
-    (function () {
-        'use strict';
-
-        var flagEl = document.getElementById('launchRegionFlag');
-        var nameEl = document.getElementById('launchRegionName');
-        var tzEl = document.getElementById('launchRegionTz');
-        var horaEl = document.getElementById('launchRegionHora');
-        if (!flagEl || !nameEl) return;
-
-        var FALLBACK_PAISES = {
-            MX: { bandera: '🇲🇽', nombre: 'México', zona: 'America/Mexico_City' },
-            GT: { bandera: '🇬🇹', nombre: 'Guatemala', zona: 'America/Guatemala' },
-            CO: { bandera: '🇨🇴', nombre: 'Colombia', zona: 'America/Bogota' },
-            VE: { bandera: '🇻🇪', nombre: 'Venezuela', zona: 'America/Caracas' },
-            BR: { bandera: '🇧🇷', nombre: 'Brasil', zona: 'America/Sao_Paulo' },
-            CL: { bandera: '🇨🇱', nombre: 'Chile', zona: 'America/Santiago' },
-            AR: { bandera: '🇦🇷', nombre: 'Argentina', zona: 'America/Argentina/Buenos_Aires' }
-        };
-
-        function zonaActual() {
-            if (window.CsarielTZ && typeof window.CsarielTZ.zonaEfectiva === 'function') {
-                return window.CsarielTZ.zonaEfectiva();
-            }
-            try {
-                return Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Mexico_City';
-            } catch (e) {
-                return 'America/Mexico_City';
-            }
-        }
-
-        function codigoDesdeZona(tz) {
-            if (!tz) return 'MX';
-            if (tz.indexOf('Guatemala') !== -1) return 'GT';
-            if (tz.indexOf('Bogota') !== -1) return 'CO';
-            if (tz.indexOf('Caracas') !== -1) return 'VE';
-            if (tz.indexOf('Sao_Paulo') !== -1) return 'BR';
-            if (tz.indexOf('Santiago') !== -1 || tz.indexOf('Easter') !== -1 || tz.indexOf('Punta_Arenas') !== -1) return 'CL';
-            if (tz.indexOf('Argentina') !== -1) return 'AR';
-            return 'MX';
-        }
-
-        function aplicarDatos(bandera, nombre, zona) {
-            if (bandera) flagEl.textContent = bandera;
-            if (nombre) nameEl.textContent = nombre;
-            if (tzEl && zona) tzEl.textContent = '· ' + zona;
-        }
-
-        function pintarHora() {
-            if (!horaEl) return;
-            var tz = zonaActual();
-            var texto = '';
-            try {
-                if (window.CsarielTZ && typeof window.CsarielTZ.formatearHoraLocal === 'function') {
-                    texto = window.CsarielTZ.formatearHoraLocal(new Date(), tz);
-                } else {
-                    texto = new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', timeZone: tz });
-                }
-            } catch (e) {
-                texto = '';
-            }
-            horaEl.textContent = texto;
-        }
-
-        function aplicarDesdeLista(paises, codigo, tz, base) {
-            if (!Array.isArray(paises)) return false;
-            for (var i = 0; i < paises.length; i++) {
-                var p = paises[i];
-                if (p && p.codigo === codigo) {
-                    aplicarDatos(p.bandera || base.bandera, p.nombre || base.nombre, tz || p.zona_horaria_defecto || base.zona);
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        async function pintarRegion() {
-            var tz = zonaActual();
-            var codigo = codigoDesdeZona(tz);
-            var base = FALLBACK_PAISES[codigo] || FALLBACK_PAISES.MX;
-
-            aplicarDatos(base.bandera, base.nombre, tz || base.zona);
-            pintarHora();
-
-            try {
-                if (window.CsarielTZ && typeof window.CsarielTZ.obtenerConfig === 'function') {
-                    var datos = await window.CsarielTZ.obtenerConfig({ visibles: true });
-                    var paises = datos && Array.isArray(datos.paises) ? datos.paises : null;
-                    if (paises) aplicarDesdeLista(paises, codigo, tz, base);
-                }
-            } catch (e) {
-                // Se conserva el respaldo ya aplicado.
-            }
-
-            setInterval(pintarHora, 30000);
-        }
-
-        if (document.readyState === 'loading') {
-            document.addEventListener('DOMContentLoaded', pintarRegion, { once: true });
-        } else {
-            pintarRegion();
-        }
-    })();
-    </script>
 
     <!-- SCRIPTS -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
