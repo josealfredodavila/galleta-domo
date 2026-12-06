@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -10,6 +9,24 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Orbitron:wght@500;700&display=swap" rel="stylesheet">
 <script src="/features/shared/js/apariencia-global.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
+
+<!-- Detección de entorno app (Google Play / WebView) -->
+<script src="/features/shared/js/app-entorno.js"></script>
+<script>
+window.__IA_ES_APP = (function () {
+    try {
+        if (window.CsarielEntorno && typeof window.CsarielEntorno.esApp === 'function') {
+            return window.CsarielEntorno.esApp() === true;
+        }
+    } catch (e) {}
+    try { if (window.CsarielApp) return true; } catch (e) {}
+    try {
+        if (new URLSearchParams(window.location.search).get('app') === 'android') return true;
+    } catch (e) {}
+    var ua = (navigator && navigator.userAgent) || '';
+    return /Android/i.test(ua) && /; wv\)/i.test(ua);
+})();
+</script>
 
 <style>
 :root { color-scheme: dark; }
@@ -195,7 +212,7 @@ button.sec:hover:not(:disabled) {
 .zona-cancelar { display: none; }
 .zona-cancelar.visible { display: block; }
 
-/* Depósito dentro de la app */
+/* Depósito dentro de la web (no se muestra en la app) */
 .deposito { text-align: center; }
 
 .deposito .monto {
@@ -243,10 +260,18 @@ button.sec:hover:not(:disabled) {
     color: #8aa8b8;
     margin: 10px 0;
 }
+
+/* En la app: solo estado y cancelación. Sin catálogo ni depósito. */
+html.entorno-app-ia #zonaCatalogo,
+html.entorno-app-ia #depositoIA { display: none !important; }
+html.entorno-app-ia #msgCheckout { display: none; }
 </style>
 </head>
 
 <body>
+<script>
+if (window.__IA_ES_APP) document.documentElement.classList.add('entorno-app-ia');
+</script>
 <div class="app">
 
     <a href="/features/perfil/configuracion/index.html" class="btn-back">← Configuración</a>
@@ -268,7 +293,7 @@ button.sec:hover:not(:disabled) {
         </div>
     </div>
 
-    <div class="card">
+    <div class="card" id="zonaCatalogo">
         <h2><span class="simbolo">◈</span> PLANES DISPONIBLES</h2>
         <div id="catalogo">
             <div class="loading">Cargando…</div>
@@ -296,6 +321,9 @@ button.sec:hover:not(:disabled) {
 (function() {
 
     const API = '';
+    const ES_APP = !!window.__IA_ES_APP;
+    const MENSAJE_APP = 'Esta función estará disponible próximamente en la app.';
+
     let codigoPlanActual = null;
     let timerPago = null;
 
@@ -552,12 +580,18 @@ button.sec:hover:not(:disabled) {
     }
 
     // ═══════════════════════════════════════════════════════
-    // CARGAR CATÁLOGO DE PLANES
+    // CARGAR CATÁLOGO DE PLANES (solo web)
     // ═══════════════════════════════════════════════════════
 
     async function cargarCatalogo() {
 
         const cont = document.getElementById('catalogo');
+
+        // Guard: en la app no se muestran planes ni precios.
+        if (ES_APP) {
+            cont.replaceChildren(el('div', MENSAJE_APP, 'msg'));
+            return;
+        }
 
         try {
 
@@ -620,7 +654,7 @@ button.sec:hover:not(:disabled) {
     }
 
     // ═══════════════════════════════════════════════════════
-    // DEPÓSITO DENTRO DE LA APP
+    // DEPÓSITO DENTRO DE LA WEB
     // ═══════════════════════════════════════════════════════
 
     function mostrarDeposito(data) {
@@ -793,10 +827,18 @@ button.sec:hover:not(:disabled) {
     }
 
     // ═══════════════════════════════════════════════════════
-    // CONTRATAR PLAN
+    // CONTRATAR PLAN (solo web)
     // ═══════════════════════════════════════════════════════
 
     async function contratar(plan, boton) {
+
+        // Guard: en la app no se crea ningún pago de suscripción.
+        if (ES_APP) {
+            const aviso = document.getElementById('msgCheckout');
+            aviso.className = 'msg';
+            aviso.textContent = MENSAJE_APP;
+            return;
+        }
 
         const msg = document.getElementById('msgCheckout');
 
@@ -843,7 +885,7 @@ button.sec:hover:not(:disabled) {
     }
 
     // ═══════════════════════════════════════════════════════
-    // CANCELAR RENOVACIÓN
+    // CANCELAR RENOVACIÓN (permitido en app: no es una compra)
     // ═══════════════════════════════════════════════════════
 
     document.getElementById('btnCancelar')
