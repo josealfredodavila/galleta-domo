@@ -1,0 +1,72 @@
+/* ================================================================
+   CSARIEL'S · DETECCIÓN DE ENTORNO (v1.0.0)
+   Ruta: frontend/features/shared/js/app-entorno.js
+
+   Indica si la página corre dentro de la app Android (WebView)
+   o en un navegador web normal. Úsalo para ocultar flujos de
+   pago que deben pasar por Google Play Billing dentro de la app.
+
+   Señales, en orden de confianza:
+     1. Interfaz nativa: window.CsarielApp (la inyecta el wrapper).
+     2. Flag en la URL: ?app=android (lo añade el wrapper).
+     3. User agent del WebView de Android (contiene "wv" o "Version/").
+
+   API: window.CsarielEntorno
+     .esApp()          true si corre dentro de la app Android
+     .esWeb()          true en navegador normal
+     .motivo()         'nativo' | 'url' | 'user-agent' | 'web'
+   ================================================================ */
+(function (global) {
+    'use strict';
+
+    if (global.CsarielEntorno && global.CsarielEntorno.__version) return;
+
+    var VERSION = '1.0.0';
+    var FLAG_URL = 'app';
+    var VALOR_URL = 'android';
+
+    var cache = null;
+
+    function detectar() {
+        if (cache) return cache;
+
+        // 1. Interfaz nativa inyectada por el wrapper
+        try {
+            if (global.CsarielApp && typeof global.CsarielApp === 'object') {
+                cache = { esApp: true, motivo: 'nativo' };
+                return cache;
+            }
+        } catch (e) { /* ignorar */ }
+
+        // 2. Flag en la URL
+        try {
+            var params = new URLSearchParams(global.location.search || '');
+            if ((params.get(FLAG_URL) || '').toLowerCase() === VALOR_URL) {
+                cache = { esApp: true, motivo: 'url' };
+                return cache;
+            }
+        } catch (e) { /* ignorar */ }
+
+        // 3. User agent del WebView de Android
+        try {
+            var ua = (global.navigator && global.navigator.userAgent) || '';
+            var esAndroid = /Android/i.test(ua);
+            var esWebView = /; wv\)/i.test(ua) || /Version\/\d+\.\d+ Chrome\/[\d.]+ Mobile/i.test(ua) && !/Chrome\/[\d.]+ Mobile Safari/i.test(ua);
+            if (esAndroid && esWebView) {
+                cache = { esApp: true, motivo: 'user-agent' };
+                return cache;
+            }
+        } catch (e) { /* ignorar */ }
+
+        cache = { esApp: false, motivo: 'web' };
+        return cache;
+    }
+
+    global.CsarielEntorno = {
+        __version: VERSION,
+        esApp: function () { return detectar().esApp; },
+        esWeb: function () { return !detectar().esApp; },
+        motivo: function () { return detectar().motivo; }
+    };
+
+}(typeof window !== 'undefined' ? window : this));
