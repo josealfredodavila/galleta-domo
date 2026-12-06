@@ -16,6 +16,8 @@ import io.github.jan.supabase.postgrest.rpc
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -27,6 +29,14 @@ class StreamActivity : AppCompatActivity() {
         const val EXTRA_JUEGO_PACKAGE = "juego_package"
         const val EXTRA_JUEGO_ID = "juego_id"
     }
+
+    /**
+     * Respuesta de puede_transmitir_live. La función devuelve un objeto JSON
+     * con "puede" a nivel raíz, así que se decodifica directamente a Boolean.
+     * ignoreUnknownKeys evita fallos si la función agrega campos nuevos.
+     */
+    @Serializable
+    private data class PaseLive(val puede: Boolean = false)
 
     private lateinit var binding: ActivityStreamBinding
     private var juegoNombre = ""
@@ -71,16 +81,19 @@ class StreamActivity : AppCompatActivity() {
         }
     }
 
-    /** Consulta la misma validación que usa la web antes de pedir permisos de captura. */
+    /**
+     * Consulta la misma validación que usa la web antes de pedir permisos de captura.
+     * Devuelve true solo si el servidor responde con "puede": true.
+     */
     private suspend fun verificarLivePass(): Boolean = withContext(Dispatchers.IO) {
         try {
             val session = SupabaseProvider.client.auth.currentSessionOrNull() ?: return@withContext false
-            val resultado = SupabaseProvider.client.postgrest.rpc(
+            val userId = session.user?.id ?: return@withContext false
+            val pase = SupabaseProvider.client.postgrest.rpc(
                 "puede_transmitir_live",
-                buildJsonObject { put("p_usuario_id", JsonPrimitive(session.user!!.id)) }
-            ).decodeAs<Map<String, kotlinx.serialization.json.JsonElement>>()
-            val puede = resultado["puede"]
-            puede != null && puede.toString() == "true"
+                buildJsonObject { put("p_usuario_id", JsonPrimitive(userId)) }
+            ).decodeAs<PaseLive>()
+            pase.puede
         } catch (e: Exception) {
             false
         }
@@ -103,8 +116,8 @@ class StreamActivity : AppCompatActivity() {
                         buildJsonObject {
                             put("p_titulo", JsonPrimitive("Jugando $juegoNombre"))
                             put("p_categoria", JsonPrimitive("gaming"))
-                            put("p_room_name", kotlinx.serialization.json.JsonNull)
-                            put("p_grupo_id", kotlinx.serialization.json.JsonNull)
+                            put("p_room_name", JsonNull)
+                            put("p_grupo_id", JsonNull)
                             put("p_precio_acceso", JsonPrimitive(0))
                         }
                     ).decodeAs<Long>()
