@@ -1,38 +1,45 @@
 /* ================================================================
-   MURO · ACCIONES DE PUBLICACIÓN v4 (sin cajas)
+   MURO · ACCIONES DE PUBLICACIÓN v5 (limpias, sin cajas)
    Me gusta, comentar, tokens en venta, compartir, eliminar y reportar.
-   Solo icono + número/texto con su color. Sin bordes ni fondos fijos;
-   un leve fondo aparece únicamente al tocar.
-   Se carga DESPUÉS de muro.css.
+   - Reposo: icono + número en gris azulado, sin bordes ni fondos.
+   - Hover (solo con puntero) y toque: aparece el color de la acción
+     y un halo circular muy leve.
+   - Me gusta activo: corazón relleno, con halo neón y un pequeño pulso.
+   Compatible con el bloque REDISEÑO v8 de muro.html (fondo continuo #05070B).
+   Se carga DESPUÉS de muro.css y ANTES del <style> de muro.html.
+   Los selectores de .post-actions usan mayor especificidad para ganar
+   a las reglas .post-act del <style> de muro.html sin usar !important.
    ================================================================ */
 
-/* ---------- Barra de estadísticas ---------- */
+/* ---------- Barra de estadísticas (.post-stats) ---------- */
 .post-card .post-stats {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 18px;
-    padding: 10px 0 0;
-    margin-top: 4px;
+    gap: 6px;
+    padding: 6px 0 0;
+    margin-top: 2px;
     border: 0;
 }
 
 .post-card .post-stats > span {
-    --ac: 139, 168, 184;
+    --rest: 139, 168, 184;
+    --ac: 0, 229, 255;
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    height: 30px;
-    padding: 0 4px;
+    height: 34px;
+    padding: 0 10px 0 6px;
     border: 0;
-    border-radius: 8px;
+    border-radius: 999px;
     background: transparent;
     box-shadow: none;
-    color: rgb(var(--ac));
+    color: rgb(var(--rest));
     font-size: 0.78rem;
     font-weight: 600;
     cursor: pointer;
     user-select: none;
+    -webkit-tap-highlight-color: transparent;
     transition: background 0.18s ease, color 0.18s ease;
 }
 
@@ -40,12 +47,27 @@
     font-variant-numeric: tabular-nums;
 }
 
-.post-card .post-stats > span:hover {
-    background: rgba(255, 255, 255, 0.05);
+/* Hover solo en dispositivos con puntero (evita el "hover pegado" en móvil) */
+@media (hover: hover) {
+    .post-card .post-stats > span:hover {
+        color: rgb(var(--ac));
+        background: rgba(var(--ac), 0.08);
+    }
 }
 
+/* Feedback al tocar */
 .post-card .post-stats > span:active {
-    background: rgba(255, 255, 255, 0.09);
+    color: rgb(var(--ac));
+    background: rgba(var(--ac), 0.14);
+}
+
+.post-card .post-stats > span:active .icon-ui {
+    transform: scale(0.88);
+}
+
+.post-card .post-stats > span:focus-visible {
+    outline: 2px solid rgb(var(--ac));
+    outline-offset: 1px;
 }
 
 /* Comentar: cian */
@@ -54,20 +76,36 @@
 /* Me gusta: rosa */
 .post-card .post-stats .like-btn { --ac: 255, 77, 109; }
 
-/* Me gusta activo: el corazón se rellena */
+/* Compartir / reenviar: violeta (si la acción vive en la barra de estadísticas) */
+.post-card .post-stats .share-btn,
+.post-card .post-stats .btn-share { --ac: 168, 85, 247; }
+
+/* Me gusta activo: corazón relleno, color propio y halo neón */
+.post-card .post-stats .like-btn[data-liked="true"] {
+    color: rgb(var(--ac));
+}
+
 .post-card .post-stats .like-btn[data-liked="true"] .icon-ui {
     fill: rgb(var(--ac));
+    filter: drop-shadow(0 0 5px rgba(var(--ac), 0.55));
+    animation: accionPulso 0.34s ease-out;
 }
 
 /* Venta activa: dorado, informativo (no clicable) */
 .post-card .post-stats .venta-activa {
     --ac: 212, 175, 55;
+    color: rgb(var(--ac));
     cursor: default;
 }
 
 .post-card .post-stats .venta-activa:hover,
 .post-card .post-stats .venta-activa:active {
+    color: rgb(var(--ac));
     background: transparent;
+}
+
+.post-card .post-stats .venta-activa:active .icon-ui {
+    transform: none;
 }
 
 .post-card .post-stats .icon-ui {
@@ -79,6 +117,7 @@
     stroke-linecap: round;
     stroke-linejoin: round;
     flex-shrink: 0;
+    transition: transform 0.15s ease, fill 0.18s ease, filter 0.18s ease;
 }
 
 .post-card .post-stats .icon-sm-ui {
@@ -86,15 +125,112 @@
     height: 14px;
 }
 
+/* ---------- Botones de acción del post (.post-actions .post-act) ----------
+   Misma estética que .post-stats. Mayor especificidad para ganar a las
+   reglas .post-act del <style> de muro.html (sin !important). */
+.post-card .post-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+}
+
+.post-card .post-actions .post-act {
+    --rest: 139, 168, 184;
+    --ac: 0, 229, 255;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 34px;
+    padding: 0 10px 0 6px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    box-shadow: none;
+    color: rgb(var(--rest));
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    transition: background 0.18s ease, color 0.18s ease;
+}
+
+.post-card .post-actions .post-act .icon,
+.post-card .post-actions .post-act .icon-ui {
+    width: 18px;
+    height: 18px;
+    stroke-width: 1.8;
+    flex-shrink: 0;
+    transition: transform 0.15s ease, fill 0.18s ease, filter 0.18s ease;
+}
+
+@media (hover: hover) {
+    .post-card .post-actions .post-act:hover {
+        color: rgb(var(--ac));
+        background: rgba(var(--ac), 0.08);
+        border: 0;
+    }
+}
+
+.post-card .post-actions .post-act:active {
+    color: rgb(var(--ac));
+    background: rgba(var(--ac), 0.14);
+    border: 0;
+}
+
+.post-card .post-actions .post-act:active .icon,
+.post-card .post-actions .post-act:active .icon-ui {
+    transform: scale(0.88);
+}
+
+.post-card .post-actions .post-act:focus-visible {
+    outline: 2px solid rgb(var(--ac));
+    outline-offset: 1px;
+}
+
+.post-card .post-actions .post-act:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+/* Colores por acción */
+.post-card .post-actions .post-act.comment-btn { --ac: 0, 229, 255; }
+.post-card .post-actions .post-act.like-btn { --ac: 255, 77, 109; }
+.post-card .post-actions .post-act.share-btn,
+.post-card .post-actions .post-act.btn-share { --ac: 168, 85, 247; }
+
+/* Me gusta activo */
+.post-card .post-actions .post-act.like-btn[data-liked="true"] {
+    color: rgb(var(--ac));
+}
+
+.post-card .post-actions .post-act.like-btn[data-liked="true"] .icon,
+.post-card .post-actions .post-act.like-btn[data-liked="true"] .icon-ui {
+    fill: rgb(var(--ac));
+    stroke: rgb(var(--ac));
+    filter: drop-shadow(0 0 5px rgba(var(--ac), 0.55));
+    animation: accionPulso 0.34s ease-out;
+}
+
+/* Pulso breve al activar el me gusta */
+@keyframes accionPulso {
+    0%   { transform: scale(0.8); }
+    55%  { transform: scale(1.22); }
+    100% { transform: scale(1); }
+}
+
 /* ---------- Acciones del encabezado (compartir, eliminar, reportar) ---------- */
 .post-card .post-actions-header {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 2px;
     margin-left: auto;
 }
 
 .post-card .post-actions-header button {
+    --rest: 139, 168, 184;
     --ac: 139, 168, 184;
     display: inline-flex;
     align-items: center;
@@ -106,9 +242,10 @@
     border-radius: 50%;
     background: transparent;
     box-shadow: none;
-    color: rgb(var(--ac));
+    color: rgb(var(--rest));
     cursor: pointer;
-    transition: background 0.18s ease;
+    -webkit-tap-highlight-color: transparent;
+    transition: background 0.18s ease, color 0.18s ease;
 }
 
 .post-card .post-actions-header button svg {
@@ -119,11 +256,23 @@
     stroke-width: 1.8;
     stroke-linecap: round;
     stroke-linejoin: round;
+    transition: transform 0.15s ease;
 }
 
-.post-card .post-actions-header button:hover,
+@media (hover: hover) {
+    .post-card .post-actions-header button:hover {
+        color: rgb(var(--ac));
+        background: rgba(var(--ac), 0.1);
+    }
+}
+
 .post-card .post-actions-header button:active {
-    background: rgba(255, 255, 255, 0.06);
+    color: rgb(var(--ac));
+    background: rgba(var(--ac), 0.16);
+}
+
+.post-card .post-actions-header button:active svg {
+    transform: scale(0.88);
 }
 
 .post-card .post-actions-header button:focus-visible {
@@ -163,6 +312,10 @@
 .post-form .form-actions .tools button:hover {
     color: var(--cyan, #00e5ff);
     background: rgba(0, 229, 255, 0.06);
+}
+
+.post-form .form-actions .tools button:active {
+    background: rgba(0, 229, 255, 0.12);
 }
 
 /* ---------- Iconos de filtros y navegación ---------- */
@@ -224,33 +377,59 @@
 
 /* ---------- Móvil ---------- */
 @media (max-width: 480px) {
-    .post-card .post-stats { gap: 14px; }
+    .post-card .post-stats,
+    .post-card .post-actions { gap: 2px; }
 
-    .post-card .post-stats > span {
-        height: 28px;
-        font-size: 0.74rem;
+    .post-card .post-stats > span,
+    .post-card .post-actions .post-act {
+        height: 34px;
+        font-size: 0.76rem;
     }
 
-    .post-card .post-actions-header { gap: 2px; }
+    .post-card .post-actions-header { gap: 0; }
 
     .post-card .post-actions-header button {
-        width: 30px;
-        height: 30px;
+        width: 32px;
+        height: 32px;
     }
 }
 
 /* ---------- Tema día ---------- */
-html.tema-dia .post-card .post-stats > span:hover,
-html[data-tema="dia"] .post-card .post-stats > span:hover,
-html.tema-dia .post-card .post-actions-header button:hover,
-html[data-tema="dia"] .post-card .post-actions-header button:hover {
-    background: rgba(0, 0, 0, 0.05);
+html.tema-dia .post-card .post-stats > span:active,
+html[data-tema="dia"] .post-card .post-stats > span:active,
+html.tema-dia .post-card .post-actions .post-act:active,
+html[data-tema="dia"] .post-card .post-actions .post-act:active,
+html.tema-dia .post-card .post-actions-header button:active,
+html[data-tema="dia"] .post-card .post-actions-header button:active {
+    background: rgba(0, 0, 0, 0.06);
+}
+
+@media (hover: hover) {
+    html.tema-dia .post-card .post-stats > span:hover,
+    html[data-tema="dia"] .post-card .post-stats > span:hover,
+    html.tema-dia .post-card .post-actions .post-act:hover,
+    html[data-tema="dia"] .post-card .post-actions .post-act:hover,
+    html.tema-dia .post-card .post-actions-header button:hover,
+    html[data-tema="dia"] .post-card .post-actions-header button:hover {
+        background: rgba(0, 0, 0, 0.05);
+    }
 }
 
 /* ---------- Movimiento reducido ---------- */
 @media (prefers-reduced-motion: reduce) {
     .post-card .post-stats > span,
-    .post-card .post-actions-header button {
+    .post-card .post-stats .icon-ui,
+    .post-card .post-actions .post-act,
+    .post-card .post-actions .post-act .icon,
+    .post-card .post-actions .post-act .icon-ui,
+    .post-card .post-actions-header button,
+    .post-card .post-actions-header button svg {
         transition: none;
+    }
+
+    .post-card .post-stats .like-btn[data-liked="true"] .icon-ui,
+    .post-card .post-actions .post-act.like-btn[data-liked="true"] .icon,
+    .post-card .post-actions .post-act.like-btn[data-liked="true"] .icon-ui {
+        animation: none;
     }
 }
