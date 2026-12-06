@@ -1,20 +1,25 @@
 // ================================================================
-// MURO · PUBLICACIONES (feed) · v3.0
+// MURO · PUBLICACIONES (feed) · v3.1
 // ================================================================
 // Cargar feed, renderizar posts estilo plataforma tipo X,
 // scroll infinito por cursor, verificación de like.
 // Depende de: muro-config.js, muro-utils.js
 //
+// v3.1:
+// - Enlace al perfil público corregido: features/perfil-publico/perfil-publico.html
+//   (antes apuntaba a features/perfil/ y daba 404).
+// - En la app Android (Google Play / WebView) no se renderiza el bloque
+//   de venta de tokens: los bienes digitales no se venden dentro de la app.
+//
 // v3.0:
 // - Tarjeta tipo X: cabecera en una línea (nombre, handle, fecha),
-//   texto, media y barra de acciones (responder, republicar, me gusta,
-//   compartir).
+//   texto, media y barra de acciones (responder, me gusta, compartir).
 // - Media con data-xv-* para abrir el visor a pantalla completa
 //   definido en muro.html.
-// - Eliminar y reportar pasan al menú de tres puntos (sin perder funciones).
+// - Eliminar y reportar pasan al menú de tres puntos.
 // - Se conservan: paginación por cursor, caché de likes, moderación,
-//   temas, aviso de lenguaje, venta de tokens y todas las funciones
-//   que llaman otros archivos del muro.
+//   temas, aviso de lenguaje y todas las funciones que llaman otros
+//   archivos del muro.
 // ================================================================
 
 // ================================================================
@@ -79,6 +84,14 @@ var MURO_PUB_ICON = {
     venta:
         '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12l4 6-10 12L2 9l4-6z"/></svg>'
 };
+
+// ================================================================
+// HELPER — Entorno app (Google Play / WebView)
+// ================================================================
+// Usa el guard de muro-ventas.js. Si no está cargado, se asume web.
+function muroEsEntornoApp() {
+    return !!(window.MuroEntornoApp && window.MuroEntornoApp.esApp());
+}
 
 // ================================================================
 // HELPER — Manejo de errores de moderación
@@ -272,9 +285,11 @@ function renderizarPost(post) {
     var contenidoSanitizado = sanitizarHTML(post.contenido || '');
 
     var esMiPost = sessionUser && post.usuario_id === sessionUser.id;
+
+    // Perfil público: features/perfil-publico/perfil-publico.html?u=<handle>
     var perfilHref = esMiPost
         ? '/features/perfil/perfil.html'
-        : (post.usuario_handle ? '/features/perfil/perfil-publico.html?u=' + encodeURIComponent(post.usuario_handle) : null);
+        : (post.usuario_handle ? '/features/perfil-publico/perfil-publico.html?u=' + encodeURIComponent(post.usuario_handle) : null);
 
     var avatarHtml = perfilHref
         ? '<a href="' + perfilHref + '" class="post-avatar-link" aria-label="Ver perfil de ' + nombre + '">' + avatar + '</a>'
@@ -335,8 +350,9 @@ function renderizarPost(post) {
         }
     }
 
+    // Venta de tokens: no se renderiza en la app (bienes digitales, Google Play).
     var seccionVenta = '';
-    if (post.cantidad_venta && post.cantidad_venta > 0 && post.precio_venta) {
+    if (!muroEsEntornoApp() && post.cantidad_venta && post.cantidad_venta > 0 && post.precio_venta) {
         var precioPorToken = parseFloat(post.precio_venta).toFixed(2);
         var esMiPropiaVenta = sessionUser && post.usuario_id === sessionUser.id;
         var botonComprar = esMiPropiaVenta
@@ -357,7 +373,6 @@ function renderizarPost(post) {
     var fechaCorta = fecha.toLocaleDateString('es-MX', { day: 'numeric', month: 'short' });
     var fechaCompleta = fecha.toLocaleString();
 
-    // Se eliminó el botón de Republicar (🔁) de la barra de acciones según lo solicitado.
     div.innerHTML =
         '<div class="post-row">' +
             '<div class="post-avatar">' + avatarHtml + '</div>' +
@@ -384,7 +399,6 @@ function renderizarPost(post) {
                     '<button type="button" class="post-act comment-btn" onclick="toggleComentarios(\'' + post.id + '\')" aria-label="Responder">' +
                         MURO_PUB_ICON.comentar + '<span class="count">' + comentariosCount + '</span>' +
                     '</button>' +
-                    // Botón de Republicar eliminado de aquí
                     '<button type="button" class="post-act like-btn" data-liked="false" onclick="toggleLike(\'' + post.id + '\')" aria-label="Me gusta">' +
                         MURO_PUB_ICON.corazon + '<span class="count">' + likesCount + '</span>' +
                     '</button>' +
