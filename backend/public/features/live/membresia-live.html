@@ -18,6 +18,27 @@
     <script src="/features/shared/js/apariencia-global.js?v=7" defer></script>
     <script src="/features/shared/js/region-badge.js" defer></script>
 
+    <!-- Detección de entorno app (Google Play / WebView): antes de dibujar la página -->
+    <script src="/features/shared/js/app-entorno.js"></script>
+    <script>
+    window.__LP_ES_APP = (function () {
+        try {
+            if (window.CsarielEntorno && typeof window.CsarielEntorno.esApp === 'function') {
+                return window.CsarielEntorno.esApp() === true;
+            }
+        } catch (e) {}
+        try { if (window.CsarielApp) return true; } catch (e) {}
+        try {
+            if (new URLSearchParams(window.location.search).get('app') === 'android') return true;
+        } catch (e) {}
+        var ua = (navigator && navigator.userAgent) || '';
+        return /Android/i.test(ua) && /; wv\)/i.test(ua);
+    })();
+    if (window.__LP_ES_APP) {
+        document.documentElement.classList.add('entorno-app');
+    }
+    </script>
+
     <style>
         html:not(.auth-ready) body { visibility: hidden; }
         html.auth-ready body { visibility: visible; }
@@ -84,6 +105,39 @@
             margin: 0 auto;
             padding: 14px 16px 30px;
         }
+
+        /* AVISO EN APP (Google Play): sin planes, precios ni compra */
+
+        #avisoEntornoApp {
+            display: none;
+            text-align: center;
+            padding: 60px 22px;
+            color: var(--text-secondary, #a3a3a3);
+            font-size: .9rem;
+            line-height: 1.6;
+        }
+
+        #avisoEntornoApp .lp-aviso-icono {
+            font-family: 'Orbitron', monospace;
+            font-size: 2.4rem;
+            color: var(--lp-gold);
+            display: block;
+            margin-bottom: 14px;
+        }
+
+        #avisoEntornoApp a {
+            display: inline-block;
+            margin-top: 18px;
+            color: var(--lp-gold);
+            text-decoration: underline;
+            font-size: .85rem;
+        }
+
+        html.entorno-app #avisoEntornoApp { display: block; }
+        html.entorno-app #estadoCargando,
+        html.entorno-app #estadoNoPass,
+        html.entorno-app #estadoPassActivo { display: none !important; }
+        html.entorno-app .launch-region-pill { display: none !important; }
 
         /* HERO */
 
@@ -663,6 +717,14 @@
 
     <main class="cfg-content lp-wrap">
 
+        <!-- Aviso en la app (Google Play): sin planes, precios ni compra -->
+        <div id="avisoEntornoApp" role="status">
+            <span class="lp-aviso-icono">◉</span>
+            Esta función estará disponible próximamente en la app.
+            <br>
+            <a href="/features/live/live.html">Volver a Live</a>
+        </div>
+
         <div style="display:flex; justify-content:flex-end; margin-bottom:10px;">
             <span class="launch-region-pill" id="launchRegionBadge" aria-label="Región y hora local">
                 <span class="launch-region-flag" id="launchRegionFlag" aria-hidden="true">🇲🇽</span>
@@ -932,6 +994,11 @@
         'use strict';
 
         const $ = (sel) => document.querySelector(sel);
+
+        // Dentro de la app no se cargan planes ni se crea ningún pago.
+        const ES_APP = !!window.__LP_ES_APP;
+
+        const MENSAJE_APP = 'Esta función estará disponible próximamente en la app.';
 
         let precios = {
             live_basico: null,
@@ -1287,6 +1354,12 @@
 
         window.onComprarLive = async (planTipo) => {
 
+            // Guard: en la app no se crea ningún pago de Live Pass.
+            if (ES_APP) {
+                cfgToast(MENSAJE_APP, 'warning', 4000);
+                return;
+            }
+
             if (!precios[planTipo]) {
 
                 cfgToast(
@@ -1425,6 +1498,13 @@
         ====================================================== */
 
         window.addEventListener('DOMContentLoaded', async () => {
+
+            // En la app solo se muestra el aviso neutro.
+            if (ES_APP) {
+                const cargando = $('#estadoCargando');
+                if (cargando) cargando.style.display = 'none';
+                return;
+            }
 
             await new Promise(r => setTimeout(r, 400));
 
