@@ -1,5 +1,5 @@
 // ================================================================
-// LIVE · JS v4.5 — Csariel's
+// LIVE · JS v4.6 — Csariel's
 // Cliente de transmisión en vivo. El SERVIDOR decide roles, publicación,
 // Live Pass, dueño del live, acceso de pago y autor de los mensajes.
 // Las validaciones del navegador son solo experiencia de usuario.
@@ -10,8 +10,11 @@
 // v4.4: suscripción a creadores (live_seguidores, RLS: solo el propio
 //       seguidor inserta o borra su fila). Paleta blanco y negro del
 //       ecosistema: sin verdes ni dorados fijos.
-// v4.5: métrica de suscriptores contada directamente desde live_seguidores
-//       (ya no depende de ranking_creadores ni del contador general).
+// v4.5: métrica de suscriptores contada directamente desde live_seguidores.
+// v4.6: entorno de app (Google Play / WebView) vía app-entorno.js.
+//       Dentro de la app: sin donaciones, sin Live Pass, sin cobro de
+//       acceso (paywall) y sin crear lives de pago. Sin mensajes que
+//       inviten a pagar fuera de la app. Web: comportamiento sin cambios.
 // ================================================================
 'use strict';
 
@@ -96,6 +99,18 @@ const INTERVALO_PAGO_ACCESO_MS = 5000;
 const TIMEOUT_PAGO_ACCESO_MS = 30 * 60 * 1000;
 const LABEL_STYLE = 'display:block;color:var(--text-secondary);font-size:.75rem;margin-bottom:6px;text-align:left;';
 const INPUT_STYLE = 'width:100%;padding:12px 14px;margin-bottom:14px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--text-primary);font-size:.9rem;outline:none;font-family:inherit;';
+
+// ---------- ENTORNO (app Android vs web) ----------
+// Lectura una vez al cargar. Si app-entorno.js no está, se asume web.
+const ES_APP = !!(window.CsarielEntorno && window.CsarielEntorno.esApp());
+
+// Dentro de la app, ningún flujo de cobro se ejecuta (Google Play Billing).
+// Esto es el guard real: aunque se llamara una función por consola, no hace nada.
+function pagosPermitidos() {
+    return !ES_APP;
+}
+
+const MENSAJE_APP_SIN_PAGO = 'Esta función estará disponible próximamente en la app.';
 
 // ---------- ESTADO ----------
 let supabaseClient = null;
@@ -198,7 +213,17 @@ function formatoUsd(n) {
 
 function textoPrecio(precio) {
     const p = Number(precio) || 0;
+    if (p > 0 && !pagosPermitidos()) return 'Con acceso';
     return p > 0 ? `${formatoUsd(p)} USD` : 'Gratis';
+}
+
+// Aviso neutro dentro de la app (sin precios, sin invitar a pagar fuera)
+function mostrarAvisoAccesoApp() {
+    const aviso = $('avisoAccesoApp');
+    if (!aviso) return;
+    aviso.textContent = MENSAJE_APP_SIN_PAGO;
+    aviso.classList.add('visible');
+    setTimeout(() => aviso.classList.remove('visible'), 6000);
 }
 
 // ---------- DETECCIÓN DE DISPOSITIVO ----------
@@ -367,10 +392,16 @@ function mostrarEstadoPass(pass) {
         showToast('⚠️ No pudimos verificar tu Live Pass. Revisa tu conexión.', 'warning', 5000);
         return;
     }
+    // Dentro de la app no se ofrece compra de Live Pass: solo se informa el estado.
+    if (!pagosPermitidos()) {
+        showToast(mensajePorEstadoPass(pass), 'warning', 5000);
+        return;
+    }
     mostrarModalLivePass(mensajePorEstadoPass(pass));
 }
 
 function mostrarModalLivePass(mensaje) {
+    if (!pagosPermitidos()) return; // guard: sin planes ni compra dentro de la app
     $('livePassModalBackdrop')?.remove();
     const b = crearModal({
         id: 'livePassModalBackdrop',
@@ -391,7 +422,16 @@ function mostrarModalLivePass(mensaje) {
 }
 
 function cerrarModalLivePass() { $('livePassModalBackdrop')?.remove(); }
-function abrirMembresiaLive() { cerrarModalLivePass(); window.location.href = '/features/live/membresia-live.html'; }
+
+function abrirMembresiaLive() {
+    // Guard: dentro de la app, "Mi Live Pass" no navega a la página de compra
+    if (!pagosPermitidos()) {
+        showToast(MENSAJE_APP_SIN_PAGO, 'warning', 4000);
+        return;
+    }
+    cerrarModalLivePass();
+    window.location.href = '/features/live/membresia-live.html';
+}
 
 function sincronizarPass(info) {
     _passSnapshot = {
@@ -499,7 +539,8 @@ function confirmarAccion(mensaje, titulo = 'Confirmar') {
     });
 }
 
-// Modal "Iniciar live": título, categoría y precio de acceso
+// Modal "Iniciar live": título, categoría y precio de acceso.
+// Dentro de la app el precio no se muestra: los lives son gratis.
 function pedirDatosTransmision() {
     return new Promise((resolve) => {
         $('modalDatosTransmision')?.remove();
@@ -510,14 +551,21 @@ function pedirDatosTransmision() {
         });
         const select = el('select', { id: 'inputCategoriaLive', style: INPUT_STYLE },
             ...CATEGORIAS.map(([v, t]) => el('option', { value: v, text: t })));
-        const precioInput = el('input', {
-            id: 'inputPrecioLive', type: 'number', min: '0', max: String(PRECIO_MAXIMO_USD), step: '0.01',
-            value: '0', style: INPUT_STYLE, 'aria-label': 'Precio de acceso en USD', inputmode: 'decimal'
-        });
-        const ayuda = el('div', {
-            style: 'font-size:.7rem;color:var(--text-muted);margin:-6px 0 16px;line-height:1.5;',
-            text: 'Si dejas en 0, tu transmisión será gratuita para todos. Si deseas cobrar un evento exclusivo, recuerda que el precio mínimo debe ser de $16 USD o más para cumplir con los requisitos de la pasarela de pagos.'
-        });
+
+        // Precio: solo en web. En la app el live siempre es gratis.
+        const precioInput = pagosPermitidos()
+            ? el('input', {
+                id: 'inputPrecioLive', type: 'number', min: '0', max: String(PRECIO_MAXIMO_USD), step: '0.01',
+                value: '0', style: INPUT_STYLE, 'aria-label': 'Precio de acceso en USD', inputmode: 'decimal'
+            })
+            : null;
+
+        const ayuda = pagosPermitidos()
+            ? el('div', {
+                style: 'font-size:.7rem;color:var(--text-muted);margin:-6px 0 16px;line-height:1.5;',
+                text: 'Si dejas en 0, tu transmisión será gratuita para todos. Si deseas cobrar un evento exclusivo, recuerda que el precio mínimo debe ser de $16 USD o más para cumplir con los requisitos de la pasarela de pagos.'
+            })
+            : null;
         const errorEl = el('div', { style: 'display:none;color:var(--danger);font-size:.7rem;margin-bottom:10px;' });
 
         const cerrar = (datos) => {
@@ -535,31 +583,38 @@ function pedirDatosTransmision() {
             const mod = verificarContenido(titulo);
             if (mod.prohibido) { mostrarError(mod.razon); return; }
 
-            const precioRaw = String(precioInput.value ?? '').trim();
-            const precio = precioRaw === '' ? 0 : Number(precioRaw);
-            if (!Number.isFinite(precio) || precio < 0) { mostrarError('El precio no es válido'); return; }
-            if (precio > PRECIO_MAXIMO_USD) { mostrarError(`El precio máximo es de $${PRECIO_MAXIMO_USD} USD`); return; }
-            if (precio > 0 && precio < PRECIO_MINIMO_USD) {
-                mostrarError(`Para cobrar, el precio mínimo es de $${PRECIO_MINIMO_USD} USD. Deja 0 para un live gratis.`);
-                return;
+            let precio = 0;
+            if (precioInput) {
+                const precioRaw = String(precioInput.value ?? '').trim();
+                precio = precioRaw === '' ? 0 : Number(precioRaw);
+                if (!Number.isFinite(precio) || precio < 0) { mostrarError('El precio no es válido'); return; }
+                if (precio > PRECIO_MAXIMO_USD) { mostrarError(`El precio máximo es de $${PRECIO_MAXIMO_USD} USD`); return; }
+                if (precio > 0 && precio < PRECIO_MINIMO_USD) {
+                    mostrarError(`Para cobrar, el precio mínimo es de $${PRECIO_MINIMO_USD} USD. Deja 0 para un live gratis.`);
+                    return;
+                }
             }
 
             const categoria = CATEGORIAS.some(([v]) => v === select.value) ? select.value : 'general';
             cerrar({ titulo, categoria, precio: Math.round(precio * 100) / 100 });
         };
 
+        const contenido = [
+            el('label', { style: LABEL_STYLE, text: 'Título del live' }), input,
+            el('label', { style: LABEL_STYLE, text: 'Categoría' }), select
+        ];
+        if (precioInput) {
+            contenido.push(el('label', { style: LABEL_STYLE, text: 'Precio de acceso (USD)' }), precioInput, ayuda);
+        }
+        contenido.push(errorEl,
+            el('div', { class: 'livepass-modal-actions' },
+                el('button', { type: 'button', class: 'livepass-modal-btn-primary', onclick: confirmar, text: '◉ Comenzar live' }),
+                el('button', { type: 'button', class: 'livepass-modal-btn-secondary', onclick: () => cerrar(null), text: 'Cancelar' })));
+
         const backdrop = crearModal({
             id: 'modalDatosTransmision', icono: '◉', titulo: 'Iniciar transmisión',
             texto: 'Configura tu live', estilo: 'max-width:440px;text-align:left;',
-            contenido: [
-                el('label', { style: LABEL_STYLE, text: 'Título del live' }), input,
-                el('label', { style: LABEL_STYLE, text: 'Categoría' }), select,
-                el('label', { style: LABEL_STYLE, text: 'Precio de acceso (USD)' }), precioInput,
-                ayuda, errorEl,
-                el('div', { class: 'livepass-modal-actions' },
-                    el('button', { type: 'button', class: 'livepass-modal-btn-primary', onclick: confirmar, text: '◉ Comenzar live' }),
-                    el('button', { type: 'button', class: 'livepass-modal-btn-secondary', onclick: () => cerrar(null), text: 'Cancelar' }))
-            ]
+            contenido
         });
         backdrop.addEventListener('click', (e) => { if (e.target === backdrop) cerrar(null); });
         input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); confirmar(); } });
@@ -782,15 +837,16 @@ async function limpiarFallido(streamId) {
 }
 
 // ---------- CREAR TRANSMISIÓN (servidor) ----------
-// El precio lo valida la base: 0 o mínimo 16 USD
+// En la app el precio siempre es 0: no se crean lives de pago desde el móvil.
 async function crearTransmisionServidor(titulo, categoria, precio = 0) {
+    const precioFinal = pagosPermitidos() ? (Number(precio) || 0) : 0;
     const sb = await sbOrThrow();
     const { data, error } = await sb.rpc(RPC.crear, {
         p_titulo: titulo,
         p_categoria: categoria,
         p_room_name: null,
         p_grupo_id: null,
-        p_precio_acceso: Number(precio) || 0
+        p_precio_acceso: precioFinal
     });
     if (error) throw new Error(error.message || 'No se pudo crear la transmisión');
     const id = Number(data);
@@ -1129,6 +1185,11 @@ async function unirseATransmision(streamId) {
         await desconectarSala();
         resetearEstadoLocal();
         if (e.code === 'pago_requerido') {
+            // Dentro de la app no hay paywall: se informa de forma neutra y no se abre pago.
+            if (!pagosPermitidos()) {
+                mostrarAvisoAccesoApp();
+                return;
+            }
             mostrarPaywall(id, e.precioAcceso);
             return;
         }
@@ -1141,6 +1202,7 @@ async function unirseATransmision(streamId) {
 // ---------- SUSCRIPCIÓN AL CREADOR (live_seguidores) ----------
 // RLS: cada usuario solo inserta o borra su propia fila (seguidor_id = auth.uid()).
 // Índice único (streamer_id, seguidor_id): no se duplican suscripciones.
+// La suscripción es gratuita y no es un pago: se mantiene dentro de la app.
 function actualizarBotonSuscribir() {
     const b = $('btnSuscribir');
     if (!b) return;
@@ -1207,8 +1269,9 @@ async function alternarSuscripcion() {
     }
 }
 
-// ---------- PAGO DE ACCESO (espectadores de lives de pago) ----------
+// ---------- PAGO DE ACCESO (espectadores de lives de pago) — SOLO WEB ----------
 function mostrarPaywall(streamId, precio) {
+    if (!pagosPermitidos()) { mostrarAvisoAccesoApp(); return; } // guard
     $('paywallBackdrop')?.remove();
     const b = crearModal({
         id: 'paywallBackdrop',
@@ -1228,6 +1291,7 @@ function mostrarPaywall(streamId, precio) {
 }
 
 async function iniciarPagoAcceso(streamId) {
+    if (!pagosPermitidos()) { mostrarAvisoAccesoApp(); return; } // guard: nunca crea pago en la app
     try {
         const session = await getSession();
         if (!session) throw new Error('Inicia sesión para pagar');
@@ -1251,6 +1315,7 @@ async function iniciarPagoAcceso(streamId) {
 }
 
 function mostrarDepositoAcceso(orden, streamId) {
+    if (!pagosPermitidos()) return; // guard
     $('depositoAccesoBackdrop')?.remove();
     const moneda = String(orden.pay_currency || 'usdttrc20').toUpperCase();
     const qrBox = el('div', { class: 'deposito-qr', style: 'margin:0 auto 10px;min-height:180px;display:flex;justify-content:center;align-items:center;' },
@@ -1300,6 +1365,7 @@ function mostrarDepositoAcceso(orden, streamId) {
 }
 
 function iniciarEsperaPagoAcceso(ordenId, streamId) {
+    if (!pagosPermitidos()) return; // guard
     detenerEsperaPagoAcceso();
     const inicio = Date.now();
     _pagoAccesoTimer = setInterval(async () => {
@@ -1351,7 +1417,6 @@ async function cargarMetricas(streamId) {
         if (!t) return;
 
         // Suscriptores del canal: conteo directo en live_seguidores.
-        // La política de lectura es pública; no depende del contador general de usuarios.
         let suscriptores = 0;
         if (t.streamer_id) {
             const { count } = await sb.from('live_seguidores')
@@ -1447,7 +1512,14 @@ function aplicarRolUI(rol) {
         fin.title = etiqueta;
         fin.setAttribute('aria-label', etiqueta);
     }
-    document.querySelector('.donaciones-rapidas')?.style.setProperty('display', esViewer ? 'flex' : 'none');
+
+    // Donaciones: solo en web (en la app el contenedor se oculta por CSS y aquí también)
+    const donar = document.querySelector('.donaciones-rapidas');
+    if (donar) donar.style.setProperty('display', esViewer && pagosPermitidos() ? 'flex' : 'none');
+
+    // Mi Live Pass: solo en web
+    const btnPass = document.querySelector('[data-action="mi-livepass"]');
+    if (btnPass) btnPass.style.display = pagosPermitidos() ? '' : 'none';
 
     const chatInput = $('chatInput');
     if (chatInput) chatInput.disabled = rol === 'idle';
@@ -1594,8 +1666,9 @@ async function notificarSeguidores(streamId, titulo) {
     } catch {}
 }
 
-// ---------- DONACIONES ----------
+// ---------- DONACIONES — SOLO WEB ----------
 function abrirModalDonacion() {
+    if (!pagosPermitidos()) { showToast(MENSAJE_APP_SIN_PAGO, 'warning', 4000); return; } // guard
     if (_rol !== 'viewer' || !currentStreamId) { showToast('⚠️ Entra a un live para donar', 'warning'); return; }
     montoDonacionSeleccionado = null;
     redDonacionSeleccionada = null;
@@ -1634,6 +1707,7 @@ function abrirModalDonacion() {
 function cerrarModalDonacion() { $('donacionModalBackdrop')?.remove(); }
 
 function seleccionarMontoDonacion(monto) {
+    if (!pagosPermitidos()) return; // guard
     if (!Object.prototype.hasOwnProperty.call(DONACIONES, String(monto))) {
         showToast('⚠️ Monto no válido', 'error');
         return;
@@ -1649,6 +1723,7 @@ function seleccionarMontoDonacion(monto) {
 }
 
 function seleccionarRedDonacion(redId) {
+    if (!pagosPermitidos()) return; // guard
     if (!REDES_DONACION.some((r) => r.id === redId)) { showToast('⚠️ Red no válida', 'error'); return; }
     redDonacionSeleccionada = redId;
     document.querySelectorAll('#donacionRedes .btn-donacion').forEach((b) => {
@@ -1667,6 +1742,7 @@ function actualizarBotonDonacion() {
 
 // El enlace de pago es un <a> que toca el usuario: ningún navegador lo bloquea
 function mostrarEnlacePago(url) {
+    if (!pagosPermitidos()) return; // guard
     $('pagoModalBackdrop')?.remove();
     const b = crearModal({
         id: 'pagoModalBackdrop', icono: '◆', titulo: 'Pago listo',
@@ -1684,6 +1760,7 @@ function mostrarEnlacePago(url) {
 }
 
 async function confirmarDonacion() {
+    if (!pagosPermitidos()) { showToast(MENSAJE_APP_SIN_PAGO, 'warning', 4000); return; } // guard: nunca llama a la API de pago en la app
     if (_donacionEnCurso) return;
     if (_rol !== 'viewer' || !currentStreamId) { showToast('⚠️ Entra a un live para donar', 'warning'); return; }
     if (!Object.prototype.hasOwnProperty.call(DONACIONES, String(montoDonacionSeleccionado))) { showToast('⚠️ Monto no válido', 'error'); return; }
@@ -1728,6 +1805,7 @@ async function confirmarDonacion() {
 }
 
 function iniciarSondeoDonacion(donacionId, monto) {
+    if (!pagosPermitidos()) return; // guard
     detenerSondeoDonacion(donacionId);
     const inicio = Date.now();
     const timer = setInterval(async () => {
@@ -2002,5 +2080,6 @@ window.LiveApp = {
     mostrarModalLivePass,
     cerrarModalLivePass,
     abrirMembresiaLive,
-    abrirAppJuegos
+    abrirAppJuegos,
+    entornoApp: ES_APP
 };
