@@ -4,12 +4,24 @@
 // Modal de pago crypto, contador de tiempo, polling de estado,
 // verificación manual de pago.
 // Depende de: muro-config.js, muro-utils.js, muro-ventas.js
+//
+// v2.2: en la app Android (Google Play / WebView) no se abre ningún
+// modal de pago de tokens. Ver guard en muro-ventas.js.
 // ================================================================
+
+function bloqueadoEnAppPagos() {
+    return !!(window.MuroEntornoApp && window.MuroEntornoApp.esApp());
+}
 
 // ================================================================
 // MOSTRAR MODAL DE PAGO
 // ================================================================
 function mostrarModalPagoReal(pagoData) {
+    if (bloqueadoEnAppPagos()) {
+        showToast('Esta función estará disponible próximamente en la app.', 'warning');
+        return;
+    }
+
     var modal = document.getElementById('cryptoPaymentModal');
     if (!modal) return;
 
@@ -162,6 +174,11 @@ function iniciarPollingMuro(ventaId) {
 // VERIFICAR PAGO MANUALMENTE
 // ================================================================
 async function verificarPagoCrypto() {
+    if (bloqueadoEnAppPagos()) {
+        showToast('Esta función estará disponible próximamente en la app.', 'warning');
+        return;
+    }
+
     var modal = document.getElementById('cryptoPaymentModal');
     var ventaId = modal.dataset.ventaId;
     var btn = document.getElementById('btnVerificarPago');
