@@ -1,6 +1,6 @@
 /* ================================================================
    SARIEL'S · CONFIGURACIÓN
-   LAYOUT COMPARTIDO v2.2
+   LAYOUT COMPARTIDO v2.3
    Archivo: backend/public/features/shared/config-layout.js
 
    Conserva sin cambios:
@@ -8,6 +8,10 @@
    - Cliente Supabase compartido.
    - Preferencias locales y remotas.
    - Modal de confirmación y toasts.
+
+   v2.3:
+   - Carga diferida de nieve-global.js (nieve navideña).
+     Es un script aparte; si no carga, no afecta a nada más.
 
    v2.2:
    - Microinteracciones táctiles con transform y brillo (sin tocar layout).
@@ -923,11 +927,44 @@
     }
 
     /* ============================================================
+       NIEVE NAVIDEÑA GLOBAL
+       Carga diferida de nieve-global.js. Es independiente: si el
+       archivo no existe o falla, solo se registra un aviso en
+       consola y todo lo demás sigue igual.
+       Ruta: backend/public/features/shared/js/nieve-global.js
+       ============================================================ */
+
+    const RUTA_NIEVE_GLOBAL = '/features/shared/js/nieve-global.js?v=1';
+
+    function cargarNieveGlobal() {
+        try {
+            if (window.CsNieve) return;
+
+            if (document.querySelector('script[src*="nieve-global"]')) {
+                return;
+            }
+
+            const script = document.createElement('script');
+            script.src = RUTA_NIEVE_GLOBAL;
+            script.async = true;
+
+            script.onerror = function () {
+                console.warn(
+                    '[Configuración] No se pudo cargar nieve-global.js'
+                );
+            };
+
+            (document.head || document.documentElement).appendChild(script);
+        } catch (_) {}
+    }
+
+    /* ============================================================
        INICIO
        ============================================================ */
 
     cargarPreferenciasLocales();
     instalarMicrointeraccionesLayout();
+    cargarNieveGlobal();
 
     if (document.readyState === 'loading') {
         document.addEventListener(
