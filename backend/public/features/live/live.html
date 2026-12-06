@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" class="entorno-web">
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
@@ -13,6 +13,17 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet">
+
+    <!-- Detección de entorno: ANTES de dibujar la página (define la clase entorno-app si corre en la app) -->
+    <script src="/features/shared/js/app-entorno.js"></script>
+    <script>
+    (function () {
+        if (window.CsarielEntorno && window.CsarielEntorno.esApp()) {
+            document.documentElement.classList.remove('entorno-web');
+            document.documentElement.classList.add('entorno-app');
+        }
+    })();
+    </script>
 
     <!-- Compuerta de sesión: se ejecuta ANTES de dibujar la página -->
     <script>
@@ -1274,6 +1285,37 @@
         }
 
         /* ============================================================
+           ENTORNO APP (Google Play · WebView)
+           Oculta donaciones, Mi Live Pass y el paywall dentro de la app.
+           Los flujos de pago se bloquean también en live.js (guard).
+           ============================================================ */
+        .entorno-app #btnDonar,
+        .entorno-app [data-action="abrir-donacion"],
+        .entorno-app .donaciones-rapidas,
+        .entorno-app [data-action="mi-livepass"],
+        .entorno-app [data-action="abrir-membresia"],
+        .entorno-app #paywallBackdrop,
+        .entorno-app #depositoAccesoBackdrop,
+        .entorno-app #donacionModalBackdrop,
+        .entorno-app #pagoModalBackdrop {
+            display: none !important;
+        }
+
+        /* Aviso neutro cuando un live requiere acceso (lo inserta live.js) */
+        .aviso-acceso-app {
+            display: none;
+            margin: 0 0 12px;
+            padding: 12px 14px;
+            border-radius: 14px;
+            border: 1px solid var(--line);
+            background: var(--card);
+            color: var(--text-secondary);
+            font-size: 0.78rem;
+            text-align: center;
+        }
+        .entorno-app .aviso-acceso-app.visible { display: block; }
+
+        /* ============================================================
            ESCRITORIO · HUD de estudio (≥ 1024 px)
            Video a la izquierda; anuncio, donaciones y chat a la derecha.
            Solo cambia el CSS: los IDs y el DOM son los mismos.
@@ -1516,6 +1558,10 @@
                 </div>
             </div>
 
+            <div class="aviso-acceso-app" id="avisoAccesoApp" role="status">
+                Algunos lives requieren acceso. Esta función estará disponible próximamente en la app.
+            </div>
+
             <div class="donaciones-rapidas">
                 <button class="btn-donacion" data-action="abrir-donacion"><span class="monto">◆</span><span class="label">Donar</span></button>
             </div>
@@ -1570,6 +1616,6 @@
     <script src="/features/shared/js/presencia-global.js" defer></script>
     <script src="/features/shared/js/apariencia-global.js?v=7" defer></script>
     <script src="/features/shared/js/idiomas.js?v=9" defer></script>
-    <script type="module" src="/features/live/live.js?v=4.5"></script>
+    <script type="module" src="/features/live/live.js?v=4.6"></script>
 </body>
 </html>
