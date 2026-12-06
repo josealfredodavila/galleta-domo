@@ -5,16 +5,93 @@
 // confirmación de compra.
 // Depende de: muro-config.js, muro-utils.js, muro-publicar.js, muro-pagos.js
 //
-// v2.1:
-// - Sin emojis en comentarios ni en la interfaz (los iconos ya son SVG).
+// v2.2:
+// - Guard de entorno app (Google Play / WebView): en la app no se
+//   venden ni compran tokens (bienes digitales). Se muestra un aviso
+//   neutro y no se abre ningún flujo de pago.
+// - En la app se ocultan botones, precios y modales de venta/compra.
 // - Lógica, IDs y RPC (mi_perfil_privado, publicar_venta_tokens) sin cambios.
-// - Verificado en Supabase: ambas RPC existen con la firma que usa este archivo.
 // ================================================================
+
+// ================================================================
+// ENTORNO APP (guard compartido)
+// ================================================================
+// Expone window.MuroEntornoApp para que muro-pagos.js lo reutilice.
+(function () {
+    'use strict';
+
+    function detectarApp() {
+        try {
+            if (window.CsarielEntorno && typeof window.CsarielEntorno.esApp === 'function') {
+                return window.CsarielEntorno.esApp() === true;
+            }
+        } catch (e) { /* seguir con el respaldo */ }
+
+        try {
+            if (window.CsarielApp) return true;
+        } catch (e) { /* ignorar */ }
+
+        try {
+            if (new URLSearchParams(window.location.search).get('app') === 'android') return true;
+        } catch (e) { /* ignorar */ }
+
+        var ua = (navigator && navigator.userAgent) || '';
+        return /Android/i.test(ua) && /; wv\)/i.test(ua);
+    }
+
+    function aplicarOcultamientoApp() {
+        if (!detectarApp()) return;
+
+        document.documentElement.classList.add('entorno-app');
+
+        if (document.getElementById('muro-entorno-app-estilos')) return;
+
+        var selectores = [
+            '.entorno-app .btn-comprar',
+            '.entorno-app .post-venta',
+            '.entorno-app #valorMercado',
+            '.entorno-app #tokensDestacados',
+            '.entorno-app #tokenBadge',
+            '.entorno-app .btn-vender-token',
+            '.entorno-app .pf-iconos > button.venta',
+            '.entorno-app #modalVender',
+            '.entorno-app #modalConfirmarCompra',
+            '.entorno-app #cryptoPaymentModal'
+        ];
+
+        var st = document.createElement('style');
+        st.id = 'muro-entorno-app-estilos';
+        st.textContent = selectores.join(',') + '{display:none!important;}';
+        document.head.appendChild(st);
+    }
+
+    window.MuroEntornoApp = {
+        esApp: detectarApp
+    };
+
+    aplicarOcultamientoApp();
+})();
+
+// ================================================================
+// AVISO NEUTRO (sin precios ni invitación a pagar fuera de la app)
+// ================================================================
+function avisarVentaCompraNoDisponibleApp() {
+    showToast('Esta función estará disponible próximamente en la app.', 'warning');
+}
+
+function bloqueadoEnApp() {
+    return !!(window.MuroEntornoApp && window.MuroEntornoApp.esApp());
+}
 
 // ================================================================
 // MODAL VENTA — abrir
 // ================================================================
 function abrirModalVenta() {
+    if (bloqueadoEnApp()) {
+        avisarVentaCompraNoDisponibleApp();
+        return;
+    }
+
     var modal = document.getElementById('modalVender');
     if (!modal) return;
 
@@ -66,6 +143,11 @@ function actualizarResumenVenta() {
 // PUBLICAR VENTA DE TOKENS
 // ================================================================
 async function publicarVenta() {
+    if (bloqueadoEnApp()) {
+        avisarVentaCompraNoDisponibleApp();
+        return;
+    }
+
     var cantidadEl = document.getElementById('inputCantidadTokens');
     var precioEl = document.getElementById('inputPrecioToken');
     var btn = document.getElementById('btnPublicarVenta');
@@ -141,6 +223,11 @@ async function publicarVenta() {
 // MODAL COMPRA — abrir
 // ================================================================
 function abrirModalCompra(postId) {
+    if (bloqueadoEnApp()) {
+        avisarVentaCompraNoDisponibleApp();
+        return;
+    }
+
     var postCard = document.querySelector('[data-post-id="' + postId + '"]');
     if (!postCard) {
         showToast('No encontrada', 'error');
@@ -235,6 +322,11 @@ function cerrarModalConfirmacion() {
 // CONFIRMAR COMPRA (llama al backend + abre modal de pago)
 // ================================================================
 async function confirmarCompraCrypto() {
+    if (bloqueadoEnApp()) {
+        avisarVentaCompraNoDisponibleApp();
+        return;
+    }
+
     var modal = document.getElementById('modalConfirmarCompra');
     var postId = modal.dataset.postId;
     var disponibles = parseInt(modal.dataset.disponibles);
