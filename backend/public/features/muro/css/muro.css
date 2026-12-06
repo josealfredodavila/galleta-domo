@@ -1271,3 +1271,20 @@ html.tema-dia .footer, html[data-tema="dia"] .footer { color: #718096 !important
     .pf-anillo { width: 32px; height: 32px; }
     #emojiPicker { max-width: 220px; left: 50%; transform: translateX(-50%); }
 }
+
+/* ================================================================
+   14. BUSCADOR · MICRÓFONO SIN CÍRCULO
+   El botón #globalSearchVoz lo crea buscador-global.js con estilos
+   en línea (fondo y borde). Se anulan con !important; el JS no cambia.
+   El color del icono (dorado al escuchar) lo sigue controlando el JS.
+   ================================================================ */
+#globalSearchVoz {
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    outline: none;
+    -webkit-tap-highlight-color: transparent;
+    transition: opacity .15s ease;
+}
+#globalSearchVoz:active { opacity: .55; }
+#globalSearchVoz:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; border-radius: 8px; }
