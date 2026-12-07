@@ -644,6 +644,26 @@
         overflow: hidden;
         text-overflow: ellipsis;
     }
+
+    /* ================ INFORMACIÓN PERSONAL (v1) ================ */
+    .pi-wrap { display: grid; gap: 12px; margin: 0 0 14px; }
+    .pi-card { border-radius: 18px; padding: 14px 16px; background: rgba(5,8,15,.85); border: 1px solid rgba(0,229,255,.28); box-shadow: 0 0 18px rgba(0,229,255,.06); }
+    .pi-card[data-grupo="empleo"],
+    .pi-card[data-grupo="contacto"] { border-color: rgba(212,175,55,.32); }
+    .pi-head h3 { font-family: Orbitron, monospace; font-size: .78rem; letter-spacing: .8px; text-transform: uppercase; color: #00e5ff; margin: 0 0 8px; }
+    .pi-card[data-grupo="empleo"] .pi-head h3,
+    .pi-card[data-grupo="contacto"] .pi-head h3 { color: #f6e3a0; }
+    .pi-lista { list-style: none; margin: 0; padding: 0; }
+    .pi-lista li { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid rgba(255,255,255,.07); font-size: .82rem; }
+    .pi-lista li:last-child { border-bottom: 0; }
+    .pi-etq { color: #c0d8e8; flex-shrink: 0; }
+    .pi-val { color: #f0f4f8; text-align: right; word-break: break-word; max-width: 62%; }
+    .pi-val.vacio { color: #5d7385; font-style: italic; }
+    .pi-form { display: grid; gap: 10px; margin-top: 12px; }
+    .pi-form label { font-size: .72rem; color: #8aa8b8; display: grid; gap: 4px; }
+    .pi-form input, .pi-form textarea { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,.12); background: rgba(0,0,0,.4); color: #f0f4f8; font: inherit; font-size: .85rem; box-sizing: border-box; }
+    .pi-form textarea { min-height: 70px; resize: vertical; }
+    .pi-form[hidden] { display: none; }
 </style>
 </head>
 <body>
@@ -810,6 +830,29 @@
 
     <!-- PASAPORTE DIGITAL DEL DOMO (se llena dinámicamente por pasaporte-domo.js) -->
     <section id="pasaporteDomo" aria-live="polite"></section>
+
+    <!-- INFORMACIÓN PERSONAL (se llena por JS) -->
+    <section class="pi-wrap" id="perfilInfoWrap" aria-label="Información personal">
+        <div class="pi-card" data-grupo="detalles">
+            <div class="pi-head"><h3>Detalles y datos personales</h3></div>
+            <ul class="pi-lista" data-lista="detalles"></ul>
+        </div>
+        <div class="pi-card" data-grupo="empleo">
+            <div class="pi-head"><h3>Empleo y educación</h3></div>
+            <ul class="pi-lista" data-lista="empleo"></ul>
+        </div>
+        <div class="pi-card" data-grupo="intereses">
+            <div class="pi-head"><h3>Intereses y pasatiempos</h3></div>
+            <ul class="pi-lista" data-lista="intereses"></ul>
+        </div>
+        <div class="pi-card" data-grupo="contacto">
+            <div class="pi-head"><h3>Contacto y enlaces</h3></div>
+            <ul class="pi-lista" data-lista="contacto"></ul>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" id="piBtnEditar">Editar información</button>
+        <form class="pi-form" id="piForm" hidden></form>
+        <div class="msg" id="piMsg"></div>
+    </section>
 
     <div class="repartidor-section" id="repartidorSection" style="display:none;">
         <div class="rep-header">
@@ -2309,6 +2352,176 @@
 
 <!-- Script del Carrusel 3D horizontal -->
 <script src="/features/perfil/js/carrusel-3d.js" defer></script>
+
+<!-- ================================================================
+     INFORMACIÓN PERSONAL · LECTURA, EDICIÓN Y GUARDADO (v1)
+     Requiere: tabla perfil_info y columnas de usuarios (ciudad, sitio_web, telefono, email)
+     ================================================================ -->
+<script>
+(function () {
+    'use strict';
+
+    var CAMPOS = [
+        { k: 'ciudad_actual', e: 'Ciudad actual', g: 'detalles', src: 'usuarios', col: 'ciudad', max: 80 },
+        { k: 'ciudad_origen', e: 'Ciudad de origen', g: 'detalles', src: 'perfil', max: 80 },
+        { k: 'cumpleanos', e: 'Cumpleaños', g: 'detalles', src: 'perfil', tipo: 'date' },
+        { k: 'situacion_sentimental', e: 'Situación sentimental', g: 'detalles', src: 'perfil', max: 60 },
+        { k: 'familia', e: 'Familia', g: 'detalles', src: 'perfil', max: 120 },
+        { k: 'genero', e: 'Género', g: 'detalles', src: 'perfil', max: 60 },
+        { k: 'idiomas', e: 'Idiomas', g: 'detalles', src: 'perfil', max: 120 },
+        { k: 'sobre_mi', e: 'Información sobre mí', g: 'detalles', src: 'perfil', max: 500, area: true },
+        { k: 'experiencia_laboral', e: 'Experiencia laboral', g: 'empleo', src: 'perfil', max: 200 },
+        { k: 'escuela', e: 'Escuela o universidad', g: 'empleo', src: 'perfil', max: 120 },
+        { k: 'pasatiempos', e: 'Pasatiempos', g: 'intereses', src: 'perfil', max: 200 },
+        { k: 'musica', e: 'Música', g: 'intereses', src: 'perfil', max: 200 },
+        { k: 'programas_tv', e: 'Programas de TV', g: 'intereses', src: 'perfil', max: 200 },
+        { k: 'peliculas', e: 'Películas', g: 'intereses', src: 'perfil', max: 200 },
+        { k: 'juegos', e: 'Juegos', g: 'intereses', src: 'perfil', max: 200 },
+        { k: 'deportistas', e: 'Deportistas y equipos', g: 'intereses', src: 'perfil', max: 200 },
+        { k: 'viajes', e: 'Viajes y lugares', g: 'intereses', src: 'perfil', max: 200 },
+        { k: 'sitio_web', e: 'Sitios web', g: 'contacto', src: 'usuarios', col: 'sitio_web', max: 200 },
+        { k: 'medios_sociales', e: 'Medios sociales', g: 'contacto', src: 'perfil', max: 300, area: true },
+        { k: 'telefono', e: 'Teléfono', g: 'contacto', src: 'usuarios', col: 'telefono', max: 20 },
+        { k: 'correo', e: 'Correo', g: 'contacto', src: 'readonly' }
+    ];
+
+    var datos = { uid: null, usuarios: {}, perfil: {} };
+    var editando = false;
+
+    function $(sel) { return document.querySelector(sel); }
+
+    async function cliente() {
+        for (var i = 0; i < 100 && !window.supabaseClient; i++) {
+            await new Promise(function (r) { setTimeout(r, 100); });
+        }
+        return window.supabaseClient || null;
+    }
+
+    function valor(f) {
+        if (f.src === 'usuarios') return datos.usuarios[f.col];
+        if (f.src === 'readonly') return datos.usuarios.email;
+        return datos.perfil[f.k];
+    }
+
+    function formato(f, v) {
+        if (v === null || v === undefined || v === '') return null;
+        if (f.tipo === 'date') {
+            var d = new Date(v + 'T00:00:00');
+            return isNaN(d) ? v : d.toLocaleDateString('es-MX', { day: 'numeric', month: 'long', year: 'numeric' });
+        }
+        return String(v);
+    }
+
+    function pintar() {
+        CAMPOS.forEach(function (f) {
+            var lista = document.querySelector('[data-lista="' + f.g + '"]');
+            if (!lista) return;
+            var li = lista.querySelector('[data-campo="' + f.k + '"]');
+            if (!li) {
+                li = document.createElement('li');
+                li.setAttribute('data-campo', f.k);
+                li.innerHTML = '<span class="pi-etq"></span><span class="pi-val"></span>';
+                lista.appendChild(li);
+            }
+            li.querySelector('.pi-etq').textContent = f.e;
+            var texto = formato(f, valor(f));
+            var span = li.querySelector('.pi-val');
+            span.textContent = texto || 'Añadir';
+            span.classList.toggle('vacio', !texto);
+        });
+    }
+
+    async function cargar() {
+        var c = await cliente();
+        if (!c) return;
+        var s = await c.auth.getSession();
+        var u = s.data && s.data.session && s.data.session.user;
+        if (!u) return;
+        var r1 = await c.from('usuarios').select('ciudad,sitio_web,telefono,email').eq('id', u.id).maybeSingle();
+        var r2 = await c.from('perfil_info').select('*').eq('usuario_id', u.id).maybeSingle();
+        datos.uid = u.id;
+        datos.usuarios = r1.data || {};
+        datos.perfil = r2.data || {};
+        pintar();
+    }
+
+    function construirForm() {
+        var form = $('#piForm');
+        form.innerHTML = '';
+        CAMPOS.filter(function (f) { return f.src !== 'readonly'; }).forEach(function (f) {
+            var lab = document.createElement('label');
+            lab.textContent = f.e;
+            var input = f.area ? document.createElement('textarea') : document.createElement('input');
+            if (f.tipo === 'date') input.type = 'date';
+            if (f.max) input.maxLength = f.max;
+            input.name = f.k;
+            var v = valor(f);
+            input.value = v || '';
+            lab.appendChild(input);
+            form.appendChild(lab);
+        });
+        var guardar = document.createElement('button');
+        guardar.type = 'submit';
+        guardar.className = 'btn btn-gold btn-sm';
+        guardar.textContent = 'Guardar';
+        form.appendChild(guardar);
+    }
+
+    async function guardar(e) {
+        e.preventDefault();
+        var msg = $('#piMsg');
+        var c = await cliente();
+        if (!c || !datos.uid) return;
+
+        var fd = new FormData($('#piForm'));
+        var uCampos = {}, pCampos = {};
+        CAMPOS.forEach(function (f) {
+            if (f.src === 'readonly') return;
+            var raw = fd.get(f.k);
+            var v = raw === '' ? null : raw;
+            if (f.src === 'usuarios') uCampos[f.col] = v;
+            else pCampos[f.k] = v;
+        });
+
+        try {
+            var r1 = await c.from('usuarios').update(uCampos).eq('id', datos.uid);
+            if (r1.error) throw r1.error;
+            pCampos.usuario_id = datos.uid;
+            pCampos.updated_at = new Date().toISOString();
+            var r2 = await c.from('perfil_info').upsert(pCampos, { onConflict: 'usuario_id' });
+            if (r2.error) throw r2.error;
+            msg.textContent = 'Información guardada.';
+            editando = false;
+            $('#piForm').hidden = true;
+            $('#piBtnEditar').textContent = 'Editar información';
+            await cargar();
+        } catch (err) {
+            msg.textContent = 'No se pudo guardar: ' + (err.message || 'error');
+        }
+    }
+
+    function iniciar() {
+        var btn = $('#piBtnEditar');
+        var form = $('#piForm');
+        if (!btn || !form) return;
+
+        btn.addEventListener('click', function () {
+            editando = !editando;
+            if (editando) construirForm();
+            form.hidden = !editando;
+            btn.textContent = editando ? 'Cancelar' : 'Editar información';
+        });
+        form.addEventListener('submit', guardar);
+        cargar();
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', iniciar, { once: true });
+    } else {
+        iniciar();
+    }
+})();
+</script>
 
 </body>
 </html>
