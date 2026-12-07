@@ -1,15 +1,15 @@
 // ================================================================
-// PERFIL · ACCIONES DE PUBLICACIÓN · v2.0
+// PERFIL · ACCIONES DE PUBLICACIÓN · v2.1
 // Ruta: backend/public/features/perfil/perfil-publicaciones-acciones.js
 // Se carga DESPUÉS de perfil-publicaciones.js.
 //
-// Cambios v2.0:
-//  - Se quita el visor propio (#pfVisor). El visor de publicaciones
-//    es VisorMediaGlobal (lo usa perfil-publicaciones.js).
-//  - Se mantiene el menú ☰ en la cabecera de cada publicación:
-//    me interesa / no me interesa, notificar, guardar, descargar foto,
-//    copiar enlace, compartir, etiquetar (si es tuya) y reportar.
-//  - Iconos en SVG de línea (sin emojis ni engranes).
+// CAMBIOS v2.1:
+//  - Enlaces públicos apuntan a /features/perfil-publico/perfil-publico.html
+//    (antes daban 404).
+//  - Dueño de la publicación leído de data-owner-id (antes no se detectaba,
+//    y en tus publicaciones aparecía "Reportar" en lugar de "Etiquetar").
+//  - Se reemplazan los window.prompt() nativos (etiquetar y copiar enlace)
+//    por un modal propio.
 //
 // Requiere en la página: window.supabaseClient, descargarArchivoForzado
 // (de perfil-publicaciones.js) y opcionalmente window.showToast.
@@ -21,7 +21,7 @@
     if (window.__pfAccionesIniciado) return;
     window.__pfAccionesIniciado = true;
 
-    var RUTA_PUBLICO = '/features/perfil/perfil-publico.html';
+    var RUTA_PUBLICO = '/features/perfil-publico/perfil-publico.html';
 
     // ------------------------------------------------------------
     // Utilidades
@@ -81,14 +81,13 @@
     }
 
     function datosDeTarjeta(card) {
-        var contenedor = card.querySelector('.comentarios-container');
         var handleEl = card.querySelector('.pub-autor-handle');
         var handle = handleEl ? handleEl.textContent.replace('@', '').trim() : '';
         var img = card.querySelector('.pub-media-wrap img, .contenido img');
         var video = card.querySelector('.pub-media-wrap video, .contenido video');
         return {
             id: idDeTarjeta(card),
-            ownerId: contenedor ? contenedor.dataset.dueno : '',
+            ownerId: card.dataset.ownerId || '',
             handle: handle,
             mediaUrl: img ? img.src : (video ? video.src : null),
             mediaTipo: img ? 'imagen' : (video ? 'video' : null)
@@ -96,7 +95,7 @@
     }
 
     // ============================================================
-    // ESTILOS DEL MENÚ
+    // ESTILOS
     // ============================================================
     function estilosBase() {
         if (document.getElementById('pf-estilos')) return;
@@ -133,9 +132,105 @@
             '.pf-sheet .pf-acciones { display: flex; gap: 8px; margin-top: 12px; }',
             '.pf-sheet .pf-acciones button { flex: 1; padding: 11px; border-radius: 99px; border: 1px solid rgba(0,229,255,.35);',
             '  background: transparent; color: #00e5ff; font-weight: 700; cursor: pointer; }',
-            '.pf-sheet .pf-acciones button.pf-primario { background: linear-gradient(135deg,#00e5ff,#8b5cf6); color: #05080f; border: 0; }'
+            '.pf-sheet .pf-acciones button.pf-primario { background: linear-gradient(135deg,#00e5ff,#8b5cf6); color: #05080f; border: 0; }',
+
+            '.pf-modal { width: 100%; max-width: 340px; background: #0b121c; border: 1px solid rgba(0,229,255,.3);',
+            '  border-radius: 18px; padding: 18px; box-sizing: border-box; }',
+            '.pf-modal h4 { margin: 0 0 10px; color: #00e5ff; font-family: "Orbitron", monospace; font-size: .85rem; letter-spacing: 1px; }',
+            '.pf-modal-texto { margin: 0 0 12px; color: #c0d8e8; font-size: .86rem; line-height: 1.45; }',
+            '.pf-modal-input { width: 100%; padding: 11px 12px; border-radius: 12px; background: rgba(0,0,0,.4);',
+            '  border: 1px solid rgba(0,229,255,.2); color: #f0f4f8; font: inherit; box-sizing: border-box; }',
+            '.pf-modal .pf-acciones { display: flex; gap: 8px; margin-top: 14px; }',
+            '.pf-modal .pf-acciones button { flex: 1; padding: 10px; border-radius: 99px; border: 1px solid rgba(0,229,255,.35);',
+            '  background: transparent; color: #00e5ff; font-weight: 700; cursor: pointer; }',
+            '.pf-modal .pf-acciones button.pf-primario { background: linear-gradient(135deg,#00e5ff,#8b5cf6); color: #05080f; border: 0; }'
         ].join('\n');
         document.head.appendChild(s);
+    }
+
+    // ============================================================
+    // MODAL DE TEXTO PROPIO (reemplaza window.prompt)
+    // Devuelve el texto (string) o null si se cancela.
+    // ============================================================
+    function pedirTexto(opc) {
+        opc = opc || {};
+
+        return new Promise(function (resolve) {
+            var fondo = document.createElement('div');
+            fondo.className = 'pf-sheet-bg';
+            fondo.setAttribute('role', 'dialog');
+            fondo.setAttribute('aria-modal', 'true');
+
+            var caja = document.createElement('div');
+            caja.className = 'pf-modal';
+
+            var h = document.createElement('h4');
+            h.textContent = opc.titulo || '';
+            caja.appendChild(h);
+
+            if (opc.texto) {
+                var p = document.createElement('p');
+                p.className = 'pf-modal-texto';
+                p.textContent = opc.texto;
+                caja.appendChild(p);
+            }
+
+            var input = document.createElement('input');
+            input.type = 'text';
+            input.className = 'pf-modal-input';
+            input.value = opc.valor || '';
+            input.placeholder = opc.placeholder || '';
+            input.maxLength = opc.maxLength || 200;
+            input.readOnly = !!opc.soloLectura;
+            caja.appendChild(input);
+
+            var acc = document.createElement('div');
+            acc.className = 'pf-acciones';
+
+            var cancelar = document.createElement('button');
+            cancelar.type = 'button';
+            cancelar.textContent = opc.soloLectura ? 'Cerrar' : 'Cancelar';
+
+            var aceptar = document.createElement('button');
+            aceptar.type = 'button';
+            aceptar.className = 'pf-primario';
+            aceptar.textContent = opc.textoOk || 'Aceptar';
+
+            if (opc.soloLectura) {
+                acc.appendChild(cancelar);
+            } else {
+                acc.appendChild(cancelar);
+                acc.appendChild(aceptar);
+            }
+
+            caja.appendChild(acc);
+            fondo.appendChild(caja);
+            document.body.appendChild(fondo);
+
+            if (opc.soloLectura) {
+                setTimeout(function () { input.select(); }, 0);
+            } else {
+                input.focus();
+            }
+
+            function cerrar(valor) {
+                document.removeEventListener('keydown', onTecla);
+                fondo.remove();
+                resolve(valor);
+            }
+
+            function onTecla(e) {
+                if (e.key === 'Escape') cerrar(null);
+                if (e.key === 'Enter' && !opc.soloLectura) cerrar(input.value.trim());
+            }
+
+            cancelar.addEventListener('click', function () { cerrar(null); });
+            aceptar.addEventListener('click', function () { cerrar(input.value.trim()); });
+            fondo.addEventListener('click', function (e) {
+                if (e.target === fondo) cerrar(null);
+            });
+            document.addEventListener('keydown', onTecla);
+        });
     }
 
     // ============================================================
@@ -294,7 +389,13 @@
             await navigator.clipboard.writeText(url);
             toast('Enlace copiado', 'success');
         } catch (e) {
-            window.prompt('Copia el enlace:', url);
+            // Respaldo sin prompt nativo: se muestra el enlace en un modal para copiarlo.
+            await pedirTexto({
+                titulo: 'Copiar enlace',
+                texto: 'Selecciona el enlace y cópialo.',
+                valor: url,
+                soloLectura: true
+            });
         }
     }
 
@@ -316,20 +417,40 @@
     }
 
     async function etiquetar(d, sesion) {
-        var handle = window.prompt('Escribe el @usuario a etiquetar (sin @):', '');
-        handle = (handle || '').trim().replace(/^@/, '');
-        if (!/^[A-Za-z0-9_]{1,40}$/.test(handle)) { if (handle) toast('Usuario no válido', 'warning'); return; }
+        var entrada = await pedirTexto({
+            titulo: 'Etiquetar persona',
+            texto: 'Escribe el @usuario a etiquetar (sin @).',
+            placeholder: 'usuario',
+            maxLength: 41,
+            textoOk: 'Etiquetar'
+        });
+
+        if (entrada === null) return;
+
+        var handle = entrada.replace(/^@+/, '').trim();
+
+        if (!handle) return;
+
+        if (!/^[A-Za-z0-9_]{1,40}$/.test(handle)) {
+            toast('Usuario no válido', 'warning');
+            return;
+        }
+
         try {
             var u = await sesion.client.from('usuarios').select('id').eq('handle', handle).maybeSingle();
+
             if (!u.data) { toast('No encontramos a @' + handle, 'warning'); return; }
             if (u.data.id === sesion.user.id) { toast('No puedes etiquetarte a ti mismo', 'warning'); return; }
+
             var r = await sesion.client.from('publicacion_etiquetas').insert({
                 publicacion_id: d.id, usuario_id: u.data.id, etiquetado_por: sesion.user.id
             });
+
             if (r.error) {
                 if (r.error.code === '23505') { toast('Ya está etiquetado', 'warning'); return; }
                 throw r.error;
             }
+
             toast('Etiquetado @' + handle, 'success');
         } catch (e) { console.error(e); toast('No se pudo etiquetar', 'error'); }
     }
