@@ -1,10 +1,14 @@
 // ================================================================
 // PERFIL · PUBLICACIONES
-// v17 — control de reproducción unificado (VideoControlGlobal),
-//        sin estilos de play/pausa propios.
+// v18 — confirmación de borrado con modal propio (sin confirm nativo)
+//        y dueño de la publicación en data-owner-id.
 // Ruta: backend/public/features/perfil/js/perfil-publicaciones.js
 //
-// CAMBIOS v17 (todo es compatible hacia atrás):
+// CAMBIOS v18:
+//  - Eliminar publicación: se usa un modal propio en lugar de confirm().
+//  - Cada tarjeta guarda data-owner-id (usado por el menú de acciones).
+//
+// CAMBIOS v17 (se conservan):
 //  - Memoria: al re-renderizar el feed se desconecta el observer,
 //    se destruyen los controles de video y se libera el src de los
 //    videos retirados. Las URLs temporales de vista previa también
@@ -59,7 +63,7 @@ var pubControlesVideo = new WeakMap();
 var pubControlesActivos = [];
 
 // ================================================================
-// ESTILOS MÍNIMOS (skeleton y botón Reintentar)
+// ESTILOS MÍNIMOS (skeleton, botón Reintentar y modal de confirmación)
 // ================================================================
 
 function pubInstalarEstilos() {
@@ -82,6 +86,17 @@ function pubInstalarEstilos() {
             'background:transparent;color:inherit;cursor:pointer;font:inherit;' +
             'border:1px solid var(--line-strong,rgba(128,128,128,.4));}' +
         '.pub-reintentar:focus-visible{outline:2px solid var(--focus,currentColor);outline-offset:2px;}' +
+        '.pub-modal-fondo{position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.6);' +
+            'display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;}' +
+        '.pub-modal{width:100%;max-width:320px;background:#0b1410;border:1px solid rgba(0,229,255,.3);' +
+            'border-radius:16px;padding:20px;box-shadow:0 12px 40px rgba(0,0,0,.6);box-sizing:border-box;}' +
+        '.pub-modal-texto{margin:0 0 18px;font-size:.95rem;line-height:1.45;color:#f0f4f8;}' +
+        '.pub-modal-acciones{display:flex;gap:10px;justify-content:flex-end;}' +
+        '.pub-modal-btn{padding:9px 16px;border-radius:10px;font:inherit;font-size:.85rem;font-weight:700;' +
+            'cursor:pointer;border:1px solid transparent;}' +
+        '.pub-modal-btn.cancelar{background:transparent;border-color:rgba(255,255,255,.18);color:#c0d8e8;}' +
+        '.pub-modal-btn.aceptar{background:rgba(0,229,255,.15);border-color:rgba(0,229,255,.55);color:#00e5ff;}' +
+        '.pub-modal-btn.peligro{background:rgba(255,51,102,.15);border-color:rgba(255,51,102,.55);color:#ff3366;}' +
         '@media (prefers-reduced-motion:reduce){' +
             '.pub-skel-avatar,.pub-skel-linea,.pub-skel-bloque{animation:none;}' +
         '}';
@@ -110,7 +125,68 @@ function pubHtmlSkeleton() {
 }
 
 // ================================================================
-// HELPERS DE ALMACENAMIENTO / TOAST SEGUROS
+// MODAL DE CONFIRMACIÓN PROPIO (reemplaza confirm() nativo)
+// ================================================================
+
+function pubConfirmarModal(texto, opciones) {
+    opciones = opciones || {};
+
+    return new Promise(function (resolve) {
+        var fondo = document.createElement('div');
+        fondo.className = 'pub-modal-fondo';
+        fondo.setAttribute('role', 'dialog');
+        fondo.setAttribute('aria-modal', 'true');
+
+        var caja = document.createElement('div');
+        caja.className = 'pub-modal';
+
+        var p = document.createElement('p');
+        p.className = 'pub-modal-texto';
+        p.textContent = texto;
+
+        var acciones = document.createElement('div');
+        acciones.className = 'pub-modal-acciones';
+
+        var cancelar = document.createElement('button');
+        cancelar.type = 'button';
+        cancelar.className = 'pub-modal-btn cancelar';
+        cancelar.textContent = opciones.textoCancelar || 'Cancelar';
+
+        var aceptar = document.createElement('button');
+        aceptar.type = 'button';
+        aceptar.className = 'pub-modal-btn ' + (opciones.peligro ? 'peligro' : 'aceptar');
+        aceptar.textContent = opciones.textoOk || 'Aceptar';
+
+        acciones.appendChild(cancelar);
+        acciones.appendChild(aceptar);
+        caja.appendChild(p);
+        caja.appendChild(acciones);
+        fondo.appendChild(caja);
+        document.body.appendChild(fondo);
+
+        function cerrar(valor) {
+            document.removeEventListener('keydown', onTecla);
+            fondo.remove();
+            resolve(valor);
+        }
+
+        function onTecla(e) {
+            if (e.key === 'Escape') cerrar(false);
+        }
+
+        cancelar.addEventListener('click', function () { cerrar(false); });
+        aceptar.addEventListener('click', function () { cerrar(true); });
+        fondo.addEventListener('click', function (e) {
+            if (e.target === fondo) cerrar(false);
+        });
+        document.addEventListener('keydown', onTecla);
+
+        aceptar.focus();
+    });
+}
+
+// ================================================================
+// UTILIDADES DE ALMACENAMIENTO / TOAST SEGUROS
 // ================================================================
 
 function pubPrefAutoReproducir() {
@@ -1350,6 +1426,7 @@ function pubConstruirTarjeta(p, miId) {
 
     card.className = 'publicacion-card';
     card.dataset.id = p.id;
+    card.dataset.ownerId = String(p.usuario_id || '');
 
     var header = document.createElement('div');
     header.className = 'header';
@@ -1718,7 +1795,7 @@ async function liberarArchivoPublicacion(mediaUrl) {
 }
 
 // ================================================================
-// ELIMINAR PUBLICACIÓN
+// ELIMINAR PUBLICACIÓN (confirmación con modal propio)
 // ================================================================
 
 async function eliminarMiPublicacion(publicacionId, event) {
@@ -1727,7 +1804,12 @@ async function eliminarMiPublicacion(publicacionId, event) {
         event.stopPropagation();
     }
 
-    if (!confirm('¿Seguro que quieres eliminar esta publicación?')) return;
+    var confirmado = await pubConfirmarModal(
+        '¿Seguro que quieres eliminar esta publicación?',
+        { textoOk: 'Eliminar', peligro: true }
+    );
+
+    if (!confirmado) return;
 
     try {
         var client = window.supabaseClient;
@@ -1813,5 +1895,5 @@ window.pubAbrirVisor = pubAbrirVisor;
 window.pubCerrarVisor = pubCerrarVisor;
 
 // ================================================================
-// FIN · PERFIL PUBLICACIONES v17
+// FIN · PERFIL PUBLICACIONES v18
 // ================================================================
