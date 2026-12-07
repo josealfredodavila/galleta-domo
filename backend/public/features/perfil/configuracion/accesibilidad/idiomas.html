@@ -76,7 +76,7 @@
         .cfg-idioma-codigo {
             font-family: 'Orbitron', monospace;
             font-size: 0.65rem;
-            color: var(--cfg-text-dim);
+            color: var(--cfg-text-dim, #8aa8b8);
             background: rgba(255, 255, 255, 0.05);
             padding: 3px 10px;
             border-radius: 8px;
@@ -94,6 +94,11 @@
             font-size: 1.2rem;
             font-weight: 700;
             flex-shrink: 0;
+        }
+
+        a.cfg-item {
+            text-decoration: none;
+            color: inherit;
         }
 
         .cfg-loading {
@@ -153,23 +158,14 @@
     <h2 class="cfg-section-title" data-clave="idi_sec_contenido">Idiomas de contenido</h2>
 
     <div class="cfg-list" id="seccionContenido">
-        <button type="button" class="cfg-item" id="btnIdiomasFeed">
+        <a class="cfg-item" href="/features/perfil/configuracion/privacidad/contenido-que-ves.html">
             <span class="cfg-item-icon" data-icono="globe"></span>
             <span class="cfg-item-content">
                 <span class="cfg-item-title" data-clave="idi_contenido_titulo">Idiomas del contenido que ves</span>
                 <span class="cfg-item-desc" data-clave="idi_contenido_desc">Elige en qué idiomas quieres ver contenido en tu feed</span>
             </span>
             <span class="cfg-item-chevron" data-icono="chevronRight"></span>
-        </button>
-
-        <button type="button" class="cfg-item" id="btnTraduccionAuto">
-            <span class="cfg-item-icon" data-icono="messageCircle"></span>
-            <span class="cfg-item-content">
-                <span class="cfg-item-title" data-clave="idi_traduccion_titulo">Traducir publicaciones automáticamente</span>
-                <span class="cfg-item-desc" data-clave="idi_traduccion_desc">Traduce automáticamente publicaciones en otros idiomas</span>
-            </span>
-            <span class="cfg-item-chevron" data-icono="chevronRight"></span>
-        </button>
+        </a>
     </div>
 
     <div class="cfg-aviso cfg-aviso-info" data-clave="idi_aviso">
@@ -188,14 +184,16 @@
 (function () {
 
     const AUTH_TIMEOUT_MS = 10000;
-    const IDIOMA_LOCAL_KEY = 'idioma_preferido';
+    const ESPERA_TRADUCCIONES_MS = 3000;
     const CACHE_PREFERENCIA_PREFIJO = 'sariels_i18n_v7_pref_';
     const IDIOMA_RESPALDO = 'es-MX';
+    const RUTA_INDEX = '/';
+    const RUTA_CONFIGURACION = '/features/perfil/configuracion/index.html';
 
     const $ = (sel) => document.querySelector(sel);
 
-    let clienteSupabase = null;
-    let sesionActual = null;
+    let cliente = null;
+    let sesion = null;
 
     /* ============================================================
        HELPERS
@@ -211,14 +209,12 @@
         return div.innerHTML;
     }
 
-    // Texto traducido con respaldo en español
     function tt(clave, respaldo) {
         return typeof window.tConFallback === 'function'
             ? window.tConFallback(clave, respaldo)
             : respaldo;
     }
 
-    // Reemplaza {nombre} y similares en una traducción
     function reemplazarVars(texto, vars) {
         return Object.keys(vars).reduce(function (acc, k) {
             return acc.split('{' + k + '}').join(vars[k]);
@@ -237,10 +233,9 @@
         }
     }
 
-    /* Borra la caché de preferencia de idioma que usa idiomas.js.
-       Sin esto, después de recargar puede volver el idioma anterior hasta 1 hora. */
+    /* Borra la caché de preferencia de idioma de idiomas.js.
+       Sin esto, tras recargar puede volver el idioma anterior. */
     function limpiarCachePreferencia(userId) {
-        if (!userId) return;
         try {
             localStorage.removeItem(CACHE_PREFERENCIA_PREFIJO + userId);
         } catch (e) {
@@ -266,59 +261,15 @@
                 localStorage.setItem('wallet_returnTo', returnTo);
             }
 
-            window.location.replace('/');
+            window.location.replace(RUTA_INDEX);
         } catch (e) {
-            window.location.replace('/');
+            window.location.replace(RUTA_INDEX);
         }
-    }
-
-    // Obtiene el cliente de Supabase existente o crea uno con las credenciales del ecosistema.
-    async function obtenerCliente() {
-        if (clienteSupabase) {
-            return clienteSupabase;
-        }
-
-        // 1. Intentar obtener el cliente existente
-        if (typeof window.cfgEsperarSupabase === 'function') {
-            try {
-                clienteSupabase = await window.cfgEsperarSupabase();
-            } catch (_) {}
-        }
-
-        if (!clienteSupabase) {
-            clienteSupabase = window.supabaseClient || null;
-        }
-
-        // 2. Si no existe, crearlo con las credenciales directas
-        if (!clienteSupabase) {
-            if (!window.supabase || typeof window.supabase.createClient !== 'function') {
-                throw new Error('Supabase SDK no disponible.');
-            }
-
-            try {
-                clienteSupabase = window.supabase.createClient(
-                    'https://zultnlogdoajehbswlih.supabase.co',
-                    'sb_publishable_S3jONAz3mRO4JKBRhUdI1A_-nsyVhKu',
-                    {
-                        auth: {
-                            persistSession: true,
-                            autoRefreshToken: true,
-                            detectSessionInUrl: true
-                        }
-                    }
-                );
-                window.supabaseClient = clienteSupabase;
-            } catch (error) {
-                console.error('[Idiomas] Error creando cliente Supabase:', error);
-                throw new Error('No se pudo inicializar Supabase.');
-            }
-        }
-
-        return clienteSupabase;
     }
 
     /* ============================================================
        GUARD DE AUTENTICACIÓN
+       La pantalla exige sesión: sin ella, se redirige al inicio.
        ============================================================ */
 
     async function guardiaDeAutenticacion() {
@@ -328,24 +279,19 @@
         }, AUTH_TIMEOUT_MS);
 
         try {
-            const client = await obtenerCliente();
+            cliente = await window.cfgEsperarSupabase();
 
-            if (!client) {
-                throw new Error('Cliente Supabase no disponible.');
-            }
-
-            const resultado = await client.auth.getSession();
-            const session = resultado && resultado.data ? resultado.data.session : null;
+            const resultado = await cliente.auth.getSession();
+            sesion = resultado && resultado.data ? resultado.data.session : null;
 
             clearTimeout(salvaguarda);
 
-            if (!session) {
+            if (!sesion) {
                 irAlIndexConReturnTo();
                 return null;
             }
 
-            sesionActual = session;
-            return client;
+            return cliente;
         } catch (error) {
             clearTimeout(salvaguarda);
             console.error('[Idiomas] Error de autenticación:', error);
@@ -355,38 +301,33 @@
     }
 
     /* ============================================================
-       CARGAR IDIOMAS DISPONIBLES
+       CARGAR IDIOMAS
+       Fuente de verdad: usuarios.idioma_preferido_id.
+       Si la cuenta no tiene idioma, se muestra el de respaldo (es-MX),
+       que es el que la app usa en ese caso.
        ============================================================ */
 
     async function cargarIdiomas(client) {
         try {
-            let idiomaActualId = null;
+            const { data: usuario, error: errorUsuario } = await client
+                .from('usuarios')
+                .select('idioma_preferido_id')
+                .eq('id', sesion.user.id)
+                .maybeSingle();
 
-            if (sesionActual) {
-                const { data: usuario } = await client
-                    .from('usuarios')
-                    .select('idioma_preferido_id')
-                    .eq('id', sesionActual.user.id)
-                    .maybeSingle();
+            if (errorUsuario) throw errorUsuario;
 
-                if (usuario && usuario.idioma_preferido_id) {
-                    idiomaActualId = usuario.idioma_preferido_id;
-                }
-            }
-
-            if (!idiomaActualId) {
-                idiomaActualId = localStorage.getItem(IDIOMA_LOCAL_KEY);
-            }
+            let idiomaActualId = usuario && usuario.idioma_preferido_id
+                ? usuario.idioma_preferido_id
+                : null;
 
             const { data: idiomas, error } = await client
                 .from('idiomas_sistema')
-                .select('id, codigo, nombre, nombre_nativo, bandera, activo')
+                .select('id, codigo, nombre, nombre_nativo, bandera')
                 .eq('activo', true)
                 .order('nombre', { ascending: true });
 
-            if (error) {
-                throw error;
-            }
+            if (error) throw error;
 
             if (!idiomas || idiomas.length === 0) {
                 $('#seccionIdiomas').innerHTML =
@@ -396,9 +337,7 @@
                 return;
             }
 
-            // Si el idioma guardado ya no está activo, usar el predeterminado
-            const existe = idiomas.some(i => i.id === idiomaActualId);
-            if (!existe) {
+            if (!idiomas.some(i => i.id === idiomaActualId)) {
                 const predeterminado = idiomas.find(i => i.codigo === IDIOMA_RESPALDO) || idiomas[0];
                 idiomaActualId = predeterminado.id;
             }
@@ -441,6 +380,12 @@
                 card.addEventListener('click', function () {
                     seleccionarIdioma(idioma);
                 });
+                card.addEventListener('keydown', function (e) {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        seleccionarIdioma(idioma);
+                    }
+                });
             }
 
             contenedor.appendChild(card);
@@ -449,6 +394,7 @@
 
     /* ============================================================
        SELECCIONAR IDIOMA
+       Guarda en la cuenta, limpia la caché y recarga.
        ============================================================ */
 
     async function seleccionarIdioma(idioma) {
@@ -465,34 +411,17 @@
             danger: false
         });
 
-        if (!ok) {
-            return;
-        }
+        if (!ok) return;
 
         try {
-            const client = await obtenerCliente();
+            const { error } = await cliente
+                .from('usuarios')
+                .update({ idioma_preferido_id: idioma.id })
+                .eq('id', sesion.user.id);
 
-            // 1. Primero la base de datos (fuente de verdad para cuentas con sesión)
-            if (client && sesionActual) {
-                const { error } = await client
-                    .from('usuarios')
-                    .update({ idioma_preferido_id: idioma.id })
-                    .eq('id', sesionActual.user.id);
+            if (error) throw error;
 
-                if (error) {
-                    throw error;
-                }
-
-                // 2. Borrar la caché de preferencia para que la recarga use el idioma nuevo
-                limpiarCachePreferencia(sesionActual.user.id);
-            }
-
-            // 3. Preferencia local para visitantes y respaldo
-            try {
-                localStorage.setItem(IDIOMA_LOCAL_KEY, idioma.id);
-            } catch (e) {
-                console.warn('[Idiomas] No se pudo guardar idioma local:', e);
-            }
+            limpiarCachePreferencia(sesion.user.id);
 
             toast(
                 reemplazarVars(
@@ -513,26 +442,12 @@
     }
 
     /* ============================================================
-       SECCIÓN DE CONTENIDO (próximamente)
+       NAVEGACIÓN E ICONOS
        ============================================================ */
 
-    function iniciarSeccionContenido() {
+    function iniciarIconos() {
         document.querySelectorAll('[data-icono]').forEach(function (el) {
             el.innerHTML = icon(el.getAttribute('data-icono'));
-        });
-
-        $('#btnIdiomasFeed').addEventListener('click', function () {
-            toast(
-                tt('idi_proximamente_feed', '⏳ Selector de idiomas del feed próximamente'),
-                'warning'
-            );
-        });
-
-        $('#btnTraduccionAuto').addEventListener('click', function () {
-            toast(
-                tt('idi_traduccion_proximamente', '⏳ Traducción automática próximamente'),
-                'warning'
-            );
         });
     }
 
@@ -543,8 +458,22 @@
             back.innerHTML = icon('back');
 
             back.addEventListener('click', function () {
-                window.location.href = '/features/perfil/configuracion/index.html';
+                window.location.href = RUTA_CONFIGURACION;
             });
+        }
+    }
+
+    /* Espera las traducciones, pero nunca más de ESPERA_TRADUCCIONES_MS. */
+    async function esperarTraduccionesConLimite() {
+        if (typeof window.esperarIdiomas !== 'function') return;
+
+        try {
+            await Promise.race([
+                window.esperarIdiomas(),
+                new Promise(function (resolve) { setTimeout(resolve, ESPERA_TRADUCCIONES_MS); })
+            ]);
+        } catch (e) {
+            console.warn('[Idiomas] Error esperando traducciones:', e);
         }
     }
 
@@ -555,23 +484,13 @@
     window.addEventListener('DOMContentLoaded', async function () {
         const client = await guardiaDeAutenticacion();
 
-        if (!client) {
-            return;
-        }
+        if (!client) return;
 
         iniciarBotonVolver();
-        iniciarSeccionContenido();
+        iniciarIconos();
 
         await cargarIdiomas(client);
-
-        // Esperar traducciones y aplicarlas antes de mostrar la página
-        if (typeof window.esperarIdiomas === 'function') {
-            try {
-                await window.esperarIdiomas();
-            } catch (e) {
-                console.warn('[Idiomas] Error esperando traducciones:', e);
-            }
-        }
+        await esperarTraduccionesConLimite();
 
         traducir(document);
 
