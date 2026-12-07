@@ -1,14 +1,42 @@
 // ================================================================
 // PERFIL · PUBLICACIONES
-// v16 — control de reproducción unificado (VideoControlGlobal),
+// v17 — control de reproducción unificado (VideoControlGlobal),
 //        sin estilos de play/pausa propios.
 // Ruta: backend/public/features/perfil/js/perfil-publicaciones.js
+//
+// CAMBIOS v17 (todo es compatible hacia atrás):
+//  - Memoria: al re-renderizar el feed se desconecta el observer,
+//    se destruyen los controles de video y se libera el src de los
+//    videos retirados. Las URLs temporales de vista previa también
+//    se revocan al ocultar la página.
+//  - Video: solo reproduce automáticamente el video más visible;
+//    pausa los que salen de pantalla y al ocultar la pestaña;
+//    recuerda si el usuario pausó a mano (no lo reanuda solo);
+//    respeta "ahorro de datos" y la preferencia de autoplay.
+//  - Carga: skeleton mientras se descarga el feed, estado de error
+//    con botón "Reintentar" y reintento automático al volver la red.
+//  - Publicar: progreso de subida en el botón, aviso si no hay red,
+//    mensajes de error claros y aviso al cerrar la página mientras
+//    se sube un archivo.
+//  - Historial: si el visor se cierra con su propio botón, se limpia
+//    la entrada de historial para evitar un "atrás" muerto.
+//  - Accesibilidad: imágenes del feed abribles con teclado.
+//  - Ruta del perfil público alineada con el resto del ecosistema
+//    (/features/perfil-publico/perfil-publico.html).
+//
+// MARCA DE AGUA: este archivo NO crea ni estiliza ninguna marca de
+// agua. El contenido multimedia se monta en .pub-media-container
+// (img / video). Si la marca se superpone, la define el CSS global
+// o el visor (VisorMediaGlobal) o VideoControlGlobal.
 // ================================================================
 
 window.listaMultimediaPerfil = [];
 
-var PUB_RUTA_PERFIL_PUBLICO = '/features/perfil/perfil-publico.html';
+var PUB_RUTA_PERFIL_PUBLICO = '/features/perfil-publico/perfil-publico.html';
 var PUB_RUTA_PERFIL_PROPIO = '/features/perfil/perfil.html';
+
+// Tiempo máximo de una subida (10 minutos).
+var PUB_TIMEOUT_SUBIDA_MS = 10 * 60 * 1000;
 
 if (typeof window.archivosSeleccionados === 'undefined') {
     window.archivosSeleccionados = { imagen: null, video: null };
@@ -21,8 +49,65 @@ var pubPreviewObjectUrls = {};
 // Candado contra dobles envíos concurrentes de publicaciones.
 var pubPublicandoEnCurso = false;
 
+// Indica que la última carga del feed falló (para reintentar al volver la red).
+var pubUltimaCargaFallida = false;
+
 // Control unificado: se monta sobre cada video del perfil.
 var pubControlesVideo = new WeakMap();
+
+// Lista de controles activos, para poder destruirlos al re-renderizar.
+var pubControlesActivos = [];
+
+// ================================================================
+// ESTILOS MÍNIMOS (skeleton y botón Reintentar)
+// ================================================================
+
+function pubInstalarEstilos() {
+    if (document.getElementById('pub-ux-css')) return;
+
+    var style = document.createElement('style');
+    style.id = 'pub-ux-css';
+    style.textContent =
+        '.pub-skel{padding:14px 0;}' +
+        '.pub-skel-head{display:flex;align-items:center;gap:10px;margin-bottom:10px;}' +
+        '.pub-skel-avatar,.pub-skel-linea,.pub-skel-bloque{display:block;' +
+            'background:var(--line,rgba(128,128,128,.18));border-radius:8px;' +
+            'animation:pubSkelPulso 1.4s ease-in-out infinite;}' +
+        '.pub-skel-avatar{width:40px;height:40px;border-radius:50%;}' +
+        '.pub-skel-l1{width:38%;height:12px;}' +
+        '.pub-skel-l2{width:80%;height:12px;margin-bottom:10px;}' +
+        '.pub-skel-bloque{width:100%;height:160px;border-radius:14px;}' +
+        '@keyframes pubSkelPulso{0%,100%{opacity:.5;}50%{opacity:1;}}' +
+        '.pub-reintentar{margin-top:12px;padding:8px 18px;border-radius:999px;' +
+            'background:transparent;color:inherit;cursor:pointer;font:inherit;' +
+            'border:1px solid var(--line-strong,rgba(128,128,128,.4));}' +
+        '.pub-reintentar:focus-visible{outline:2px solid var(--focus,currentColor);outline-offset:2px;}' +
+        '@media (prefers-reduced-motion:reduce){' +
+            '.pub-skel-avatar,.pub-skel-linea,.pub-skel-bloque{animation:none;}' +
+        '}';
+
+    (document.head || document.documentElement).appendChild(style);
+}
+
+pubInstalarEstilos();
+
+function pubHtmlSkeleton() {
+    var html = '';
+
+    for (var i = 0; i < 2; i++) {
+        html +=
+            '<div class="pub-skel" aria-hidden="true">' +
+                '<div class="pub-skel-head">' +
+                    '<span class="pub-skel-avatar"></span>' +
+                    '<span class="pub-skel-linea pub-skel-l1"></span>' +
+                '</div>' +
+                '<span class="pub-skel-linea pub-skel-l2"></span>' +
+                '<span class="pub-skel-bloque"></span>' +
+            '</div>';
+    }
+
+    return html;
+}
 
 // ================================================================
 // HELPERS DE ALMACENAMIENTO / TOAST SEGUROS
@@ -35,6 +120,18 @@ function pubPrefAutoReproducir() {
     } catch (e) {
         return 'true';
     }
+}
+
+// Autoplay permitido: preferencia del usuario y sin "ahorro de datos".
+function pubAutoplayPermitido() {
+    if (pubPrefAutoReproducir() === 'false') return false;
+
+    try {
+        var con = navigator.connection;
+        if (con && con.saveData) return false;
+    } catch (e) {}
+
+    return true;
 }
 
 function pubToastSeguro(mensaje, tipo, duracion) {
@@ -92,6 +189,7 @@ function pubCrearAvatar(nombre, url) {
         imagen.src = url;
         imagen.alt = '';
         imagen.loading = 'lazy';
+        imagen.decoding = 'async';
         imagen.style.cssText = 'width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;';
 
         imagen.onerror = function () {
@@ -127,12 +225,58 @@ function pubUrlPerfilAutor(handle, usuarioId, miId) {
     return PUB_RUTA_PERFIL_PUBLICO + '?u=' + encodeURIComponent(h);
 }
 
+// Espera (máx. maxMs) a que exista el cliente de Supabase compartido.
+function pubObtenerCliente(maxMs) {
+    return new Promise(function (resolve) {
+        if (window.supabaseClient) {
+            resolve(window.supabaseClient);
+            return;
+        }
+
+        var espera = 0;
+
+        var timer = setInterval(function () {
+            espera += 100;
+
+            if (window.supabaseClient) {
+                clearInterval(timer);
+                resolve(window.supabaseClient);
+            } else if (espera >= (maxMs || 3000)) {
+                clearInterval(timer);
+                resolve(null);
+            }
+        }, 100);
+    });
+}
+
+// Mensaje de error claro para el usuario.
+function pubMensajeError(error, porDefecto) {
+    if (esErrorModeracionPerfil(error)) return 'Contenido no permitido';
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        return 'Sin conexión. Revisa tu internet e inténtalo de nuevo.';
+    }
+
+    var msg = error && error.message ? String(error.message) : '';
+
+    if (/failed to fetch|networkerror|load failed/i.test(msg)) {
+        return 'No se pudo conectar con el servidor. Inténtalo de nuevo.';
+    }
+
+    if (error && error.status === 401) {
+        return 'Tu sesión expiró. Vuelve a iniciar sesión.';
+    }
+
+    return msg || porDefecto;
+}
+
 // ================================================================
 // BACK SEGURO (history / popstate)
 // ================================================================
 
 var pubCapasHistorial = [];
 var pubHistorialListenerActivo = false;
+var pubConsumiendoHistorial = false;
 
 function pubHistorialDisponible() {
     try {
@@ -147,7 +291,8 @@ function pubRegistrarCapaHistorial(tipo, cerrarFn) {
 
     var capa = {
         tipo: tipo,
-        cerrar: typeof cerrarFn === 'function' ? cerrarFn : function () {}
+        cerrar: typeof cerrarFn === 'function' ? cerrarFn : function () {},
+        t: Date.now()
     };
 
     pubCapasHistorial.push(capa);
@@ -183,19 +328,53 @@ function pubQuitarCapaHistorial(capa) {
     }
 }
 
+// Quita todas las capas de un tipo. Devuelve true si había alguna.
 function pubLimpiarCapasPorTipo(tipo) {
+    var habia = false;
+
     for (var i = pubCapasHistorial.length - 1; i >= 0; i--) {
         if (pubCapasHistorial[i].tipo === tipo) {
             pubCapasHistorial.splice(i, 1);
+            habia = true;
         }
     }
+
+    return habia;
 }
 
 function pubHayCapaActiva() {
     return pubCapasHistorial.length > 0;
 }
 
+// Consume la entrada de historial que se agregó al abrir el visor,
+// solo si la entrada actual es una de las nuestras.
+function pubConsumirEntradaHistorial() {
+    if (!pubHistorialDisponible()) return;
+
+    try {
+        var estado = window.history.state;
+
+        if (estado && estado.csarielCapa) {
+            pubConsumiendoHistorial = true;
+
+            setTimeout(function () {
+                pubConsumiendoHistorial = false;
+            }, 600);
+
+            window.history.back();
+        }
+    } catch (e) {
+        pubConsumiendoHistorial = false;
+    }
+}
+
 function pubManejarPopstate() {
+    // El "atrás" lo provocamos nosotros al limpiar una capa: se ignora.
+    if (pubConsumiendoHistorial) {
+        pubConsumiendoHistorial = false;
+        return;
+    }
+
     if (!pubHayCapaActiva()) {
         return;
     }
@@ -232,6 +411,8 @@ function pubMontarControl(videoEl, contenedor) {
     });
 
     pubControlesVideo.set(videoEl, ctrl);
+
+    if (ctrl) pubControlesActivos.push(ctrl);
 }
 
 // ================================================================
@@ -242,6 +423,14 @@ var pubMotorVideo = {
     videoActivo: null,
     velocidadRecordada: 1
 };
+
+// Distingue pausas hechas por el sistema (scroll, visor, pestaña oculta)
+// de pausas hechas por la persona (para no reanudar lo que ella pausó).
+var pubVideosPausadosPorSistema = new WeakSet();
+var pubVideosPausadosPorUsuario = new WeakSet();
+
+// Proporción visible de cada video del feed (video -> 0..1).
+var pubRatiosVideo = new Map();
 
 function pubEsVideoDelVisor(video) {
     return Boolean(window.VisorMediaGlobal && typeof window.VisorMediaGlobal.contieneVideo === 'function' && window.VisorMediaGlobal.contieneVideo(video));
@@ -269,6 +458,17 @@ function pubReproducirVideo(video) {
     }
 }
 
+// Pausa un video marcándolo como pausa del sistema.
+function pubPausarSistema(video) {
+    if (!video || video.paused) return;
+
+    pubVideosPausadosPorSistema.add(video);
+
+    try {
+        video.pause();
+    } catch (e) {}
+}
+
 function pubLimpiarVideoActivo(video) {
     if (!video) return;
 
@@ -289,9 +489,7 @@ function pubPausarOtrosVideos(videoActual) {
 
     if (pubEsVideoDelVisor(anterior) || pubEsVideoFlotante(anterior)) return;
 
-    try {
-        anterior.pause();
-    } catch (e) {}
+    pubPausarSistema(anterior);
 }
 
 function pubPausarTodosLosVideosDelFeed(excepto) {
@@ -306,11 +504,91 @@ function pubPausarTodosLosVideosDelFeed(excepto) {
             if (pubEsVideoDelVisor(v)) continue;
             if (pubEsVideoFlotante(v)) continue;
 
-            try {
-                v.pause();
-            } catch (e) {}
+            pubPausarSistema(v);
         }
     } catch (e) {}
+
+    pubMotorVideo.videoActivo = null;
+}
+
+// Decide qué video del feed debe reproducirse: el más visible (>= 50 %).
+// Los que salen de pantalla (< 25 %) se pausan.
+function pubEvaluarVideosFeed() {
+    if (document.hidden || pubVisorEstaAbierto()) return;
+
+    var autoplay = pubAutoplayPermitido();
+    var mejor = null;
+    var mejorRatio = 0;
+    var obsoletos = [];
+
+    pubRatiosVideo.forEach(function (ratio, video) {
+        if (!video.isConnected) {
+            obsoletos.push(video);
+            return;
+        }
+
+        if (pubEsVideoDelVisor(video) || pubEsVideoFlotante(video)) return;
+
+        if (ratio < 0.25) {
+            pubPausarSistema(video);
+            return;
+        }
+
+        if (
+            autoplay &&
+            ratio >= 0.5 &&
+            ratio > mejorRatio &&
+            !pubVideosPausadosPorUsuario.has(video)
+        ) {
+            mejor = video;
+            mejorRatio = ratio;
+        }
+    });
+
+    obsoletos.forEach(function (v) {
+        pubRatiosVideo.delete(v);
+        pubLimpiarVideoActivo(v);
+    });
+
+    if (mejor && mejor.paused) {
+        mejor.muted = true;
+        pubReproducirVideo(mejor);
+    }
+}
+
+// Libera todo lo asociado a los videos y controles del feed actual.
+function pubLimpiarFeed(container) {
+    if (videoObserverPerfil) {
+        try {
+            videoObserverPerfil.disconnect();
+        } catch (e) {}
+    }
+
+    pubRatiosVideo.clear();
+
+    pubControlesActivos.forEach(function (ctrl) {
+        try {
+            if (ctrl && typeof ctrl.destruir === 'function') ctrl.destruir();
+        } catch (e) {}
+    });
+
+    pubControlesActivos = [];
+
+    if (container) {
+        var videos = container.querySelectorAll('video');
+
+        for (var i = 0; i < videos.length; i++) {
+            var v = videos[i];
+
+            if (pubEsVideoDelVisor(v) || pubEsVideoFlotante(v)) continue;
+
+            try {
+                v.pause();
+                v.removeAttribute('src');
+                v.load();
+            } catch (e) {}
+        }
+    }
 
     pubMotorVideo.videoActivo = null;
 }
@@ -322,34 +600,95 @@ function pubPausarTodosLosVideosDelFeed(excepto) {
 function pubAbrirVisor(indice, postId, esDueno) {
     var lista = Array.isArray(window.listaMultimediaPerfil) ? window.listaMultimediaPerfil : [];
 
-    if (!lista[indice] || !window.VisorMediaGlobal) return;
+    if (!lista[indice]) return;
+
+    if (!window.VisorMediaGlobal || typeof window.VisorMediaGlobal.abrir !== 'function') {
+        pubToastSeguro('El visor no está disponible. Recarga la página.', 'error');
+        return;
+    }
+
+    // Si quedó una capa huérfana de un visor ya cerrado, se descarta.
+    if (!pubVisorEstaAbierto()) {
+        pubLimpiarCapasPorTipo('visor');
+    }
 
     pubPausarTodosLosVideosDelFeed(null);
 
-    pubRegistrarCapaHistorial('visor', function () {
+    var capa = pubRegistrarCapaHistorial('visor', function () {
         if (window.VisorMediaGlobal) window.VisorMediaGlobal.cerrar();
     });
 
-    window.VisorMediaGlobal.abrir({
-        items: lista,
-        indice: indice,
-        playbackRate: pubMotorVideo.velocidadRecordada || 1,
-        onEliminar: function (item) {
-            eliminarMiPublicacion(item.postId || postId, null);
-        },
-        onOcultar: function (item) {
-            var card = document.querySelector('.publicacion-card[data-id="' + item.postId + '"]');
-            if (card) card.remove();
-        }
-    });
+    try {
+        window.VisorMediaGlobal.abrir({
+            items: lista,
+            indice: indice,
+            playbackRate: pubMotorVideo.velocidadRecordada || 1,
+            onEliminar: function (item) {
+                eliminarMiPublicacion(item.postId || postId, null);
+            },
+            onOcultar: function (item) {
+                var card = document.querySelector('.publicacion-card[data-id="' + item.postId + '"]');
+                if (card) card.remove();
+            }
+        });
+    } catch (error) {
+        pubQuitarCapaHistorial(capa);
+        if (capa) pubConsumirEntradaHistorial();
+        pubToastSeguro('No se pudo abrir el visor', 'error');
+    }
 }
 
 function pubCerrarVisor() {
-    pubLimpiarCapasPorTipo('visor');
+    var habia = pubLimpiarCapasPorTipo('visor');
+
     if (window.VisorMediaGlobal && typeof window.VisorMediaGlobal.cerrar === 'function') {
         window.VisorMediaGlobal.cerrar();
     }
+
+    if (habia) pubConsumirEntradaHistorial();
 }
+
+// Si el visor se cierra con su propio botón, se limpia la capa de
+// historial y se retoma la reproducción del feed. Se detecta con el
+// cambio de clase de <html> que ya aplica apariencia-global.js.
+var pubObservadorVisor = null;
+
+function pubSincronizarEstadoVisor() {
+    if (pubVisorEstaAbierto()) return;
+
+    var huerfanas = false;
+
+    for (var i = pubCapasHistorial.length - 1; i >= 0; i--) {
+        var capa = pubCapasHistorial[i];
+
+        // Margen para no descartar una capa recién abierta.
+        if (capa.tipo === 'visor' && (Date.now() - capa.t) > 500) {
+            pubCapasHistorial.splice(i, 1);
+            huerfanas = true;
+        }
+    }
+
+    if (huerfanas) pubConsumirEntradaHistorial();
+
+    pubEvaluarVideosFeed();
+}
+
+function pubVigilarVisor() {
+    if (pubObservadorVisor || typeof MutationObserver === 'undefined') return;
+
+    try {
+        pubObservadorVisor = new MutationObserver(pubSincronizarEstadoVisor);
+
+        pubObservadorVisor.observe(document.documentElement, {
+            attributes: true,
+            attributeFilter: ['class']
+        });
+    } catch (e) {
+        pubObservadorVisor = null;
+    }
+}
+
+pubVigilarVisor();
 
 // ================================================================
 // MODERACIÓN
@@ -386,43 +725,78 @@ function htmlAvisoModeracionPerfil() {
 // SUBIDA DE ARCHIVOS
 // ================================================================
 
-async function subirArchivoConModeracion(archivo, destino, tipo, token) {
-    var fd = new FormData();
+// Sube el archivo a /api/media/upload con progreso (onProgress recibe 0..1).
+// Mantiene el mismo contrato: resuelve con { ok, url, ... } o rechaza con
+// un Error que incluye .status.
+function subirArchivoConModeracion(archivo, destino, tipo, token, onProgress) {
+    return new Promise(function (resolve, reject) {
+        var fd = new FormData();
 
-    fd.append('file', archivo);
-    fd.append('destino', destino);
-    fd.append('tipo', tipo);
+        fd.append('file', archivo);
+        fd.append('destino', destino);
+        fd.append('tipo', tipo);
 
-    var respuesta = await fetch('/api/media/upload', {
-        method: 'POST',
-        headers: {
-            'Authorization': 'Bearer ' + token
-        },
-        body: fd
+        var xhr = new XMLHttpRequest();
+
+        xhr.open('POST', '/api/media/upload', true);
+        xhr.setRequestHeader('Authorization', 'Bearer ' + token);
+        xhr.timeout = PUB_TIMEOUT_SUBIDA_MS;
+
+        if (xhr.upload && typeof onProgress === 'function') {
+            xhr.upload.onprogress = function (e) {
+                if (e.lengthComputable && e.total > 0) {
+                    onProgress(e.loaded / e.total);
+                }
+            };
+        }
+
+        xhr.onload = function () {
+            var data = null;
+
+            try {
+                data = JSON.parse(xhr.responseText || '{}');
+            } catch (e) {
+                data = {};
+            }
+
+            if (xhr.status < 200 || xhr.status >= 300 || !data || !data.ok) {
+                var error = new Error(
+                    data && data.error ? data.error : 'No se pudo subir el archivo'
+                );
+
+                error.status = xhr.status;
+                reject(error);
+                return;
+            }
+
+            if (!data.url || !pubEsUrlSegura(data.url)) {
+                reject(new Error('El servidor no devolvió una URL válida para el archivo.'));
+                return;
+            }
+
+            resolve(data);
+        };
+
+        xhr.onerror = function () {
+            var error = new Error('No se pudo conectar con el servidor. Inténtalo de nuevo.');
+            error.status = 0;
+            reject(error);
+        };
+
+        xhr.ontimeout = function () {
+            var error = new Error('La subida tardó demasiado. Inténtalo de nuevo.');
+            error.status = 0;
+            reject(error);
+        };
+
+        xhr.onabort = function () {
+            var error = new Error('La subida fue cancelada.');
+            error.status = 0;
+            reject(error);
+        };
+
+        xhr.send(fd);
     });
-
-    var data = null;
-
-    try {
-        data = await respuesta.json();
-    } catch (e) {
-        data = {};
-    }
-
-    if (!respuesta.ok || !data.ok) {
-        var error = new Error(
-            data && data.error ? data.error : 'No se pudo subir el archivo'
-        );
-
-        error.status = respuesta.status;
-        throw error;
-    }
-
-    if (!data.url || !pubEsUrlSegura(data.url)) {
-        throw new Error('El servidor no devolvió una URL válida para el archivo.');
-    }
-
-    return data;
 }
 
 // ================================================================
@@ -473,6 +847,22 @@ var PUB_MIME_MAP = {
     'application/javascript': 'js'
 };
 
+// Extensión tomada de la ruta de una URL (sin parámetros), o ''.
+function pubExtensionDeUrl(url) {
+    try {
+        var ruta = new URL(url).pathname;
+        var punto = ruta.lastIndexOf('.');
+
+        if (punto === -1) return '';
+
+        var ext = ruta.substring(punto + 1).toLowerCase();
+
+        return /^[a-z0-9]{1,5}$/.test(ext) ? ext : '';
+    } catch (e) {
+        return '';
+    }
+}
+
 async function descargarArchivoForzado(url, nombreOriginal) {
     var blobUrl = null;
 
@@ -494,8 +884,10 @@ async function descargarArchivoForzado(url, nombreOriginal) {
 
         if (nombreOriginal && nombreOriginal.indexOf('.') !== -1) {
             extension = nombreOriginal.split('.').pop().split('?')[0].toLowerCase();
-        } else if (blob.type) {
-            extension = PUB_MIME_MAP[blob.type] || 'file';
+        } else if (blob.type && PUB_MIME_MAP[blob.type]) {
+            extension = PUB_MIME_MAP[blob.type];
+        } else {
+            extension = pubExtensionDeUrl(url);
         }
 
         if (!extension) extension = 'file';
@@ -643,11 +1035,13 @@ function renderizarPreviewPerfil() {
         if (tipo === 'imagen') {
             media = document.createElement('img');
             media.alt = 'Vista previa';
+            media.decoding = 'async';
         } else {
             media = document.createElement('video');
             media.muted = true;
             media.controls = true;
             media.playsInline = true;
+            media.preload = 'metadata';
         }
 
         var objectUrl = URL.createObjectURL(file);
@@ -660,6 +1054,7 @@ function renderizarPreviewPerfil() {
         quitar.type = 'button';
         quitar.className = 'remove-btn';
         quitar.textContent = '×';
+        quitar.setAttribute('aria-label', 'Quitar archivo');
 
         quitar.addEventListener('click', function () {
             quitarArchivoPerfil(tipo);
@@ -730,17 +1125,37 @@ async function publicarDesdePerfil() {
 
     if (btn && btn.disabled) return;
 
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        pubToastSeguro('Sin conexión. Revisa tu internet e inténtalo de nuevo.', 'error');
+        return;
+    }
+
     pubPublicandoEnCurso = true;
 
     var textoOriginalBtn = btn ? btn.innerHTML : null;
 
     if (btn) {
         btn.disabled = true;
-        btn.innerHTML = 'Publicando...';
+        btn.setAttribute('aria-busy', 'true');
+        btn.textContent = 'Publicando...';
+    }
+
+    // Muestra el avance de la subida en el botón (solo cuando cambia el %).
+    var ultimoPorcentaje = -1;
+
+    function mostrarProgreso(fraccion) {
+        if (!btn) return;
+
+        var pct = Math.min(100, Math.round(fraccion * 100));
+
+        if (pct === ultimoPorcentaje) return;
+        ultimoPorcentaje = pct;
+
+        btn.textContent = pct >= 100 ? 'Procesando...' : 'Subiendo ' + pct + '%';
     }
 
     try {
-        var client = window.supabaseClient;
+        var client = await pubObtenerCliente(1500);
 
         if (!client) throw new Error('Supabase no está listo.');
 
@@ -767,7 +1182,8 @@ async function publicarDesdePerfil() {
                 archivosSeleccionados.imagen,
                 'muro-videos',
                 'imagen',
-                token
+                token,
+                mostrarProgreso
             );
 
             mediaUrl = resImg.url;
@@ -778,12 +1194,15 @@ async function publicarDesdePerfil() {
                 archivosSeleccionados.video,
                 'muro-videos',
                 'video',
-                token
+                token,
+                mostrarProgreso
             );
 
             mediaUrl = resVid.url;
             mediaType = 'video';
         }
+
+        if (btn) btn.textContent = 'Publicando...';
 
         var insertResult = await client.from('publicaciones').insert({
             usuario_id: session.user.id,
@@ -820,10 +1239,9 @@ async function publicarDesdePerfil() {
         await cargarMisPublicaciones(true);
 
     } catch (error) {
+        // El texto y los archivos se conservan para poder reintentar.
         pubToastSeguro(
-            esErrorModeracionPerfil(error)
-                ? 'Contenido no permitido'
-                : (error.message || 'No se pudo crear la publicación'),
+            pubMensajeError(error, 'No se pudo crear la publicación'),
             'error'
         );
     } finally {
@@ -831,10 +1249,20 @@ async function publicarDesdePerfil() {
 
         if (btn) {
             btn.disabled = false;
+            btn.removeAttribute('aria-busy');
+
             if (textoOriginalBtn !== null) btn.innerHTML = textoOriginalBtn;
         }
     }
 }
+
+// Aviso al cerrar o recargar la página mientras se está publicando.
+window.addEventListener('beforeunload', function (e) {
+    if (!pubPublicandoEnCurso) return;
+
+    e.preventDefault();
+    e.returnValue = '';
+});
 
 // ================================================================
 // OBSERVADOR DE VIDEOS DEL FEED
@@ -848,33 +1276,25 @@ if (typeof IntersectionObserver !== 'undefined') {
             var video = entry.target;
 
             if (!video || !video.isConnected) {
-                if (video) pubLimpiarVideoActivo(video);
+                if (video) {
+                    pubRatiosVideo.delete(video);
+                    pubLimpiarVideoActivo(video);
+
+                    try {
+                        videoObserverPerfil.unobserve(video);
+                    } catch (e) {}
+                }
+
                 return;
             }
 
-            if (pubVisorEstaAbierto()) return;
-
-            if (pubEsVideoDelVisor(video)) return;
-
-            if (pubEsVideoFlotante(video)) return;
-
-            if (entry.isIntersecting && entry.intersectionRatio >= 0.5) {
-                var autoPlayPref = pubPrefAutoReproducir();
-
-                if (autoPlayPref !== 'false') {
-                    video.muted = true;
-
-                    if (video.paused) {
-                        pubReproducirVideo(video);
-                    }
-                }
-
-            } else if (video !== pubMotorVideo.videoActivo) {
-                try {
-                    video.pause();
-                } catch (e) {}
-            }
+            pubRatiosVideo.set(
+                video,
+                entry.isIntersecting ? entry.intersectionRatio : 0
+            );
         });
+
+        pubEvaluarVideosFeed();
     }, {
         threshold: [0, 0.25, 0.5, 0.75, 1]
     });
@@ -886,6 +1306,267 @@ if (typeof IntersectionObserver !== 'undefined') {
 
 var pubVersionRender = 0;
 
+function pubMostrarEstadoError(container, mensaje) {
+    pubLimpiarFeed(container);
+
+    container.innerHTML = '';
+
+    var caja = document.createElement('div');
+    caja.className = 'empty-state';
+
+    var titulo = document.createElement('h4');
+    titulo.textContent = 'Error al cargar';
+
+    var texto = document.createElement('p');
+    texto.textContent = mensaje || 'Intenta nuevamente.';
+
+    var reintentar = document.createElement('button');
+    reintentar.type = 'button';
+    reintentar.className = 'pub-reintentar';
+    reintentar.textContent = 'Reintentar';
+
+    reintentar.addEventListener('click', function () {
+        cargarMisPublicaciones(true);
+    });
+
+    caja.appendChild(titulo);
+    caja.appendChild(texto);
+    caja.appendChild(reintentar);
+
+    container.appendChild(caja);
+}
+
+// Construye la tarjeta de una publicación y registra su multimedia
+// en window.listaMultimediaPerfil (el índice se usa para abrir el visor).
+function pubConstruirTarjeta(p, miId) {
+    var nombreReal = p.usuario_nombre || 'Explorador';
+    var handleSeguro = p.usuario_handle || '';
+
+    var urlAutor = pubUrlPerfilAutor(p.usuario_handle, p.usuario_id, miId);
+
+    var esDueno = String(p.usuario_id) === String(miId);
+
+    var card = document.createElement('div');
+
+    card.className = 'publicacion-card';
+    card.dataset.id = p.id;
+
+    var header = document.createElement('div');
+    header.className = 'header';
+
+    var avatarBox = document.createElement(urlAutor ? 'a' : 'div');
+
+    avatarBox.className = 'avatar' + (urlAutor ? ' pub-autor-avatar-enlace' : '');
+
+    if (urlAutor) {
+        avatarBox.href = urlAutor;
+    }
+
+    avatarBox.appendChild(pubCrearAvatar(p.usuario_nombre, p.usuario_avatar_url));
+
+    header.appendChild(avatarBox);
+
+    var headerMeta = document.createElement('div');
+
+    var nombreBloque = document.createElement(urlAutor ? 'a' : 'div');
+    nombreBloque.className = urlAutor ? 'pub-autor-enlace' : 'nombre';
+    nombreBloque.setAttribute('data-no-traducir', '1');
+
+    if (urlAutor) {
+        nombreBloque.href = urlAutor;
+    }
+
+    var spanNombre = document.createElement('span');
+    spanNombre.className = urlAutor ? 'nombre' : 'pub-autor-nombre';
+    spanNombre.setAttribute('data-no-traducir', '1');
+    spanNombre.textContent = nombreReal;
+    nombreBloque.appendChild(spanNombre);
+
+    if (handleSeguro) {
+        var spanHandle = document.createElement('span');
+        spanHandle.className = 'pub-autor-handle web3-handle';
+        spanHandle.textContent = '@' + handleSeguro;
+        nombreBloque.appendChild(spanHandle);
+    }
+
+    var fechaDiv = document.createElement('div');
+    fechaDiv.className = 'fecha';
+    fechaDiv.setAttribute('data-no-traducir', '1');
+    fechaDiv.textContent = p.created_at
+        ? new Date(p.created_at).toLocaleString(pubCodigoIdioma())
+        : '';
+
+    headerMeta.appendChild(nombreBloque);
+    headerMeta.appendChild(fechaDiv);
+
+    header.appendChild(headerMeta);
+    card.appendChild(header);
+
+    if (p.aviso_moderacion === 'lenguaje_inapropiado') {
+        card.appendChild(htmlAvisoModeracionPerfil());
+    }
+
+    var contenido = document.createElement('div');
+
+    contenido.className = 'contenido';
+    contenido.setAttribute('data-no-traducir', '1');
+
+    if (p.contenido) {
+        var texto = document.createElement('div');
+
+        texto.textContent = p.contenido;
+
+        contenido.appendChild(texto);
+    }
+
+    if (pubEsUrlSegura(p.media_url)) {
+        var tipoMedia = p.media_type;
+
+        if (tipoMedia === 'video' || tipoMedia === 'imagen') {
+            var indexEnLista = window.listaMultimediaPerfil.length;
+
+            window.listaMultimediaPerfil.push({
+                url: p.media_url,
+                tipo: tipoMedia,
+                permiteDescarga: p.permitir_descarga !== false,
+                postId: p.id,
+                esDueno: esDueno
+            });
+
+            var wrapMedia = document.createElement('div');
+
+            wrapMedia.className = 'pub-media-wrap';
+
+            var mediaContainer = document.createElement('div');
+            mediaContainer.className = 'pub-media-container';
+
+            var mediaEl;
+
+            if (tipoMedia === 'video') {
+                mediaEl = document.createElement('video');
+
+                mediaEl.controls = false;
+                mediaEl.preload = 'metadata';
+                mediaEl.src = p.media_url;
+                mediaEl.playsInline = true;
+
+                mediaEl.setAttribute('playsinline', '');
+                mediaEl.setAttribute('aria-label', 'Video de la publicación');
+
+                var autoplayInicial = pubPrefAutoReproducir();
+
+                mediaEl.muted = autoplayInicial !== 'false';
+
+                if (videoObserverPerfil) {
+                    videoObserverPerfil.observe(mediaEl);
+                }
+
+                mediaEl.addEventListener('play', function () {
+                    // Si vuelve a reproducir, deja de contar como pausado a mano.
+                    pubVideosPausadosPorUsuario.delete(mediaEl);
+
+                    pubPausarOtrosVideos(mediaEl);
+
+                    if (pubEsVideoDelVisor(mediaEl) || pubEsVideoFlotante(mediaEl)) {
+                        return;
+                    }
+
+                    pubMotorVideo.videoActivo = mediaEl;
+                });
+
+                mediaEl.addEventListener('pause', function () {
+                    if (pubVideosPausadosPorSistema.has(mediaEl)) {
+                        pubVideosPausadosPorSistema.delete(mediaEl);
+                    } else if (
+                        !mediaEl.ended &&
+                        !document.hidden &&
+                        !pubEsVideoFlotante(mediaEl) &&
+                        !pubVisorEstaAbierto()
+                    ) {
+                        // Pausa hecha por la persona: no se reanuda sola.
+                        pubVideosPausadosPorUsuario.add(mediaEl);
+                    }
+
+                    if (pubEsVideoFlotante(mediaEl)) return;
+
+                    if (mediaEl.ended) {
+                        pubLimpiarVideoActivo(mediaEl);
+                        return;
+                    }
+
+                    var video = mediaEl;
+
+                    setTimeout(function () {
+                        if (!video.isConnected) return;
+
+                        if (video.paused && !video.ended && pubMotorVideo.videoActivo === video) {
+                            pubLimpiarVideoActivo(video);
+                        }
+                    }, 120);
+                });
+
+                mediaEl.addEventListener('ended', function () {
+                    pubLimpiarVideoActivo(mediaEl);
+                });
+
+                mediaEl.addEventListener('emptied', function () {
+                    pubLimpiarVideoActivo(mediaEl);
+                });
+
+                mediaEl.addEventListener('abort', function () {
+                    pubLimpiarVideoActivo(mediaEl);
+                });
+
+                /* Tocar el video abre el visor. El control de play/pausa
+                   es el botón central unificado, que sí actúa sin abrir el visor. */
+                mediaEl.addEventListener('click', function (e) {
+                    if (e.target.closest && e.target.closest('.vcg-control')) return;
+                    e.stopPropagation();
+                    pubAbrirVisor(indexEnLista, p.id, esDueno);
+                });
+
+            } else {
+                mediaEl = document.createElement('img');
+
+                mediaEl.alt = 'Imagen';
+                mediaEl.loading = 'lazy';
+                mediaEl.decoding = 'async';
+                mediaEl.src = p.media_url;
+
+                // Accesible con teclado.
+                mediaEl.tabIndex = 0;
+                mediaEl.setAttribute('role', 'button');
+                mediaEl.setAttribute('aria-label', 'Ver imagen en pantalla completa');
+
+                mediaEl.addEventListener('click', function (e) {
+                    e.stopPropagation();
+                    pubAbrirVisor(indexEnLista, p.id, esDueno);
+                });
+
+                mediaEl.addEventListener('keydown', function (e) {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        pubAbrirVisor(indexEnLista, p.id, esDueno);
+                    }
+                });
+            }
+
+            mediaContainer.appendChild(mediaEl);
+            wrapMedia.appendChild(mediaContainer);
+            contenido.appendChild(wrapMedia);
+
+            if (tipoMedia === 'video') {
+                pubMontarControl(mediaEl, mediaContainer);
+            }
+        }
+    }
+
+    card.appendChild(contenido);
+
+    return card;
+}
+
 async function cargarMisPublicaciones(forzarRefresco) {
     var container = document.getElementById('misPublicacionesList');
     var contador = document.getElementById('misPostsCount');
@@ -894,15 +1575,25 @@ async function cargarMisPublicaciones(forzarRefresco) {
 
     var versionActual = ++pubVersionRender;
 
+    container.setAttribute('aria-busy', 'true');
+
     try {
-        var client = window.supabaseClient;
+        // Skeleton solo si todavía no hay tarjetas en pantalla.
+        if (!container.querySelector('.publicacion-card')) {
+            container.innerHTML = pubHtmlSkeleton();
+        }
+
+        var client = await pubObtenerCliente(3000);
+
+        if (versionActual !== pubVersionRender) return;
 
         if (!client) {
-            if (!forzarRefresco) {
-                setTimeout(function () {
-                    cargarMisPublicaciones(true);
-                }, 1000);
-            }
+            pubUltimaCargaFallida = true;
+
+            pubMostrarEstadoError(
+                container,
+                'No se pudo conectar. Revisa tu internet e inténtalo de nuevo.'
+            );
 
             return;
         }
@@ -911,10 +1602,16 @@ async function cargarMisPublicaciones(forzarRefresco) {
 
         if (sessionResult.error) throw sessionResult.error;
 
+        if (versionActual !== pubVersionRender) return;
+
         var session = sessionResult.data ? sessionResult.data.session : null;
 
         if (!session) {
+            pubLimpiarFeed(container);
+
             container.innerHTML = '<div class="empty-state"><h4>Inicia sesión</h4></div>';
+
+            window.listaMultimediaPerfil = [];
 
             if (contador) contador.textContent = '0';
 
@@ -936,7 +1633,11 @@ async function cargarMisPublicaciones(forzarRefresco) {
 
         if (contador) contador.textContent = publicaciones.length;
 
+        pubUltimaCargaFallida = false;
+
         if (publicaciones.length === 0) {
+            pubLimpiarFeed(container);
+
             container.innerHTML = '<div class="empty-state"><h4>Sin publicaciones aún</h4><p>Publica algo para verlo aquí</p></div>';
 
             window.listaMultimediaPerfil = [];
@@ -944,219 +1645,44 @@ async function cargarMisPublicaciones(forzarRefresco) {
             return;
         }
 
+        // Se libera lo anterior ANTES de crear lo nuevo (el observer
+        // se desconecta aquí y las tarjetas nuevas se observan después).
+        pubLimpiarFeed(container);
+
         container.innerHTML = '';
         window.listaMultimediaPerfil = [];
 
         var miId = session.user.id;
+        var fragmento = document.createDocumentFragment();
 
         publicaciones.forEach(function (p) {
-            var nombreReal = p.usuario_nombre || 'Explorador';
-            var handleSeguro = p.usuario_handle || '';
-
-            var urlAutor = pubUrlPerfilAutor(p.usuario_handle, p.usuario_id, miId);
-
-            var esDueno = String(p.usuario_id) === String(miId);
-
-            var card = document.createElement('div');
-
-            card.className = 'publicacion-card';
-            card.dataset.id = p.id;
-
-            var header = document.createElement('div');
-            header.className = 'header';
-
-            var avatarBox = document.createElement(urlAutor ? 'a' : 'div');
-
-            avatarBox.className = 'avatar' + (urlAutor ? ' pub-autor-avatar-enlace' : '');
-
-            if (urlAutor) {
-                avatarBox.href = urlAutor;
-            }
-
-            avatarBox.appendChild(pubCrearAvatar(p.usuario_nombre, p.usuario_avatar_url));
-
-            header.appendChild(avatarBox);
-
-            var headerMeta = document.createElement('div');
-
-            var nombreBloque = document.createElement(urlAutor ? 'a' : 'div');
-            nombreBloque.className = urlAutor ? 'pub-autor-enlace' : 'nombre';
-            nombreBloque.setAttribute('data-no-traducir', '1');
-
-            if (urlAutor) {
-                nombreBloque.href = urlAutor;
-            }
-
-            var spanNombre = document.createElement('span');
-            spanNombre.className = urlAutor ? 'nombre' : 'pub-autor-nombre';
-            spanNombre.setAttribute('data-no-traducir', '1');
-            spanNombre.textContent = nombreReal;
-            nombreBloque.appendChild(spanNombre);
-
-            if (handleSeguro) {
-                var spanHandle = document.createElement('span');
-                spanHandle.className = 'pub-autor-handle web3-handle';
-                spanHandle.textContent = '@' + handleSeguro;
-                nombreBloque.appendChild(spanHandle);
-            }
-
-            var fechaDiv = document.createElement('div');
-            fechaDiv.className = 'fecha';
-            fechaDiv.setAttribute('data-no-traducir', '1');
-            fechaDiv.textContent = p.created_at
-                ? new Date(p.created_at).toLocaleString(pubCodigoIdioma())
-                : '';
-
-            headerMeta.appendChild(nombreBloque);
-            headerMeta.appendChild(fechaDiv);
-
-            header.appendChild(headerMeta);
-            card.appendChild(header);
-
-            if (p.aviso_moderacion === 'lenguaje_inapropiado') {
-                card.appendChild(htmlAvisoModeracionPerfil());
-            }
-
-            var contenido = document.createElement('div');
-
-            contenido.className = 'contenido';
-            contenido.setAttribute('data-no-traducir', '1');
-
-            if (p.contenido) {
-                var texto = document.createElement('div');
-
-                texto.textContent = p.contenido;
-
-                contenido.appendChild(texto);
-            }
-
-            if (pubEsUrlSegura(p.media_url)) {
-                var tipoMedia = p.media_type;
-
-                if (tipoMedia === 'video' || tipoMedia === 'imagen') {
-                    var indexEnLista = window.listaMultimediaPerfil.length;
-
-                    window.listaMultimediaPerfil.push({
-                        url: p.media_url,
-                        tipo: tipoMedia,
-                        permiteDescarga: p.permitir_descarga !== false,
-                        postId: p.id,
-                        esDueno: esDueno
-                    });
-
-                    var wrapMedia = document.createElement('div');
-
-                    wrapMedia.className = 'pub-media-wrap';
-
-                    var mediaContainer = document.createElement('div');
-                    mediaContainer.className = 'pub-media-container';
-
-                    var mediaEl;
-
-                    if (tipoMedia === 'video') {
-                        mediaEl = document.createElement('video');
-
-                        mediaEl.controls = false;
-                        mediaEl.preload = 'metadata';
-                        mediaEl.src = p.media_url;
-                        mediaEl.playsInline = true;
-
-                        mediaEl.setAttribute('playsinline', '');
-
-                        var autoplayInicial = pubPrefAutoReproducir();
-
-                        mediaEl.muted = autoplayInicial !== 'false';
-
-                        if (videoObserverPerfil) {
-                            videoObserverPerfil.observe(mediaEl);
-                        }
-
-                        mediaEl.addEventListener('play', function () {
-                            pubPausarOtrosVideos(mediaEl);
-
-                            if (pubEsVideoDelVisor(mediaEl) || pubEsVideoFlotante(mediaEl)) {
-                                return;
-                            }
-
-                            pubMotorVideo.videoActivo = mediaEl;
-                        });
-
-                        mediaEl.addEventListener('pause', function () {
-                            if (pubEsVideoFlotante(mediaEl)) return;
-
-                            if (mediaEl.ended) {
-                                pubLimpiarVideoActivo(mediaEl);
-                                return;
-                            }
-
-                            var video = mediaEl;
-
-                            setTimeout(function () {
-                                if (!video.isConnected) return;
-
-                                if (video.paused && !video.ended && pubMotorVideo.videoActivo === video) {
-                                    pubLimpiarVideoActivo(video);
-                                }
-                            }, 120);
-                        });
-
-                        mediaEl.addEventListener('ended', function () {
-                            pubLimpiarVideoActivo(mediaEl);
-                        });
-
-                        mediaEl.addEventListener('emptied', function () {
-                            pubLimpiarVideoActivo(mediaEl);
-                        });
-
-                        mediaEl.addEventListener('abort', function () {
-                            pubLimpiarVideoActivo(mediaEl);
-                        });
-
-                        /* Tocar el video abre el visor. El control de play/pausa
-                           es el botón central unificado, que sí actúa sin abrir el visor. */
-                        mediaEl.addEventListener('click', function (e) {
-                            if (e.target.closest && e.target.closest('.vcg-control')) return;
-                            e.stopPropagation();
-                            pubAbrirVisor(indexEnLista, p.id, esDueno);
-                        });
-
-                    } else {
-                        mediaEl = document.createElement('img');
-
-                        mediaEl.alt = 'Imagen';
-                        mediaEl.loading = 'lazy';
-                        mediaEl.src = p.media_url;
-
-                        mediaEl.addEventListener('click', function (e) {
-                            e.stopPropagation();
-                            pubAbrirVisor(indexEnLista, p.id, esDueno);
-                        });
-                    }
-
-                    mediaContainer.appendChild(mediaEl);
-                    wrapMedia.appendChild(mediaContainer);
-                    contenido.appendChild(wrapMedia);
-
-                    if (tipoMedia === 'video') {
-                        pubMontarControl(mediaEl, mediaContainer);
-                    }
-                }
-            }
-
-            card.appendChild(contenido);
-
-            container.appendChild(card);
+            fragmento.appendChild(pubConstruirTarjeta(p, miId));
         });
+
+        container.appendChild(fragmento);
 
     } catch (error) {
         if (versionActual === pubVersionRender) {
-            container.innerHTML =
-                '<div class="empty-state"><h4>Error al cargar</h4><p>' +
-                pubEscapeHtml(error.message || 'Intenta nuevamente.') +
-                '</p></div>';
+            pubUltimaCargaFallida = true;
+
+            pubMostrarEstadoError(
+                container,
+                pubMensajeError(error, 'Intenta nuevamente.')
+            );
+        }
+    } finally {
+        if (versionActual === pubVersionRender) {
+            container.removeAttribute('aria-busy');
         }
     }
 }
+
+// Si la carga falló por falta de red, se reintenta al volver la conexión.
+window.addEventListener('online', function () {
+    if (pubUltimaCargaFallida) {
+        cargarMisPublicaciones(true);
+    }
+});
 
 // ================================================================
 // LIBERAR ARCHIVO
@@ -1235,12 +1761,41 @@ async function eliminarMiPublicacion(publicacionId, event) {
 }
 
 // ================================================================
-// LIMPIEZA AL DESCARGAR / CERRAR PÁGINA
+// CICLO DE VIDA DE LA PÁGINA
 // ================================================================
 
+// Al ocultar la pestaña se pausan los videos del feed; al volver,
+// se retoma el que corresponda.
+document.addEventListener('visibilitychange', function () {
+    if (document.hidden) {
+        pubPausarTodosLosVideosDelFeed(null);
+    } else {
+        pubEvaluarVideosFeed();
+    }
+});
+
+// Limpieza al descargar / enviar la página a segundo plano.
 window.addEventListener('pagehide', function () {
+    pubPausarTodosLosVideosDelFeed(null);
+
     pubMotorVideo.videoActivo = null;
     pubCapasHistorial = [];
+
+    Object.keys(pubPreviewObjectUrls).forEach(function (t) {
+        pubRevocarUrlPreview(t);
+    });
+});
+
+// Si la página vuelve desde la caché de "atrás/adelante", se
+// regeneran las vistas previas y se retoma el feed.
+window.addEventListener('pageshow', function (e) {
+    if (!e || !e.persisted) return;
+
+    if (archivosSeleccionados.imagen || archivosSeleccionados.video) {
+        renderizarPreviewPerfil();
+    }
+
+    pubEvaluarVideosFeed();
 });
 
 // ================================================================
@@ -1258,5 +1813,5 @@ window.pubAbrirVisor = pubAbrirVisor;
 window.pubCerrarVisor = pubCerrarVisor;
 
 // ================================================================
-// FIN · PERFIL PUBLICACIONES v16
+// FIN · PERFIL PUBLICACIONES v17
 // ================================================================
