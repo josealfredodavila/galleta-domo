@@ -1,8 +1,10 @@
 /* ================================================================
-   PERFIL PÚBLICO · COMENTARIOS GLOBALES (v1.0)
+   PERFIL PÚBLICO · COMENTARIOS GLOBALES (v1.1)
    Tabla: perfil_comentarios (RLS: lectura pública; escribir y
    borrar solo con sesión, según las políticas de la base).
    Visibles para todos los usuarios. Se actualizan cada 30 s.
+   v1.1: el cuadro nativo de confirmación se reemplaza por un modal
+         propio; el botón Eliminar pasa a un icono de papelera.
    ================================================================ */
 (function () {
     'use strict';
@@ -13,6 +15,15 @@
     var INTERVALO_MS = 30000;
     var TIMEOUT_MS = 8000;
     var HANDLE_RE = /^[A-Za-z0-9_]{1,40}$/;
+
+    var ICONO_PAPELERA =
+        '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" ' +
+        'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+        '<polyline points="3 6 5 6 21 6"/>' +
+        '<path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>' +
+        '<path d="M10 11v6M14 11v6"/>' +
+        '<path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>' +
+        '</svg>';
 
     var estado = {
         client: null,
@@ -92,7 +103,8 @@
             '.pc-nombre{font-weight:700;color:#f0f4f8;}',
             '.pc-hora{color:#7d95a8;font-size:.72rem;}',
             '.pc-texto{margin-top:3px;font-size:.88rem;line-height:1.45;color:#d5e4ef;white-space:pre-wrap;word-break:break-word;}',
-            '.pc-borrar{margin-left:auto;background:none;border:0;color:#ff3366;font-size:.72rem;padding:2px 4px;cursor:pointer;}',
+            '.pc-borrar{margin-left:auto;width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;background:transparent;border:1px solid rgba(255,51,102,.35);border-radius:8px;color:#ff3366;cursor:pointer;padding:0;transition:background .15s ease,border-color .15s ease;}',
+            '.pc-borrar:hover{background:rgba(255,51,102,.1);border-color:rgba(255,51,102,.6);}',
             '.pc-borrar:disabled{opacity:.45;cursor:not-allowed;}',
             '.pc-form{margin-top:12px;display:flex;flex-direction:column;gap:8px;}',
             '.pc-form textarea{width:100%;resize:vertical;min-height:58px;padding:10px 12px;border-radius:12px;background:rgba(0,0,0,.35);border:1px solid rgba(0,229,255,.18);color:#f0f4f8;font:inherit;font-size:.88rem;outline:none;}',
@@ -102,9 +114,74 @@
             '.pc-cont.cerca{color:#f7d44a;}',
             '.pc-cont.lleno{color:#ff3366;}',
             '.pc-vacio{font-size:.85rem;color:#8aa8b8;padding:10px 0;}',
-            '.pc-sesion{font-size:.82rem;color:#8aa8b8;margin-top:10px;}'
+            '.pc-sesion{font-size:.82rem;color:#8aa8b8;margin-top:10px;}',
+
+            '.pc-modal-fondo{position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;}',
+            '.pc-modal{width:100%;max-width:320px;background:#0b1410;border:1px solid rgba(0,229,255,.3);border-radius:16px;padding:20px;box-shadow:0 12px 40px rgba(0,0,0,.6);box-sizing:border-box;}',
+            '.pc-modal-texto{margin:0 0 18px;font-size:.95rem;line-height:1.45;color:#f0f4f8;}',
+            '.pc-modal-acciones{display:flex;gap:10px;justify-content:flex-end;}',
+            '.pc-modal-btn{padding:9px 16px;border-radius:10px;font:inherit;font-size:.85rem;font-weight:700;cursor:pointer;border:1px solid transparent;}',
+            '.pc-modal-btn.cancelar{background:transparent;border-color:rgba(255,255,255,.18);color:#c0d8e8;}',
+            '.pc-modal-btn.aceptar{background:rgba(255,51,102,.15);border-color:rgba(255,51,102,.55);color:#ff3366;}'
         ].join('');
         document.head.appendChild(st);
+    }
+
+    /* ================= MODAL DE CONFIRMACIÓN PROPIO ================= */
+
+    function confirmarModal(texto) {
+        return new Promise(function (resolve) {
+            var fondo = document.createElement('div');
+            fondo.className = 'pc-modal-fondo';
+            fondo.setAttribute('role', 'dialog');
+            fondo.setAttribute('aria-modal', 'true');
+
+            var caja = document.createElement('div');
+            caja.className = 'pc-modal';
+
+            var p = document.createElement('p');
+            p.className = 'pc-modal-texto';
+            p.textContent = texto;
+
+            var acciones = document.createElement('div');
+            acciones.className = 'pc-modal-acciones';
+
+            var cancelar = document.createElement('button');
+            cancelar.type = 'button';
+            cancelar.className = 'pc-modal-btn cancelar';
+            cancelar.textContent = 'Cancelar';
+
+            var aceptar = document.createElement('button');
+            aceptar.type = 'button';
+            aceptar.className = 'pc-modal-btn aceptar';
+            aceptar.textContent = 'Eliminar';
+
+            acciones.appendChild(cancelar);
+            acciones.appendChild(aceptar);
+            caja.appendChild(p);
+            caja.appendChild(acciones);
+            fondo.appendChild(caja);
+            document.body.appendChild(fondo);
+
+            function cerrar(valor) {
+                document.removeEventListener('keydown', onTecla);
+                fondo.remove();
+                resolve(valor);
+            }
+
+            function onTecla(e) {
+                if (e.key === 'Escape') cerrar(false);
+            }
+
+            cancelar.addEventListener('click', function () { cerrar(false); });
+            aceptar.addEventListener('click', function () { cerrar(true); });
+            fondo.addEventListener('click', function (e) {
+                if (e.target === fondo) cerrar(false);
+            });
+            document.addEventListener('keydown', onTecla);
+
+            aceptar.focus();
+        });
     }
 
     /* ================= CLIENTE, SESIÓN Y PERFIL ================= */
@@ -213,7 +290,9 @@
             var btn = document.createElement('button');
             btn.type = 'button';
             btn.className = 'pc-borrar';
-            btn.textContent = 'Eliminar';
+            btn.innerHTML = ICONO_PAPELERA;
+            btn.setAttribute('aria-label', 'Eliminar comentario');
+            btn.title = 'Eliminar comentario';
             btn.addEventListener('click', function () { borrar(f.id, btn); });
             head.appendChild(btn);
         }
@@ -347,7 +426,9 @@
 
     async function borrar(id, boton) {
         if (!estado.client) return;
-        if (!window.confirm('¿Eliminar este comentario?')) return;
+
+        var confirmado = await confirmarModal('¿Eliminar este comentario?');
+        if (!confirmado) return;
 
         boton.disabled = true;
         try {
