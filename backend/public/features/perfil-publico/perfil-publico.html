@@ -87,6 +87,20 @@
         overflow: hidden;
         text-overflow: ellipsis;
     }
+
+    /* ================ INFORMACIÓN PERSONAL (v1) ================ */
+    .pi-wrap { display: grid; gap: 12px; margin: 0 0 14px; }
+    .pi-card { border-radius: 18px; padding: 14px 16px; background: rgba(5,8,15,.85); border: 1px solid rgba(0,229,255,.28); box-shadow: 0 0 18px rgba(0,229,255,.06); }
+    .pi-card[data-grupo="empleo"],
+    .pi-card[data-grupo="contacto"] { border-color: rgba(212,175,55,.32); }
+    .pi-head h3 { font-family: Orbitron, monospace; font-size: .78rem; letter-spacing: .8px; text-transform: uppercase; color: #00e5ff; margin: 0 0 8px; }
+    .pi-card[data-grupo="empleo"] .pi-head h3,
+    .pi-card[data-grupo="contacto"] .pi-head h3 { color: #f6e3a0; }
+    .pi-lista { list-style: none; margin: 0; padding: 0; }
+    .pi-lista li { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid rgba(255,255,255,.07); font-size: .82rem; }
+    .pi-lista li:last-child { border-bottom: 0; }
+    .pi-etq { color: #c0d8e8; flex-shrink: 0; }
+    .pi-val { color: #f0f4f8; text-align: right; word-break: break-word; max-width: 62%; }
 </style>
 </head>
 
@@ -289,6 +303,9 @@
 
             <!-- IDENTIDAD DIGITAL -->
             <section id="pvPasaporte" aria-label="Identidad"></section>
+
+            <!-- INFORMACIÓN PERSONAL (la llena el script de abajo) -->
+            <section class="pi-wrap" id="piPublicoWrap" aria-label="Información del perfil"></section>
 
             <!-- AMIGOS -->
             <section class="panel" id="pvAmigosSection" hidden>
@@ -629,6 +646,103 @@
     } else {
         arrancarIdiomas();
     }
+})();
+</script>
+
+<!-- INFORMACIÓN PERSONAL PÚBLICA: solo lo que el dueño marcó como público -->
+<script>
+(function () {
+    'use strict';
+    var cont = document.getElementById('piPublicoWrap');
+    var handle = (new URLSearchParams(window.location.search).get('u') || '')
+        .replace(/^@+/, '').trim();
+    if (!cont || !handle) return;
+
+    var GRUPOS = [
+        { titulo: 'Detalles y datos personales', campos: [
+            ['ciudad_actual', 'Ciudad actual'], ['ciudad_origen', 'Ciudad de origen'],
+            ['cumpleanos', 'Cumpleaños'], ['situacion_sentimental', 'Situación sentimental'],
+            ['familia', 'Familia'], ['genero', 'Género'], ['idiomas', 'Idiomas'],
+            ['sobre_mi', 'Sobre mí'] ] },
+        { titulo: 'Empleo y educación', campos: [
+            ['experiencia_laboral', 'Experiencia laboral'], ['escuela', 'Escuela o universidad'] ] },
+        { titulo: 'Intereses y pasatiempos', campos: [
+            ['pasatiempos', 'Pasatiempos'], ['musica', 'Música'], ['programas_tv', 'Programas de TV'],
+            ['peliculas', 'Películas'], ['juegos', 'Juegos'],
+            ['deportistas', 'Deportistas y equipos'], ['viajes', 'Viajes y lugares'] ] },
+        { titulo: 'Contacto y enlaces', campos: [
+            ['sitio_web', 'Sitios web'], ['medios_sociales', 'Medios sociales'],
+            ['telefono', 'Teléfono'], ['correo', 'Correo'] ] }
+    ];
+
+    async function cliente() {
+        for (var i = 0; i < 100 && !window.supabaseClient; i++) {
+            await new Promise(function (r) { setTimeout(r, 100); });
+        }
+        if (!window.supabaseClient && window.supabase) {
+            window.supabaseClient = window.supabase.createClient(
+                'https://zultnlogdoajehbswlih.supabase.co',
+                'sb_publishable_S3jONAz3mRO4JKBRhUdI1A_-nsyVhKu'
+            );
+        }
+        return window.supabaseClient || null;
+    }
+
+    function pintar(info) {
+        cont.textContent = '';
+        GRUPOS.forEach(function (g) {
+            var filas = g.campos.filter(function (c) {
+                var v = info[c[0]];
+                return v !== undefined && v !== null && v !== '';
+            });
+            if (!filas.length) return;
+
+            var card = document.createElement('div');
+            card.className = 'pi-card';
+            var head = document.createElement('div');
+            head.className = 'pi-head';
+            var h3 = document.createElement('h3');
+            h3.textContent = g.titulo;
+            head.appendChild(h3);
+            card.appendChild(head);
+
+            var ul = document.createElement('ul');
+            ul.className = 'pi-lista';
+            filas.forEach(function (c) {
+                var li = document.createElement('li');
+                var etq = document.createElement('span');
+                etq.className = 'pi-etq';
+                etq.textContent = c[1];
+                var val = document.createElement('span');
+                val.className = 'pi-val';
+                val.textContent = String(info[c[0]]);
+                li.appendChild(etq);
+                li.appendChild(val);
+                ul.appendChild(li);
+            });
+            card.appendChild(ul);
+            cont.appendChild(card);
+        });
+    }
+
+    (async function () {
+        var c = await cliente();
+        if (!c) return;
+
+        var r = await c.rpc('perfil_publico_por_handle', { p_handle: handle });
+        if (r.error) { cont.textContent = 'Perfil no disponible.'; return; }
+
+        var fila = Array.isArray(r.data) ? r.data[0] : r.data;
+        if (!fila || !fila.id) { cont.textContent = 'Perfil no disponible.'; return; }
+
+        var r2 = await c.rpc('perfil_info_publico', { p_usuario_id: fila.id });
+        if (r2.error) return;
+
+        pintar(r2.data || {});
+        if (!cont.children.length) {
+            cont.textContent = 'Este usuario no ha compartido información personal.';
+        }
+    })();
 })();
 </script>
 
