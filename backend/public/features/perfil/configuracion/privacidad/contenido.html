@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -689,12 +688,12 @@
         <h2 class="cfg-section-title">Filtros de contenido</h2>
         <div class="cfg-list" id="seccionFiltros"></div>
 
-        <h2 class="cfg-section-title">Calidad de imágenes y videos</h2>
-        <div class="cfg-list" id="seccionCalidad"></div>
+        <h2 class="cfg-section-title">Datos y calidad</h2>
+        <div class="cfg-list" id="seccionDatos"></div>
 
         <div class="cfg-aviso">
             <span aria-hidden="true">◈</span>
-            Los cambios se sincronizan en todos tus dispositivos.
+            Tus preferencias se guardan en tu cuenta y se aplican en cualquier dispositivo donde inicies sesión.
         </div>
 
         <div class="cfg-footer">
@@ -743,16 +742,26 @@
 
         const $ = (sel) => document.querySelector(sel);
 
-        // Claves de preferencia. Son las mismas claves que usa config-layout.js
-        // en preferencias_usuario.prefs, que es la fuente única de verdad.
-        const PREF_KEYS = {
-            contenido_sensible: 'contenido_mostrar_sensible',
-            contenido_auto_reproducir: 'contenido_auto_reproducir',
-            contenido_imagenes_alta: 'contenido_imagenes_alta_calidad',
-            contenido_videos_alta: 'contenido_videos_alta_calidad',
-            contenido_ahorrador: 'contenido_ahorrador_datos',
+        // Única fuente de verdad para estas preferencias: usuarios_preferencias.
+        // Uso de datos escribe en la misma tabla, así que ambas pantallas coinciden.
+        const TABLA_PREFS = 'usuarios_preferencias';
+
+        const DEFECTOS = {
+            contenido_mostrar_sensible: false
         };
 
+        let uid = null;
+        let prefs = {};
+
+        cfgInitPage({
+            title: 'Contenido que ves',
+            subtitle: '@usuario',
+            backUrl: '/features/perfil/configuracion/index.html',
+        });
+
+        // ============================================================
+        // SESIÓN Y CLIENTE
+        // ============================================================
         async function esperarCliente() {
             const inicio = Date.now();
 
@@ -777,33 +786,38 @@
             return { client, session };
         }
 
-        // Espejo de escritura en usuarios_preferencias (tabla tipada).
-        // Solo escribe; nunca se lee desde aquí para no pisar la fuente principal.
-        async function replicarEnUsuariosPreferencias(columna, valor) {
-            try {
-                const s = await obtenerSesion();
-                if (!s) return;
+        // ============================================================
+        // PREFERENCIAS (lectura desde la tabla, no desde localStorage)
+        // ============================================================
+        async function cargarPrefs() {
+            const s = await obtenerSesion();
+            uid = s ? s.session.user.id : null;
 
-                const { error } = await s.client
-                    .from('usuarios_preferencias')
-                    .upsert({
-                        usuario_id: s.session.user.id,
-                        [columna]: valor,
-                        updated_at: new Date().toISOString()
-                    }, { onConflict: 'usuario_id' });
-
-                if (error) console.warn('Espejo usuarios_preferencias falló:', error);
-            } catch (e) {
-                console.warn('Espejo usuarios_preferencias falló:', e);
+            if (!uid) {
+                prefs = {};
+                return;
             }
+
+            const r = await s.client
+                .from(TABLA_PREFS)
+                .select('contenido_mostrar_sensible')
+                .eq('usuario_id', uid)
+                .maybeSingle();
+
+            if (r.error) throw r.error;
+
+            prefs = r.data || {};
         }
 
-        cfgInitPage({
-            title: 'Contenido que ves',
-            subtitle: '@tu_usuario',
-            backUrl: '/features/perfil/configuracion/index.html',
-        });
+        function valorDe(clave) {
+            return typeof prefs[clave] === 'boolean'
+                ? prefs[clave]
+                : DEFECTOS[clave];
+        }
 
+        // ============================================================
+        // RENDER
+        // ============================================================
         function renderSecciones() {
             $('#seccionIntereses').innerHTML = [
                 cfgRenderItem({
@@ -834,84 +848,62 @@
                     id: 'toggleSensible',
                     title: 'Mostrar contenido sensible',
                     desc: 'Incluye contenido marcado como sensible en tu feed',
-                    checked: cfgGetPref(PREF_KEYS.contenido_sensible, false) === true,
+                    checked: valorDe('contenido_mostrar_sensible') === true,
+                    disabled: !uid,
                     onChange: 'window.onToggleSensible(this.checked)',
                 }),
-                cfgRenderToggle({
-                    id: 'toggleAhorrador',
-                    title: 'Ahorrador de datos',
-                    desc: 'No reproduce videos automáticamente y carga imágenes en calidad reducida',
-                    checked: cfgGetPref(PREF_KEYS.contenido_ahorrador, false) === true,
-                    onChange: 'window.onToggleAhorrador(this.checked)',
-                }),
             ].join('');
 
-            $('#seccionCalidad').innerHTML = [
-                cfgRenderToggle({
-                    id: 'toggleImgAlta',
-                    title: 'Imágenes en alta calidad',
-                    desc: 'Carga automáticamente las imágenes en alta calidad (hasta 4K)',
-                    checked: cfgGetPref(PREF_KEYS.contenido_imagenes_alta, true) === true,
-                    onChange: 'window.onToggleImgAlta(this.checked)',
-                }),
-                cfgRenderToggle({
-                    id: 'toggleVidAlta',
-                    title: 'Video en alta calidad',
-                    desc: 'Usa la mejor calidad disponible para reproducción de video',
-                    checked: cfgGetPref(PREF_KEYS.contenido_videos_alta, true) === true,
-                    onChange: 'window.onToggleVidAlta(this.checked)',
-                }),
-                cfgRenderToggle({
-                    id: 'toggleAutoPlay',
-                    title: 'Reproducción automática de video',
-                    desc: 'Los videos se reproducen automáticamente al aparecer en pantalla',
-                    checked: cfgGetPref(PREF_KEYS.contenido_auto_reproducir, true) === true,
-                    onChange: 'window.onToggleAutoPlay(this.checked)',
+            $('#seccionDatos').innerHTML = [
+                cfgRenderItem({
+                    icon: 'settings',
+                    title: 'Uso de datos',
+                    desc: 'Ahorrador de datos, calidad de imágenes y video, y reproducción automática',
+                    href: '/features/perfil/configuracion/accesibilidad/uso-datos.html',
                 }),
             ].join('');
         }
 
         // ============================================================
-        // TOGGLES
-        // cfgSetPref guarda en localStorage y en preferencias_usuario.
-        // Su resultado indica si llegó a la nube (ok: true).
+        // TOGGLE: mostrar contenido sensible
+        // upsert envía solo esta columna; no borra las demás preferencias.
         // ============================================================
-        async function guardarToggle(clave, valor, msgOk, msgOff) {
-            const resultado = await cfgSetPref(clave, valor);
-
-            replicarEnUsuariosPreferencias(clave, valor);
-
-            if (resultado && resultado.ok) {
-                cfgToast(valor ? msgOk : msgOff, 'success');
-            } else {
-                cfgToast('⚠️ Guardado solo en este dispositivo (sin conexión a la nube)', 'warning');
+        window.onToggleSensible = async function (valor) {
+            if (!uid) {
+                cfgToast('Inicia sesión para cambiar esta opción', 'warning');
+                renderSecciones();
+                return;
             }
-        }
 
-        window.onToggleSensible = (value) => guardarToggle(
-            PREF_KEYS.contenido_sensible, value,
-            '👁️ Contenido sensible visible', '🚫 Contenido sensible oculto'
-        );
+            try {
+                const s = await obtenerSesion();
+                if (!s) throw new Error('Sesión expirada');
 
-        window.onToggleAhorrador = (value) => guardarToggle(
-            PREF_KEYS.contenido_ahorrador, value,
-            '📉 Ahorrador de datos activado', '📈 Ahorrador de datos desactivado'
-        );
+                const r = await s.client
+                    .from(TABLA_PREFS)
+                    .upsert(
+                        {
+                            usuario_id: uid,
+                            contenido_mostrar_sensible: valor,
+                            updated_at: new Date().toISOString()
+                        },
+                        { onConflict: 'usuario_id' }
+                    );
 
-        window.onToggleImgAlta = (value) => guardarToggle(
-            PREF_KEYS.contenido_imagenes_alta, value,
-            '🖼️ Imágenes en alta calidad', '📉 Imágenes en calidad reducida'
-        );
+                if (r.error) throw r.error;
 
-        window.onToggleVidAlta = (value) => guardarToggle(
-            PREF_KEYS.contenido_videos_alta, value,
-            '🎬 Video en alta calidad', '📉 Video en calidad reducida'
-        );
+                prefs.contenido_mostrar_sensible = valor;
 
-        window.onToggleAutoPlay = (value) => guardarToggle(
-            PREF_KEYS.contenido_auto_reproducir, value,
-            '▶️ Reproducción automática activada', '⏸️ Reproducción automática desactivada'
-        );
+                cfgToast(
+                    valor ? '👁️ Contenido sensible visible' : '🚫 Contenido sensible oculto',
+                    'success'
+                );
+            } catch (e) {
+                console.error('[ContenidoQueVes] Error guardando:', e);
+                cfgToast('No se pudo guardar: ' + ((e && e.message) || 'error'), 'error');
+                renderSecciones();
+            }
+        };
 
         // ============================================================
         // MODAL DE TEMAS E IDIOMAS
@@ -1139,7 +1131,34 @@
             }
         };
 
-        // Buscador y cierre del modal.
+        // ============================================================
+        // SUBTÍTULO CON EL HANDLE REAL
+        // ============================================================
+        async function cargarSubtituloHandle() {
+            try {
+                const s = await obtenerSesion();
+                if (!s) return;
+
+                const { data } = await s.client
+                    .from('usuarios')
+                    .select('handle')
+                    .eq('id', s.session.user.id)
+                    .maybeSingle();
+
+                const handle = (data && data.handle) || 'usuario';
+                const subEl = document.querySelector('.cfg-header-subtitle');
+
+                if (subEl) {
+                    subEl.textContent = '@' + handle;
+                }
+            } catch (e) {
+                console.warn('No se pudo cargar el handle:', e);
+            }
+        }
+
+        // ============================================================
+        // EVENTOS DEL MODAL
+        // ============================================================
         document.addEventListener('DOMContentLoaded', function () {
             const searchInput = document.getElementById('sarielsModalSearch');
 
@@ -1165,37 +1184,18 @@
         });
 
         // ============================================================
-        // SINCRONIZACIÓN
-        // config-layout.js carga preferencias_usuario y emite
-        // 'cfg-preferences-ready' cuando termina. Ahí se vuelve a dibujar.
+        // INICIO: dibuja de inmediato y luego con los datos de la cuenta
         // ============================================================
-        window.addEventListener('cfg-preferences-ready', renderSecciones);
-
-        async function cargarSubtituloHandle() {
-            try {
-                const s = await obtenerSesion();
-
-                if (!s) return;
-
-                const { data } = await s.client
-                    .from('usuarios')
-                    .select('handle')
-                    .eq('id', s.session.user.id)
-                    .maybeSingle();
-
-                const handle = (data && data.handle) || 'usuario';
-                const subEl = document.querySelector('.cfg-header-subtitle');
-
-                if (subEl) {
-                    subEl.textContent = '@' + handle;
-                }
-            } catch (e) {
-                console.warn('No se pudo cargar el handle:', e);
-            }
-        }
-
         window.addEventListener('DOMContentLoaded', async () => {
-            // Dibuja de inmediato con lo que haya en localStorage.
+            renderSecciones();
+
+            try {
+                await cargarPrefs();
+            } catch (e) {
+                console.error('[ContenidoQueVes] Error leyendo preferencias:', e);
+                cfgToast('No se pudieron leer tus preferencias', 'error');
+            }
+
             renderSecciones();
             cargarSubtituloHandle();
         });
