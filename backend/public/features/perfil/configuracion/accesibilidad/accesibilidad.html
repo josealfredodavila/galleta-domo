@@ -30,6 +30,9 @@
         <h2 class="cfg-section-title">Botones flotantes</h2>
         <div class="cfg-list" id="seccionBotones"></div>
 
+        <h2 class="cfg-section-title">Privacidad del perfil</h2>
+        <div class="cfg-list" id="seccionPrivacidadPerfil"></div>
+
         <div class="cfg-aviso cfg-aviso-info">
             ℹ️ Estas opciones afectan a todas las cuentas de Sariel's en este dispositivo. La opción de botones flotantes se guarda en tu cuenta y se aplica en cualquier dispositivo.
         </div>
@@ -285,6 +288,96 @@
             }
         };
 
+        // ============================================================
+        // PRIVACIDAD DEL PERFIL · se guarda en perfil_info.visibilidad
+        // Por defecto todo es privado. 'publico' permite verlo a otros.
+        // ============================================================
+        const GRUPOS_PRIVACIDAD = [
+            { id: 'detalles', titulo: 'Detalles y datos personales', campos: ['ciudad_actual', 'ciudad_origen', 'cumpleanos', 'situacion_sentimental', 'familia', 'genero', 'idiomas', 'sobre_mi'] },
+            { id: 'empleo', titulo: 'Empleo y educación', campos: ['experiencia_laboral', 'escuela'] },
+            { id: 'intereses', titulo: 'Intereses y pasatiempos', campos: ['pasatiempos', 'musica', 'programas_tv', 'peliculas', 'juegos', 'deportistas', 'viajes'] },
+            { id: 'contacto', titulo: 'Enlaces y redes', campos: ['sitio_web', 'medios_sociales'] },
+            { id: 'contacto_sensible', titulo: 'Teléfono y correo (sensibles)', campos: ['telefono', 'correo'] }
+        ];
+
+        let visibilidadPerfil = {};
+
+        function grupoEsPublico(grupo) {
+            return grupo.campos.every(function (k) { return visibilidadPerfil[k] === 'publico'; });
+        }
+
+        function renderPrivacidadPerfil() {
+            const el = document.getElementById('seccionPrivacidadPerfil');
+            if (!el) return;
+
+            if (!usuarioId) {
+                el.innerHTML = '<div class="cfg-item-desc" style="padding:12px 4px;opacity:.6;">Inicia sesión para cambiar la privacidad de tu perfil.</div>';
+                return;
+            }
+
+            el.innerHTML = GRUPOS_PRIVACIDAD.map(function (g) {
+                const publico = grupoEsPublico(g);
+                return cfgRenderToggle({
+                    id: 'privacidad_' + g.id,
+                    title: g.titulo,
+                    desc: publico ? 'Visible para otros usuarios.' : 'Solo tú puedes verlo.',
+                    checked: publico,
+                    onChange: `window.onTogglePrivacidadGrupo('${g.id}', this.checked)`
+                });
+            }).join('');
+        }
+
+        async function cargarVisibilidadPerfil() {
+            try {
+                const sesion = await obtenerSesion();
+                if (!sesion) {
+                    usuarioId = null;
+                    renderPrivacidadPerfil();
+                    return;
+                }
+                usuarioId = sesion.user.id;
+                const c = await obtenerCliente();
+                const r = await c
+                    .from('perfil_info')
+                    .select('visibilidad')
+                    .eq('usuario_id', usuarioId)
+                    .maybeSingle();
+                if (r.error) throw r.error;
+                visibilidadPerfil = (r.data && r.data.visibilidad) || {};
+            } catch (e) {
+                console.warn('[Accesibilidad] No se pudo leer la privacidad del perfil:', e);
+                visibilidadPerfil = {};
+            }
+            renderPrivacidadPerfil();
+        }
+
+        window.onTogglePrivacidadGrupo = async function (id, valor) {
+            try {
+                const sesion = await obtenerSesion();
+                if (!sesion) throw new Error('Inicia sesión para guardar esta opción.');
+                const c = await obtenerCliente();
+                const grupo = GRUPOS_PRIVACIDAD.find(function (g) { return g.id === id; });
+                if (!grupo) return;
+
+                const nuevo = Object.assign({}, visibilidadPerfil);
+                grupo.campos.forEach(function (k) { nuevo[k] = valor ? 'publico' : 'privado'; });
+
+                const r = await c.from('perfil_info').upsert(
+                    { usuario_id: sesion.user.id, visibilidad: nuevo, updated_at: new Date().toISOString() },
+                    { onConflict: 'usuario_id' }
+                );
+                if (r.error) throw r.error;
+
+                visibilidadPerfil = nuevo;
+                cfgToast(valor ? '🌐 Visible para otros' : '🔒 Solo tú', valor ? 'success' : 'warning');
+                renderPrivacidadPerfil();
+            } catch (e) {
+                console.error('[Accesibilidad] Error guardando privacidad:', e);
+                cfgToast((e && e.message) || 'No se pudo guardar la opción', 'error');
+                renderPrivacidadPerfil();
+            }
+        };
+
         window.onTamanoFuente = () => {
             cfgToast('⏳ Selector de tamaño próximamente', 'warning');
         };
@@ -309,6 +402,7 @@
             renderSecciones();
             await cargarPrefsRemotas();
             renderBotones();
+            await cargarVisibilidadPerfil();
         });
 
     })();
