@@ -1,5 +1,6 @@
 // ================================================================
-// MENSAJES · NAV v1.0 · HISTORIAL POR CAPAS (botón atrás nativo)
+// MENSAJES · NAV v1.1 · HISTORIAL POR CAPAS (botón atrás nativo)
+// v1.1: añade las capas del panel de stickers y de su editor.
 // Ruta: frontend/features/mensajes/js/mensajes-nav.js
 //
 // INSTALACIÓN:
@@ -128,6 +129,19 @@
             cerrar: function () { if (!llamarFn('cerrarInfoChat')) quitarClase('contactProfileOverlay', 'open'); }
         },
         {
+            id: 'stickers',
+            abierta: function () { return conClase('csStkBackdrop', 'show'); },
+            cerrar: function () { quitarClase('csStkBackdrop', 'show'); }
+        },
+        {
+            id: 'sticker-editor',
+            abierta: function () { return !!document.querySelector('.cs-stk-crop-backdrop'); },
+            cerrar: function () {
+                var b = document.querySelector('.cs-stk-crop-backdrop [data-c="cancel"], .cs-stk-crop-backdrop [data-e="cancelar"]');
+                if (b) b.click();
+            }
+        },
+        {
             id: 'llamada',
             bloqueante: true,
             abierta: function () { return conClase('callOverlay', 'show'); },
@@ -152,8 +166,19 @@
         return null;
     }
 
+    /* El panel de stickers se crea la primera vez que se abre: se observa en ese momento. */
+    var stkObservado = null;
+    function observarStickers() {
+        var e = el('csStkBackdrop');
+        if (e && e !== stkObservado) {
+            stkObservado = e;
+            new MutationObserver(programar).observe(e, { attributes: true, attributeFilter: ['class'] });
+        }
+    }
+
     /* Reconcilia las capas abiertas en pantalla con las entradas del historial. */
     function sincronizar() {
+        observarStickers();
         if (esperandoPop) return;
 
         var abiertas = [];
