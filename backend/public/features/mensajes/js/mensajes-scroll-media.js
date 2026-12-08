@@ -1,18 +1,17 @@
 // ================================================================
-// MENSAJES · SCROLL Y MEDIA v2.2 · MÓDULO 2 DE 8
+// MENSAJES · SCROLL Y MEDIA v2.3 · MÓDULO 2 DE 8
 // Ruta: backend/public/features/mensajes/js/mensajes-scroll-media.js
 // Depende de: mensajes-core.js (db, $, toast, session, signedCache,
 //             isUserAtBottom, unreadCount, scrollRetryTimer,
 //             SCROLL_THRESHOLD, TTL_SIGNED_MS)
-// Cambios v2.2 (corrección de atascos):
-//  - scrollToBottom ya no usa intervalos de 100 ms con scrollIntoView.
-//    Hace un solo scroll por frame (requestAnimationFrame) y, como
-//    máximo, dos reintentos cortos.
-//  - observarCargaMultimedia usa UN solo listener de captura en el
-//    contenedor de mensajes, en vez de tres por cada imagen/audio/video.
-//  - detectarSiEstaAbajo se limita a una lectura de layout por frame.
-//  - Las firmas de adjuntos se deduplican (una sola petición por mensaje
-//    aunque se pida varias veces) y se limitan a 4 simultáneas.
+// Cambios v2.3 (escala):
+//  - Firmas de adjuntos en LOTE: las peticiones de firma de un mismo
+//    momento se juntan en una sola llamada POST /api/media/chat/urls
+//    (hasta 50 IDs). Si el backend aún no tiene ese endpoint (404), se
+//    detecta una vez y se vuelve a las peticiones individuales.
+//  - Cada mensaje se firma una sola vez aunque se pida varias veces.
+// Cambios v2.2: scroll por frame, un solo listener de carga multimedia,
+//               firmas con límite de simultáneas.
 // Cambios v2.1: adjuntos firmados desde el backend, solo remitente o
 //               destinatario; reutilización de firmas 50 minutos.
 // ================================================================
@@ -114,7 +113,7 @@ async function firmarConCache(bucket, filePath) {
     return data.signedUrl;
 }
 
-/* Firma de adjuntos de chat desde el backend (chat-attachments y chat-audio).
+/* Firmas de adjuntos de chat (chat-attachments y chat-audio) desde el backend.
    El backend verifica que el usuario sea remitente o destinatario. */
 const firmasChat = new Map();
 const firmasPendientes = new Map();
@@ -147,6 +146,106 @@ function conLimiteFirma(fn) {
     });
 }
 
+/* ---- Lote de firmas ---- */
+
+const LOTE_MAX_IDS = 50;
+const LOTE_ESPERA_MS = 15;
+let loteCola = [];
+let loteTimer = null;
+/* Se pone en false si el backend responde 404 al endpoint por lotes:
+   a partir de ahí se usan peticiones individuales sin volver a probar. */
+let loteDisponible = true;
+
+function programarLote() {
+    if (loteTimer) return;
+    loteTimer = setTimeout(drenarLote, LOTE_ESPERA_MS);
+}
+
+/* Firma individual (una petición por mensaje). Se usa como respaldo. */
+async function firmarUnoEnBackend(mensajeId) {
+    const s = await session();
+    if (!s) return null;
+
+    const r = await fetch('/api/media/chat/' + encodeURIComponent(mensajeId) + '/url', {
+        headers: { 'Authorization': 'Bearer ' + s.access_token }
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.ok || !d.url) return null;
+    return d.url;
+}
+
+/* Firma un lote en una sola petición. Devuelve un Map id -> url (o null).
+   Si el endpoint no existe, cae a peticiones individuales. */
+async function firmarLoteEnBackend(ids) {
+    const resultado = new Map();
+
+    if (!loteDisponible) {
+        await Promise.all(ids.map(async function (id) {
+            try { resultado.set(id, await firmarUnoEnBackend(id)); }
+            catch (e) { resultado.set(id, null); }
+        }));
+        return resultado;
+    }
+
+    try {
+        const s = await session();
+        if (!s) return resultado;
+
+        const r = await fetch('/api/media/chat/urls', {
+            method: 'POST',
+            headers: {
+                'Authorization': 'Bearer ' + s.access_token,
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({ ids: ids })
+        });
+
+        if (r.status === 404) {
+            loteDisponible = false;
+            return firmarLoteEnBackend(ids);
+        }
+
+        const d = await r.json().catch(() => ({}));
+        const urls = (r.ok && d.ok && d.urls) ? d.urls : {};
+        ids.forEach(function (id) {
+            resultado.set(id, urls[id] || null);
+        });
+        return resultado;
+    } catch (e) {
+        console.warn('No se pudo firmar el lote de adjuntos:', e);
+        ids.forEach(function (id) { resultado.set(id, null); });
+        return resultado;
+    }
+}
+
+async function drenarLote() {
+    loteTimer = null;
+    const tomar = loteCola.splice(0, LOTE_MAX_IDS);
+    if (!tomar.length) return;
+    if (loteCola.length) programarLote();
+
+    const ids = tomar.map(function (t) { return t.id; });
+
+    const resultados = await conLimiteFirma(function () {
+        return firmarLoteEnBackend(ids);
+    });
+
+    const ahora = Date.now();
+    tomar.forEach(function (t) {
+        const url = resultados.get(t.id) || null;
+        if (url) firmasChat.set(t.id, { ts: ahora, url: url });
+        firmasPendientes.delete(t.id);
+        t.resolve(url);
+    });
+}
+
+function encolarFirmaMensaje(mensajeId) {
+    return new Promise(function (resolve) {
+        loteCola.push({ id: mensajeId, resolve: resolve });
+        programarLote();
+    });
+}
+
 async function firmarMediaChat(mensajeId) {
     const enCache = firmasChat.get(mensajeId);
     if (enCache && Date.now() - enCache.ts < TTL_FIRMA_CHAT_MS) return enCache.url;
@@ -154,27 +253,7 @@ async function firmarMediaChat(mensajeId) {
     /* Si ya hay una petición en curso para este mensaje, se reutiliza. */
     if (firmasPendientes.has(mensajeId)) return firmasPendientes.get(mensajeId);
 
-    const promesa = conLimiteFirma(async function () {
-        try {
-            const s = await session();
-            if (!s) return null;
-
-            const r = await fetch('/api/media/chat/' + encodeURIComponent(mensajeId) + '/url', {
-                headers: { 'Authorization': 'Bearer ' + s.access_token }
-            });
-            const d = await r.json().catch(() => ({}));
-            if (!r.ok || !d.ok || !d.url) return null;
-
-            firmasChat.set(mensajeId, { ts: Date.now(), url: d.url });
-            return d.url;
-        } catch (e) {
-            console.warn('No se pudo firmar el adjunto:', e);
-            return null;
-        }
-    }).finally(function () {
-        firmasPendientes.delete(mensajeId);
-    });
-
+    const promesa = encolarFirmaMensaje(mensajeId);
     firmasPendientes.set(mensajeId, promesa);
     return promesa;
 }
