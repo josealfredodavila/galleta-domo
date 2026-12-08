@@ -1,7 +1,10 @@
 // ================================================================
-// MENSAJES · ESTADOS (HISTORIAS) v4.8 · MÓDULO 5 DE 8
+// MENSAJES · ESTADOS (HISTORIAS) v4.8.1 · MÓDULO 5 DE 8
 // Ruta: backend/public/features/mensajes/js/mensajes-estados.js
 // Depende de: mensajes-core.js
+//
+// ACTUALIZACIÓN v4.8.1:
+// - Ruta actualizada en urlPerfil hacia /features/perfil-publico/perfil-publico.html.
 //
 // ACTUALIZACIÓN v4.8:
 // - Auto-ocultado en 2 segundos de la barra de progreso/tiempo/volumen
@@ -222,12 +225,12 @@ function avatarHTML(nombre, url) {
 
 function urlPerfil(handle, uid) {
     if (handle) {
-        return '/features/perfil/perfil-publico.html?u=' +
+        return '/features/perfil-publico/perfil-publico.html?u=' +
             encodeURIComponent(handle);
     }
 
     if (uid) {
-        return '/features/perfil/perfil-publico.html?id=' +
+        return '/features/perfil-publico/perfil-publico.html?id=' +
             encodeURIComponent(uid);
     }
 
@@ -3138,5 +3141,5 @@ if (document.readyState === 'loading') {
 }
 
 // ================================================================
-// FIN · MENSAJES · ESTADOS v4.8
+// FIN · MENSAJES · ESTADOS v4.8.1
 // ================================================================
