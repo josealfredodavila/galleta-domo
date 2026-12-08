@@ -1,25 +1,27 @@
 // ================================================================
-// MENSAJES · NAV v1.1 · HISTORIAL POR CAPAS (botón atrás nativo)
-// v1.1: añade las capas del panel de stickers y de su editor.
+// MENSAJES · NAV v1.2 · HISTORIAL POR PILA (botón atrás nativo)
+// v1.2: el historial se reconcilia con una pila de entradas (cada una
+//       con su capa). Cerrar una capa que no está arriba ya no hace
+//       que el botón atrás cierre otra capa por error.
 // Ruta: frontend/features/mensajes/js/mensajes-nav.js
 //
 // INSTALACIÓN:
 //  1) Subir este archivo a /features/mensajes/js/
 //  2) En mensajes.html, al final de la lista de scripts defer, poner:
-//     <script src="/features/mensajes/js/mensajes-nav.js?v=1" defer></script>
+//     <script src="/features/mensajes/js/mensajes-nav.js?v=2" defer></script>
 //     (y quitar la línea de mensajes-contactos-flotante.js, que no existe)
 //
 // Qué hace:
 //  - Cada capa que se abre (chat en móvil, información del chat, visor
-//    de historias, modales, visor de fotos) agrega UNA entrada al
-//    historial. El botón atrás nativo cierra solo la capa superior.
-//  - Si la capa se cierra desde la app (flecha, Esc, botón cerrar),
-//    se quita su entrada del historial: no crece ni se desordena.
+//    de historias, modales, visor de fotos, stickers) agrega UNA entrada
+//    al historial. El botón atrás nativo cierra solo la capa superior.
+//  - Si una capa se cierra desde la app (flecha, Esc, botón cerrar), su
+//    entrada se retira cuando queda arriba; no crece ni se desordena.
 //  - Llamada activa o entrante: atrás no sale de la página; avisa.
-//  - No modifica ningún otro archivo: solo observa clases y llama a
-//    las funciones de cierre que ya existen.
-//  - Escudo de 450 ms contra toques que atraviesan el visor de
-//    historias al cerrarse y caen sobre la lista de chats.
+//  - No modifica ningún otro archivo: solo observa clases y llama a las
+//    funciones de cierre que ya existen.
+//  - Escudo de 450 ms contra toques que atraviesan el visor de historias
+//    al cerrarse y caen sobre la lista de chats.
 // ================================================================
 
 (function () {
@@ -29,13 +31,14 @@
     window.__csNavInstalado = true;
 
     var MOVIL = '(max-width: 680px)';
-    var ESPERA_POP_MS = 700;
     var ESCUDO_MS = 450;
 
-    var capas = [];            // ids de capas con entrada de historial, en orden de apertura
-    var esperandoPop = false;  // true mientras un history.go(-n) propio está en curso
-    var tPop = null;
+    // Pila de entradas de historial creadas por la app, de la más antigua
+    // a la más reciente. Cada entrada: { key, capa }.
+    var pila = [];
+    var pendientesPop = 0;   // history.back() propios que aún no han llegado
     var programado = false;
+    var contador = 0;
 
     function el(id) { return document.getElementById(id); }
 
@@ -62,8 +65,8 @@
         try { if (typeof toast === 'function') toast(texto, 'warning'); } catch (e) { /* sin aviso */ }
     }
 
-    /* Definición de capas. "cerrar" cierra con la función propia del módulo
-       cuando existe; si no, quita la clase visible. */
+    /* Definición de capas. "cerrar" usa la función propia del módulo cuando
+       existe; si no, quita la clase visible. */
     var CAPAS = [
         {
             id: 'neon',
@@ -166,6 +169,18 @@
         return null;
     }
 
+    function estaAbierta(id) {
+        var c = capaPorId(id);
+        return !!(c && c.abierta());
+    }
+
+    function cerrarCapa(id) {
+        var c = capaPorId(id);
+        if (!c) return;
+        try { c.cerrar(); }
+        catch (e) { console.warn('[Nav] Error cerrando capa ' + id + ':', e); }
+    }
+
     /* El panel de stickers se crea la primera vez que se abre: se observa en ese momento. */
     var stkObservado = null;
     function observarStickers() {
@@ -176,32 +191,35 @@
         }
     }
 
-    /* Reconcilia las capas abiertas en pantalla con las entradas del historial. */
+    /* Reconcilia las capas abiertas con la pila de entradas del historial. */
     function sincronizar() {
         observarStickers();
-        if (esperandoPop) return;
+        if (pendientesPop > 0) return;
 
-        var abiertas = [];
-        CAPAS.forEach(function (c) { if (c.abierta()) abiertas.push(c.id); });
-
-        /* 1) Capas cerradas por la app: se retiran sus entradas del historial. */
-        var cerradas = capas.filter(function (id) { return abiertas.indexOf(id) === -1; });
-        if (cerradas.length) {
-            capas = capas.filter(function (id) { return abiertas.indexOf(id) !== -1; });
-            esperandoPop = true;
-            clearTimeout(tPop);
-            tPop = setTimeout(function () { esperandoPop = false; sincronizar(); }, ESPERA_POP_MS);
-            try { history.go(-cerradas.length); }
-            catch (e) { esperandoPop = false; clearTimeout(tPop); }
+        /* 1) Si la entrada superior pertenece a una capa ya cerrada desde la app,
+              se retira con un history.back() propio. Una a la vez: el popstate
+              siguiente vuelve a sincronizar. */
+        if (pila.length && !estaAbierta(pila[pila.length - 1].capa)) {
+            pendientesPop++;
+            try { history.back(); }
+            catch (e) { pendientesPop = 0; pila.pop(); }
             return;
         }
 
-        /* 2) Capas nuevas: una entrada de historial por capa. */
-        abiertas.forEach(function (id) {
-            if (capas.indexOf(id) !== -1) return;
-            capas.push(id);
-            try { history.pushState({ csNav: capas.length }, '', location.href); }
-            catch (e) { console.warn('[Nav] pushState falló:', e); }
+        /* 2) Capas abiertas sin una entrada activa (recién abiertas, o re-abiertas
+              tras un "atrás" que no las cerró): se crea su entrada. */
+        CAPAS.forEach(function (c) {
+            if (!c.abierta()) return;
+
+            var tieneEntrada = pila.some(function (p) {
+                return p.capa === c.id && estaAbierta(p.capa);
+            });
+            if (tieneEntrada) return;
+
+            var key = 'nav-' + (++contador);
+            pila.push({ key: key, capa: c.id });
+            try { history.pushState({ csNav: key }, '', location.href); }
+            catch (e) { pila.pop(); }
         });
     }
 
@@ -211,27 +229,29 @@
         setTimeout(function () { programado = false; sincronizar(); }, 0);
     }
 
-    window.addEventListener('popstate', function () {
-        /* Retroceso provocado por la propia app: solo se reconcilia. */
-        if (esperandoPop) {
-            esperandoPop = false;
-            clearTimeout(tPop);
-            sincronizar();
-            return;
+    /* Cada popstate indica a qué entrada se llegó. Todo lo que quedó por encima
+       se retira de la pila; las capas de esas entradas que sigan abiertas se cierran.
+       Así funciona igual con el atrás del usuario que con nuestros history.back(). */
+    window.addEventListener('popstate', function (event) {
+        var estado = event.state;
+        var key = estado && estado.csNav ? estado.csNav : null;
+
+        var idx = -1;
+        if (key !== null) {
+            for (var i = pila.length - 1; i >= 0; i--) {
+                if (pila[i].key === key) { idx = i; break; }
+            }
         }
 
-        /* Retroceso del usuario: el navegador ya quitó la entrada de la capa superior. */
-        if (!capas.length) return;
+        if (pendientesPop > 0) pendientesPop--;
 
-        var id = capas.pop();
-        var capa = capaPorId(id);
-        if (capa) {
-            try { capa.cerrar(); }
-            catch (e) { console.warn('[Nav] Error cerrando capa ' + id + ':', e); }
+        var quitadas = pila.splice(idx + 1);
+
+        for (var j = quitadas.length - 1; j >= 0; j--) {
+            if (estaAbierta(quitadas[j].capa)) cerrarCapa(quitadas[j].capa);
         }
 
-        /* Si la capa sigue abierta (llamada, publicación en curso), se vuelve a registrar. */
-        sincronizar();
+        programar();
     });
 
     function instalar() {
@@ -276,7 +296,7 @@
     }
 
     window.csNav = {
-        capas: function () { return capas.slice(); }
+        capas: function () { return pila.map(function (p) { return p.capa; }); }
     };
 
     if (document.readyState === 'loading') {
