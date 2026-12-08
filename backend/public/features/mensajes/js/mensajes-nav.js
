@@ -1,0 +1,262 @@
+// ================================================================
+// MENSAJES · NAV v1.0 · HISTORIAL POR CAPAS (botón atrás nativo)
+// Ruta: frontend/features/mensajes/js/mensajes-nav.js
+//
+// INSTALACIÓN:
+//  1) Subir este archivo a /features/mensajes/js/
+//  2) En mensajes.html, al final de la lista de scripts defer, poner:
+//     <script src="/features/mensajes/js/mensajes-nav.js?v=1" defer></script>
+//     (y quitar la línea de mensajes-contactos-flotante.js, que no existe)
+//
+// Qué hace:
+//  - Cada capa que se abre (chat en móvil, información del chat, visor
+//    de historias, modales, visor de fotos) agrega UNA entrada al
+//    historial. El botón atrás nativo cierra solo la capa superior.
+//  - Si la capa se cierra desde la app (flecha, Esc, botón cerrar),
+//    se quita su entrada del historial: no crece ni se desordena.
+//  - Llamada activa o entrante: atrás no sale de la página; avisa.
+//  - No modifica ningún otro archivo: solo observa clases y llama a
+//    las funciones de cierre que ya existen.
+//  - Escudo de 450 ms contra toques que atraviesan el visor de
+//    historias al cerrarse y caen sobre la lista de chats.
+// ================================================================
+
+(function () {
+    'use strict';
+
+    if (window.__csNavInstalado) return;
+    window.__csNavInstalado = true;
+
+    var MOVIL = '(max-width: 680px)';
+    var ESPERA_POP_MS = 700;
+    var ESCUDO_MS = 450;
+
+    var capas = [];            // ids de capas con entrada de historial, en orden de apertura
+    var esperandoPop = false;  // true mientras un history.go(-n) propio está en curso
+    var tPop = null;
+    var programado = false;
+
+    function el(id) { return document.getElementById(id); }
+
+    function conClase(elId, clase) {
+        var e = el(elId);
+        return !!(e && e.classList.contains(clase));
+    }
+
+    function llamarFn(nombre) {
+        try {
+            if (typeof window[nombre] === 'function') { window[nombre](); return true; }
+        } catch (e) {
+            console.warn('[Nav] Error cerrando con ' + nombre + ':', e);
+        }
+        return false;
+    }
+
+    function quitarClase(elId, clase) {
+        var e = el(elId);
+        if (e) e.classList.remove(clase);
+    }
+
+    function avisar(texto) {
+        try { if (typeof toast === 'function') toast(texto, 'warning'); } catch (e) { /* sin aviso */ }
+    }
+
+    /* Definición de capas. "cerrar" cierra con la función propia del módulo
+       cuando existe; si no, quita la clase visible. */
+    var CAPAS = [
+        {
+            id: 'neon',
+            abierta: function () { return !!document.querySelector('.neon-modal-backdrop'); },
+            cerrar: function () {
+                var b = document.querySelector('.neon-modal-backdrop');
+                if (b) b.click(); /* el click sobre el fondo resuelve el modal con null */
+            }
+        },
+        {
+            id: 'foto',
+            abierta: function () { return conClase('photoViewer', 'show'); },
+            cerrar: function () { if (!llamarFn('cerrarPhotoViewer')) quitarClase('photoViewer', 'show'); }
+        },
+        {
+            id: 'vistas',
+            abierta: function () { return conClase('vistasModal', 'show'); },
+            cerrar: function () { if (!llamarFn('cerrarVistasModal')) quitarClase('vistasModal', 'show'); }
+        },
+        {
+            id: 'subir-historia',
+            abierta: function () { return conClase('estadoUploadModal', 'show'); },
+            cerrar: function () { if (!llamarFn('cerrarModalEstado')) quitarClase('estadoUploadModal', 'show'); }
+        },
+        {
+            id: 'visor-historias',
+            abierta: function () { return conClase('estadoViewer', 'show'); },
+            cerrar: function () { if (!llamarFn('cerrarEstadoViewer')) quitarClase('estadoViewer', 'show'); }
+        },
+        {
+            id: 'perfil-propio',
+            abierta: function () { return conClase('profileModal', 'show'); },
+            cerrar: function () { if (!llamarFn('cerrarProfileModal')) quitarClase('profileModal', 'show'); }
+        },
+        {
+            id: 'bloqueados',
+            abierta: function () { return conClase('modalBloqueados', 'show'); },
+            cerrar: function () { quitarClase('modalBloqueados', 'show'); }
+        },
+        {
+            id: 'config-llamadas',
+            abierta: function () { return conClase('modalConfigLlamadas', 'show'); },
+            cerrar: function () { quitarClase('modalConfigLlamadas', 'show'); }
+        },
+        {
+            id: 'buscar-contacto',
+            abierta: function () { return conClase('newModal', 'show'); },
+            cerrar: function () { quitarClase('newModal', 'show'); }
+        },
+        {
+            id: 'crear-canal',
+            abierta: function () { return conClase('modalCrearCanal', 'show'); },
+            cerrar: function () { if (!llamarFn('cerrarModalCrearCanal')) quitarClase('modalCrearCanal', 'show'); }
+        },
+        {
+            id: 'crear-grupo',
+            abierta: function () { return conClase('modalCrearGrupo', 'show'); },
+            cerrar: function () { if (!llamarFn('cerrarModalCrearGrupo')) quitarClase('modalCrearGrupo', 'show'); }
+        },
+        {
+            id: 'info-chat',
+            abierta: function () { return conClase('contactProfileOverlay', 'open'); },
+            cerrar: function () { if (!llamarFn('cerrarInfoChat')) quitarClase('contactProfileOverlay', 'open'); }
+        },
+        {
+            id: 'llamada',
+            bloqueante: true,
+            abierta: function () { return conClase('callOverlay', 'show'); },
+            cerrar: function () { avisar('Usa el botón de colgar para terminar la llamada.'); }
+        },
+        {
+            id: 'llamada-entrante',
+            bloqueante: true,
+            abierta: function () { return conClase('incomingOverlay', 'show'); },
+            cerrar: function () { avisar('Acepta o rechaza la llamada entrante.'); }
+        },
+        {
+            id: 'chat',
+            /* En escritorio el chat siempre está visible: no es una capa. */
+            abierta: function () { return conClase('panel', 'chat-open') && window.matchMedia(MOVIL).matches; },
+            cerrar: function () { llamarFn('cerrarConversacion'); }
+        }
+    ];
+
+    function capaPorId(id) {
+        for (var i = 0; i < CAPAS.length; i++) if (CAPAS[i].id === id) return CAPAS[i];
+        return null;
+    }
+
+    /* Reconcilia las capas abiertas en pantalla con las entradas del historial. */
+    function sincronizar() {
+        if (esperandoPop) return;
+
+        var abiertas = [];
+        CAPAS.forEach(function (c) { if (c.abierta()) abiertas.push(c.id); });
+
+        /* 1) Capas cerradas por la app: se retiran sus entradas del historial. */
+        var cerradas = capas.filter(function (id) { return abiertas.indexOf(id) === -1; });
+        if (cerradas.length) {
+            capas = capas.filter(function (id) { return abiertas.indexOf(id) !== -1; });
+            esperandoPop = true;
+            clearTimeout(tPop);
+            tPop = setTimeout(function () { esperandoPop = false; sincronizar(); }, ESPERA_POP_MS);
+            try { history.go(-cerradas.length); }
+            catch (e) { esperandoPop = false; clearTimeout(tPop); }
+            return;
+        }
+
+        /* 2) Capas nuevas: una entrada de historial por capa. */
+        abiertas.forEach(function (id) {
+            if (capas.indexOf(id) !== -1) return;
+            capas.push(id);
+            try { history.pushState({ csNav: capas.length }, '', location.href); }
+            catch (e) { console.warn('[Nav] pushState falló:', e); }
+        });
+    }
+
+    function programar() {
+        if (programado) return;
+        programado = true;
+        setTimeout(function () { programado = false; sincronizar(); }, 0);
+    }
+
+    window.addEventListener('popstate', function () {
+        /* Retroceso provocado por la propia app: solo se reconcilia. */
+        if (esperandoPop) {
+            esperandoPop = false;
+            clearTimeout(tPop);
+            sincronizar();
+            return;
+        }
+
+        /* Retroceso del usuario: el navegador ya quitó la entrada de la capa superior. */
+        if (!capas.length) return;
+
+        var id = capas.pop();
+        var capa = capaPorId(id);
+        if (capa) {
+            try { capa.cerrar(); }
+            catch (e) { console.warn('[Nav] Error cerrando capa ' + id + ':', e); }
+        }
+
+        /* Si la capa sigue abierta (llamada, publicación en curso), se vuelve a registrar. */
+        sincronizar();
+    });
+
+    function instalar() {
+        var observados = [
+            'panel', 'estadoViewer', 'contactProfileOverlay', 'photoViewer', 'vistasModal',
+            'estadoUploadModal', 'modalBloqueados', 'modalConfigLlamadas', 'newModal',
+            'modalCrearCanal', 'modalCrearGrupo', 'profileModal', 'callOverlay', 'incomingOverlay'
+        ];
+
+        var mo = new MutationObserver(programar);
+        observados.forEach(function (id) {
+            var e = el(id);
+            if (e) mo.observe(e, { attributes: true, attributeFilter: ['class'] });
+        });
+        /* Modales de NeonModal: se agregan y quitan como hijos directos del body. */
+        mo.observe(document.body, { childList: true });
+
+        /* Escudo anti toque atravesado al cerrar el visor de historias. */
+        var visor = el('estadoViewer');
+        var panel = el('panel');
+        var visorAbierto = conClase('estadoViewer', 'show');
+        var ultimoCierre = 0;
+
+        if (visor) {
+            new MutationObserver(function () {
+                var abierto = conClase('estadoViewer', 'show');
+                if (visorAbierto && !abierto) ultimoCierre = Date.now();
+                visorAbierto = abierto;
+            }).observe(visor, { attributes: true, attributeFilter: ['class'] });
+        }
+
+        if (panel) {
+            panel.addEventListener('click', function (e) {
+                if (Date.now() - ultimoCierre < ESCUDO_MS) {
+                    e.stopPropagation();
+                    e.preventDefault();
+                }
+            }, true);
+        }
+
+        programar();
+    }
+
+    window.csNav = {
+        capas: function () { return capas.slice(); }
+    };
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', instalar, { once: true });
+    } else {
+        instalar();
+    }
+})();
