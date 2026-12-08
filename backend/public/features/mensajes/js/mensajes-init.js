@@ -1,8 +1,15 @@
 // ================================================================
-// MENSAJES · INIT v2.3 · MÓDULO 8 DE 8
-// Ruta: frontend/features/mensajes/js/mensajes-init.js
+// MENSAJES · INIT v2.4 · MÓDULO 8 DE 8
+// Ruta: backend/public/features/mensajes/js/mensajes-init.js
 // Depende de: core, scroll-media, chats, bot, estados, canales,
 //             llamadas, llamadas-ui y teclado-emojis.js
+// Cambios v2.4:
+//  - enlazarBotonesUI() y configurarLongPressMensajes() se ejecutan al
+//    inicio para evitar que un error de red deje la interfaz sin eventos.
+//  - Cada paso de red queda aislado con try/catch y timeout de 10 s en
+//    supabaseReady.
+//  - Avisos de LiveKit registrados antes de las esperas y URL limpiada
+//    de inmediato antes de abrir conversación.
 // Cambios v2.3:
 //  - Al llegar con ?usuario=, el chat se abre de inmediato. Antes
 //    se esperaba a cargar toda la lista y había un retardo de 800 ms,
@@ -225,7 +232,33 @@ async function buscarEnConversacion() {
 /* ---------------- Init principal ---------------- */
 
 async function init() {
-    try { db = await window.supabaseReady; } catch (e) { db = null; }
+    /* 1) Interfaz primero: nada de lo que viene después puede dejarla muerta. */
+    try { enlazarBotonesUI(); }
+    catch (e) { console.error('[Mensajes] enlazarBotonesUI falló:', e); }
+
+    try { configurarLongPressMensajes(); }
+    catch (e) { console.error('[Mensajes] configurarLongPressMensajes falló:', e); }
+
+    /* 2) Avisos de LiveKit antes de cualquier espera, para no perderlos. */
+    window.addEventListener('livekit:ready', () => {
+        window.__livekitReady = true;
+        const b = $('videoCall'); if (b) b.disabled = !current || current.bot;
+        const a = $('audioCall'); if (a) a.disabled = !current || current.bot;
+    });
+    window.addEventListener('livekit:error', () => {
+        window.__livekitReady = false;
+        const b = $('videoCall'); if (b) b.disabled = true;
+        const a = $('audioCall'); if (a) a.disabled = true;
+        toast('Las llamadas no están disponibles en este dispositivo.', 'warning');
+    });
+
+    /* 3) Cliente Supabase y sesión. */
+    try {
+        db = await Promise.race([
+            window.supabaseReady,
+            new Promise(resolve => setTimeout(() => resolve(null), 10000))
+        ]);
+    } catch (e) { db = null; }
     if (!db) db = window.supabaseClient;
     if (!db) {
         toast('No se pudo conectar a Supabase. Revisa tu conexión.', 'error');
@@ -238,21 +271,29 @@ async function init() {
         if (s?.user) user = s.user;
     } catch (e) { console.warn('Error cargando sesión:', e); }
 
-    const callBtn = $('videoCall');
     if (!window.__livekitReady && window.LivekitClient) window.__livekitReady = true;
+    const callBtn = $('videoCall');
     if (callBtn) callBtn.disabled = !window.__livekitReady;
     const audioBtn = $('audioCall');
     if (audioBtn) audioBtn.disabled = !window.__livekitReady;
 
-    /* Destino de la URL: se lee antes de cargar la lista para abrir el chat directo. */
+    /* 4) Destino de la URL: se lee y se limpia de inmediato. */
     const urlObj = new URL(window.location.href);
     const usuarioParam = urlObj.searchParams.get('usuario');
     const accionParam = urlObj.searchParams.get('accion');
 
-    cargarFotoHeader();
+    if (usuarioParam || accionParam) {
+        urlObj.searchParams.delete('usuario');
+        urlObj.searchParams.delete('accion');
+        try { window.history.replaceState({}, '', urlObj.pathname + urlObj.search + urlObj.hash); }
+        catch (e) { console.warn('No se pudo limpiar la URL:', e); }
+    }
 
-    /* La lista carga en paralelo. El chat no espera a que termine. */
-    const cargaConversaciones = loadConversations();
+    /* 5) Datos en paralelo. Ningún fallo detiene el resto de init(). */
+    cargarFotoHeader().catch(e => console.warn('[Mensajes] cargarFotoHeader:', e));
+
+    const cargaConversaciones = loadConversations()
+        .catch(e => console.error('[Mensajes] loadConversations:', e));
 
     if (user && user.id && usuarioParam && usuarioParam.length > 10) {
         try {
@@ -274,54 +315,40 @@ async function init() {
         } catch (e) { console.error('[Mensajes] Error al abrir conversación desde URL:', e); }
     }
 
-    if (usuarioParam || accionParam) {
-        urlObj.searchParams.delete('usuario');
-        urlObj.searchParams.delete('accion');
-        try { window.history.replaceState({}, '', urlObj.pathname + urlObj.search + urlObj.hash); }
-        catch (e) { console.warn('No se pudo limpiar la URL:', e); }
-    }
-
     await cargaConversaciones;
-    await cargarEstados();
 
-    let ultimoUserId = user?.id || null;
-    db.auth.onAuthStateChange((event, s) => {
-        const nuevoId = s?.user?.id || null;
-        if (nuevoId === ultimoUserId) return;
-        ultimoUserId = nuevoId;
-        user = s?.user || null;
-        if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') {
-            loadConversations();
-            cargarFotoHeader();
-            cargarEstados();
+    try { await cargarEstados(); }
+    catch (e) { console.error('[Mensajes] cargarEstados:', e); }
+
+    /* 6) Cambios de sesión. */
+    try {
+        let ultimoUserId = user?.id || null;
+        db.auth.onAuthStateChange((event, s) => {
+            const nuevoId = s?.user?.id || null;
+            if (nuevoId === ultimoUserId) return;
+            ultimoUserId = nuevoId;
+            user = s?.user || null;
+            if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') {
+                loadConversations().catch(() => {});
+                cargarFotoHeader().catch(() => {});
+                cargarEstados().catch(() => {});
+            }
+        });
+    } catch (e) { console.warn('[Mensajes] onAuthStateChange:', e); }
+
+    /* 7) Llamadas entrantes en tiempo real. */
+    try {
+        if (user && user.id) {
+            db.channel('incoming-calls').on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'llamadas', filter: `destinatario_id=eq.${user.id}` }, p => {
+                if (user && p.new.estado === 'ringing') incoming(p.new);
+            }).subscribe();
         }
-    });
+    } catch (e) { console.error('[Llamadas] No se pudo suscribir a llamadas entrantes:', e); }
 
-    window.addEventListener('livekit:ready', () => {
-        window.__livekitReady = true;
-        const b = $('videoCall'); if (b) b.disabled = false;
-        const a = $('audioCall'); if (a) a.disabled = false;
-    });
-    window.addEventListener('livekit:error', () => {
-        window.__livekitReady = false;
-        const b = $('videoCall'); if (b) b.disabled = true;
-        const a = $('audioCall'); if (a) a.disabled = true;
-        toast('Las llamadas no están disponibles en este dispositivo.', 'warning');
-    });
-
-    enlazarBotonesUI();
-
-    if (user && user.id) {
-        db.channel('incoming-calls').on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'llamadas', filter: `destinatario_id=eq.${user.id}` }, p => {
-            if (user && p.new.estado === 'ringing') incoming(p.new);
-        }).subscribe();
-    }
-
-    setInterval(() => { if (document.hidden) return; cargarEstados(); }, 10 * 60 * 1000);
+    /* 8) Refresco de historias, push e idiomas. */
+    setInterval(() => { if (document.hidden) return; cargarEstados().catch(() => {}); }, 10 * 60 * 1000);
 
     registrarPushYServiceWorker().catch(err => console.warn('[Push] No se pudo registrar:', err));
-
-    configurarLongPressMensajes();
 
     setTimeout(async () => {
         try { if (typeof window.inicializarIdiomas === 'function') await window.inicializarIdiomas(); }
