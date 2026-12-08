@@ -3,14 +3,22 @@
 // Subida centralizada con moderación, deduplicación por SHA-256,
 // cuota de almacenamiento por plan y marca de agua visual en el muro.
 // ================================================================
-// v2.6:
-//   - NUEVO POST /chat/urls: firma hasta 50 adjuntos o audios de chat en
-//     una sola petición. Mismas reglas de acceso que GET /chat/:id/url
-//     (remitente o destinatario, no eliminado, no oculto). Los IDs que no
-//     cumplen reglas o no existen vienen como null, sin error.
-//     Las firmas se agrupan por bucket (una llamada por bucket).
-//   - Migración de audios (v2.5), adjuntos privados (v2.4), marca de agua
-//     y deduplicación del muro (v2.3) sin cambios.
+// v2.7 (límites de subida):
+//   - Tope de tamaño de la PETICIÓN antes de leer el archivo: si el
+//     Content-Length supera el máximo, se rechaza con 413 sin cargarlo
+//     en memoria.
+//   - Límite de subidas por usuario: máximo 20 subidas por minuto
+//     (respuesta 429 con Retry-After).
+//   - Subidas concurrentes por usuario: máximo 2 a la vez. Evita que dos
+//     subidas simultáneas rebasen la cuota porque ambas se validen antes
+//     de que la otra termine (respuesta 429).
+//   - Los límites por usuario viven en memoria del proceso. Si Railway
+//     corre varias instancias, cada una lleva su propio conteo.
+//   - Resto de la lógica (moderación, marca de agua, deduplicación,
+//     cuota por plan, adjuntos privados, /liberar, /chat, admin) sin cambios.
+// v2.6: POST /chat/urls (firma por lote). v2.5: migración de audios.
+// v2.4: adjuntos privados en Supabase Storage.
+// v2.3: marca de agua y deduplicación del muro.
 // ================================================================
 
 'use strict';
@@ -116,6 +124,15 @@ const MARCA_MARGEN_RELATIVO = 0.03;
 const FFMPEG_BIN = process.env.FFMPEG_PATH || 'ffmpeg';
 const FFMPEG_TIMEOUT_MS = 180000;
 
+// ----------------------------------------------------------------
+// Límites de subida (v2.7)
+// ----------------------------------------------------------------
+const TAMANO_MAX_ARCHIVO_BYTES = 100 * 1024 * 1024;               // igual al límite de multer
+const TAMANO_MAX_PETICION_BYTES = TAMANO_MAX_ARCHIVO_BYTES + 1024 * 1024; // archivo + margen para campos
+const SUBIDAS_POR_MINUTO_MAX = 20;                                // por usuario
+const VENTANA_SUBIDAS_MS = 60 * 1000;
+const SUBIDAS_CONCURRENTES_MAX = 2;                               // por usuario
+
 const COLUMNAS_CON_URL = [
     ['publicaciones', 'media_url'], ['publicaciones_publicas', 'media_url'],
     ['muro_posts', 'imagen_url'], ['muro_videos', 'url_video'], ['muro_videos', 'miniatura_url'],
@@ -141,7 +158,7 @@ const TABLAS_CON_URL_EN_JSON = ['mercado_productos'];
 
 const upload = multer({
     storage: multer.memoryStorage(),
-    limits: { fileSize: 100 * 1024 * 1024 }
+    limits: { fileSize: TAMANO_MAX_ARCHIVO_BYTES }
 });
 
 // ================================================================
@@ -237,6 +254,109 @@ function logSubida(req, destino, resultado) {
     const usuario = (req.usuario && req.usuario.id) || 'desconocido';
     const fecha = new Date().toISOString();
     console.log(`[media] usuario=${usuario} fecha=${fecha} destino=${destino} resultado=${resultado}`);
+}
+
+// ================================================================
+// LÍMITES DE SUBIDA (v2.7)
+// ================================================================
+
+// Subidas recientes por usuario: uid -> [marcas de tiempo].
+const registroSubidas = new Map();
+
+// Subidas en curso por usuario: uid -> número.
+const subidasEnCurso = new Map();
+
+function permitirSubidaPorMinuto(uid) {
+    const ahora = Date.now();
+    const recientes = (registroSubidas.get(uid) || []).filter(function (t) {
+        return ahora - t < VENTANA_SUBIDAS_MS;
+    });
+
+    if (recientes.length >= SUBIDAS_POR_MINUTO_MAX) {
+        registroSubidas.set(uid, recientes);
+        const liberaEn = Math.ceil((VENTANA_SUBIDAS_MS - (ahora - recientes[0])) / 1000);
+        return { ok: false, retryAfterS: Math.max(1, liberaEn) };
+    }
+
+    recientes.push(ahora);
+    registroSubidas.set(uid, recientes);
+    return { ok: true };
+}
+
+function tomarSlotSubida(uid) {
+    const actuales = subidasEnCurso.get(uid) || 0;
+    if (actuales >= SUBIDAS_CONCURRENTES_MAX) return false;
+    subidasEnCurso.set(uid, actuales + 1);
+    return true;
+}
+
+function liberarSlotSubida(uid) {
+    const actuales = subidasEnCurso.get(uid) || 0;
+    if (actuales <= 1) subidasEnCurso.delete(uid);
+    else subidasEnCurso.set(uid, actuales - 1);
+}
+
+// Limpieza periódica de registros vencidos, para que el Map no crezca sin fin.
+const limpiezaLimites = setInterval(function () {
+    const ahora = Date.now();
+    registroSubidas.forEach(function (lista, uid) {
+        const vigentes = lista.filter(function (t) { return ahora - t < VENTANA_SUBIDAS_MS; });
+        if (vigentes.length) registroSubidas.set(uid, vigentes);
+        else registroSubidas.delete(uid);
+    });
+}, 5 * 60 * 1000);
+if (limpiezaLimites.unref) limpiezaLimites.unref();
+
+// Rechaza antes de leer el cuerpo si el tamaño declarado supera el máximo.
+function limitarTamanoPeticion(req, res, next) {
+    const declarado = Number(req.headers['content-length'] || 0);
+    if (declarado > TAMANO_MAX_PETICION_BYTES) {
+        logSubida(req, (req.body && req.body.destino) || '', 'peticion_demasiado_grande');
+        return res.status(413).json({
+            ok: false,
+            error: `El archivo supera el límite de ${TAMANO_MAX_ARCHIVO_BYTES / 1024 / 1024} MB`
+        });
+    }
+    return next();
+}
+
+// Aplica el límite por minuto y el de concurrencia por usuario.
+// La concurrencia se libera al terminar la respuesta, pase lo que pase.
+function controlarSubidasUsuario(req, res, next) {
+    const uid = req.usuarioId || (req.usuario && req.usuario.id);
+    if (!uid) return res.status(401).json({ ok: false, error: 'No autenticado' });
+
+    const porMinuto = permitirSubidaPorMinuto(uid);
+    if (!porMinuto.ok) {
+        res.set('Retry-After', String(porMinuto.retryAfterS));
+        logSubida(req, (req.body && req.body.destino) || '', 'limite_por_minuto');
+        return res.status(429).json({
+            ok: false,
+            error: 'Demasiadas subidas en poco tiempo. Espera un momento e inténtalo de nuevo.',
+            retry_after_s: porMinuto.retryAfterS
+        });
+    }
+
+    if (!tomarSlotSubida(uid)) {
+        res.set('Retry-After', '3');
+        logSubida(req, (req.body && req.body.destino) || '', 'limite_concurrencia');
+        return res.status(429).json({
+            ok: false,
+            error: 'Ya tienes subidas en curso. Espera a que terminen.',
+            retry_after_s: 3
+        });
+    }
+
+    let liberado = false;
+    const liberar = function () {
+        if (liberado) return;
+        liberado = true;
+        liberarSlotSubida(uid);
+    };
+    res.once('finish', liberar);
+    res.once('close', liberar);
+
+    return next();
 }
 
 // ================================================================
@@ -482,11 +602,15 @@ async function subirAdjuntoPrivado(req, res, usuarioId, destino, file) {
 
 // ================================================================
 // POST /api/media/upload
+// Cadena: verificarToken -> tamaño de la petición -> límites por usuario
+//         -> multer -> validación, moderación, marca, cuota y guardado.
 // ================================================================
 
 router.post(
     '/upload',
     verificarToken,
+    limitarTamanoPeticion,
+    controlarSubidasUsuario,
     upload.single('file'),
     async (req, res) => {
         const usuarioId = req.usuarioId || (req.usuario && req.usuario.id);
@@ -828,13 +952,10 @@ router.get('/chat/:mensajeId/url', verificarToken, async (req, res) => {
 });
 
 // ================================================================
-// POST /api/media/chat/urls   (NUEVO en v2.6)
+// POST /api/media/chat/urls
 // Firma hasta 50 adjuntos o audios de chat en una sola petición.
 // Body: { ids: ["uuid", ...] }
 // Respuesta: { ok: true, urls: { "<uuid>": "<url firmada>" | null } }
-// Mismas reglas que GET /chat/:mensajeId/url: remitente o destinatario,
-// no eliminado y no oculto para esa persona. Lo que no cumple reglas,
-// no existe o no se pudo firmar devuelve null (sin error).
 // ================================================================
 
 const LOTE_FIRMA_MAX = 50;
