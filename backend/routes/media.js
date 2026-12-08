@@ -3,21 +3,18 @@
 // Subida centralizada con moderación, deduplicación por SHA-256,
 // cuota de almacenamiento por plan y marca de agua visual en el muro.
 // ================================================================
-// v2.7 (límites de subida):
-//   - Tope de tamaño de la PETICIÓN antes de leer el archivo: si el
-//     Content-Length supera el máximo, se rechaza con 413 sin cargarlo
-//     en memoria.
-//   - Límite de subidas por usuario: máximo 20 subidas por minuto
-//     (respuesta 429 con Retry-After).
-//   - Subidas concurrentes por usuario: máximo 2 a la vez. Evita que dos
-//     subidas simultáneas rebasen la cuota porque ambas se validen antes
-//     de que la otra termine (respuesta 429).
-//   - Los límites por usuario viven en memoria del proceso. Si Railway
-//     corre varias instancias, cada una lleva su propio conteo.
-//   - Resto de la lógica (moderación, marca de agua, deduplicación,
-//     cuota por plan, adjuntos privados, /liberar, /chat, admin) sin cambios.
-// v2.6: POST /chat/urls (firma por lote). v2.5: migración de audios.
-// v2.4: adjuntos privados en Supabase Storage.
+// v2.8 (/liberar en paralelo):
+//   - estaReferenciada() revisa todas las tablas en paralelo, con un
+//     máximo de 8 consultas simultáneas (antes eran una tras otra).
+//   - Si una tabla encuentra la referencia, las demás se detienen.
+//   - Si hay un error de consulta y no se encontró ninguna referencia,
+//     el archivo NO se borra (la verificación falla cerrada).
+//   - Resto del archivo idéntico a v2.7.
+// v2.7: límites de subida por usuario (tamaño de petición, 20 por minuto,
+//       2 concurrentes) y tope de tamaño antes de leer el archivo.
+// v2.6: POST /chat/urls (firma por lote).
+// v2.5: migración de audios en /admin/adjuntos-r2.
+// v2.4: adjuntos privados del chat en Supabase Storage.
 // v2.3: marca de agua y deduplicación del muro.
 // ================================================================
 
@@ -133,6 +130,11 @@ const SUBIDAS_POR_MINUTO_MAX = 20;                                // por usuario
 const VENTANA_SUBIDAS_MS = 60 * 1000;
 const SUBIDAS_CONCURRENTES_MAX = 2;                               // por usuario
 
+// ----------------------------------------------------------------
+// Verificación de referencias en /liberar (v2.8)
+// ----------------------------------------------------------------
+const LIBERAR_CONCURRENCIA_MAX = 8;                               // consultas simultáneas a Supabase
+
 const COLUMNAS_CON_URL = [
     ['publicaciones', 'media_url'], ['publicaciones_publicas', 'media_url'],
     ['muro_posts', 'imagen_url'], ['muro_videos', 'url_video'], ['muro_videos', 'miniatura_url'],
@@ -202,31 +204,54 @@ function construirUrlPublicaR2(path) {
     return `${R2_PUBLIC_URL}/${path}`;
 }
 
+// Una sola consulta de referencia. Devuelve true si la URL aparece en esa columna.
+async function consultarReferencia(tabla, columna, url, esJson) {
+    const consulta = supabaseAdmin.from(tabla).select('*', { count: 'exact', head: true });
+
+    const { count, error } = esJson
+        ? await consulta.like(columna + '::text', `%${url}%`)
+        : await consulta.eq(columna, url);
+
+    if (error) {
+        throw new Error(`Verificación fallida en ${tabla}.${columna}: ${error.message}`);
+    }
+    return count > 0;
+}
+
+// Revisa todas las columnas en paralelo, con un máximo de LIBERAR_CONCURRENCIA_MAX
+// consultas simultáneas. Si alguna encuentra la URL, las demás se detienen.
+// Si hay errores y no se encontró ninguna referencia, se lanza el primer error:
+// así, ante la duda, el archivo no se borra.
 async function estaReferenciada(url) {
-    for (const [tabla, columna] of COLUMNAS_CON_URL) {
-        const { count, error } = await supabaseAdmin
-            .from(tabla)
-            .select('*', { count: 'exact', head: true })
-            .eq(columna, url);
+    const tareas = [
+        ...COLUMNAS_CON_URL.map(([tabla, columna]) =>
+            () => consultarReferencia(tabla, columna, url, false)
+        ),
+        ...TABLAS_CON_URL_EN_JSON.map((tabla) =>
+            () => consultarReferencia(tabla, 'fotos', url, true)
+        )
+    ];
 
-        if (error) {
-            throw new Error(`Verificación fallida en ${tabla}.${columna}: ${error.message}`);
+    let encontrada = false;
+    let primerError = null;
+    let siguiente = 0;
+
+    async function trabajador() {
+        while (!encontrada && siguiente < tareas.length) {
+            const tarea = tareas[siguiente++];
+            try {
+                if (await tarea()) encontrada = true;
+            } catch (err) {
+                if (!primerError) primerError = err;
+            }
         }
-        if (count > 0) return true;
     }
 
-    for (const tabla of TABLAS_CON_URL_EN_JSON) {
-        const { count, error } = await supabaseAdmin
-            .from(tabla)
-            .select('*', { count: 'exact', head: true })
-            .like('fotos::text', `%${url}%`);
+    const cantidad = Math.min(LIBERAR_CONCURRENCIA_MAX, tareas.length);
+    await Promise.all(Array.from({ length: cantidad }, trabajador));
 
-        if (error) {
-            throw new Error(`Verificación fallida en ${tabla}.fotos: ${error.message}`);
-        }
-        if (count > 0) return true;
-    }
-
+    if (encontrada) return true;
+    if (primerError) throw primerError;
     return false;
 }
 
