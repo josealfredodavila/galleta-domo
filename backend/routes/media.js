@@ -3,15 +3,16 @@
 // Subida centralizada con moderación, deduplicación por SHA-256,
 // cuota de almacenamiento por plan y marca de agua visual en el muro.
 // ================================================================
-// v2.8 (/liberar en paralelo):
-//   - estaReferenciada() revisa todas las tablas en paralelo, con un
-//     máximo de 8 consultas simultáneas (antes eran una tras otra).
-//   - Si una tabla encuentra la referencia, las demás se detienen.
-//   - Si hay un error de consulta y no se encontró ninguna referencia,
-//     el archivo NO se borra (la verificación falla cerrada).
-//   - Resto del archivo idéntico a v2.7.
-// v2.7: límites de subida por usuario (tamaño de petición, 20 por minuto,
-//       2 concurrentes) y tope de tamaño antes de leer el archivo.
+// v2.9 (control de cuota en subidas concurrentes):
+//   - Reserva de cuota en memoria por usuario: mientras una subida está
+//     en curso, sus bytes se descuentan del espacio disponible. Así dos
+//     subidas simultáneas no pueden pasar la misma validación.
+//   - La reserva se libera siempre (finally), aunque la subida falle.
+//   - Aplica a la subida del muro y a los adjuntos privados del chat.
+//   - Límite de instancias: igual que v2.7 (en memoria por proceso).
+//   - Resto del archivo idéntico a v2.8.
+// v2.8: /liberar en paralelo, falla cerrada.
+// v2.7: límites de subida (tamaño de petición, 20 por minuto, 2 concurrentes).
 // v2.6: POST /chat/urls (firma por lote).
 // v2.5: migración de audios en /admin/adjuntos-r2.
 // v2.4: adjuntos privados del chat en Supabase Storage.
@@ -385,6 +386,44 @@ function controlarSubidasUsuario(req, res, next) {
 }
 
 // ================================================================
+// RESERVA DE CUOTA (v2.9)
+// ================================================================
+
+// Bytes reservados por usuario por subidas en curso: uid -> bytes.
+const reservasCuota = new Map();
+
+// Reserva espacio para una subida si cabe en el disponible menos lo ya reservado.
+// La comprobación y la reserva son síncronas: no hay espacio entre ambas.
+// Devuelve una función que libera la reserva, o null si no cabe.
+function reservarCuota(uid, bytes, disponibleBytes) {
+    const yaReservado = reservasCuota.get(uid) || 0;
+    if (bytes > disponibleBytes - yaReservado) return null;
+
+    reservasCuota.set(uid, yaReservado + bytes);
+
+    let liberado = false;
+    return function liberarCuota() {
+        if (liberado) return;
+        liberado = true;
+
+        const actual = (reservasCuota.get(uid) || 0) - bytes;
+        if (actual <= 0) reservasCuota.delete(uid);
+        else reservasCuota.set(uid, actual);
+    };
+}
+
+// Respuesta común cuando la reserva no cabe.
+function respuestaCuotaEnCurso(res) {
+    res.set('Retry-After', '3');
+    return res.status(429).json({
+        ok: false,
+        error: 'cuota_en_curso',
+        mensaje: 'Tienes otra subida en curso que ocupa tu espacio. Espera a que termine para subir más.',
+        retry_after_s: 3
+    });
+}
+
+// ================================================================
 // MARCA DE AGUA
 // ================================================================
 
@@ -607,22 +646,32 @@ async function subirAdjuntoPrivado(req, res, usuarioId, destino, file) {
         });
     }
 
-    const ruta = `${usuarioId}/${Date.now()}-${Math.random().toString(36).slice(2, 10)}.${extension}`;
-
-    const { error } = await supabaseAdmin.storage.from(destino).upload(ruta, file.buffer, {
-        contentType: file.mimetype,
-        cacheControl: '3600',
-        upsert: false
-    });
-
-    if (error) {
-        console.error('❌ [media] Error subiendo adjunto privado:', error.message);
-        logSubida(req, destino, 'error_subida_privada');
-        return res.status(500).json({ ok: false, error: 'Error al guardar el archivo' });
+    const liberarCuota = reservarCuota(usuarioId, file.size, cuota.disponibleBytes);
+    if (!liberarCuota) {
+        logSubida(req, destino, 'cuota_en_curso');
+        return respuestaCuotaEnCurso(res);
     }
 
-    logSubida(req, destino, 'ok_privado');
-    return res.status(200).json({ ok: true, path: ruta, privado: true });
+    try {
+        const ruta = `${usuarioId}/${Date.now()}-${Math.random().toString(36).slice(2, 10)}.${extension}`;
+
+        const { error } = await supabaseAdmin.storage.from(destino).upload(ruta, file.buffer, {
+            contentType: file.mimetype,
+            cacheControl: '3600',
+            upsert: false
+        });
+
+        if (error) {
+            console.error('❌ [media] Error subiendo adjunto privado:', error.message);
+            logSubida(req, destino, 'error_subida_privada');
+            return res.status(500).json({ ok: false, error: 'Error al guardar el archivo' });
+        }
+
+        logSubida(req, destino, 'ok_privado');
+        return res.status(200).json({ ok: true, path: ruta, privado: true });
+    } finally {
+        liberarCuota();
+    }
 }
 
 // ================================================================
@@ -780,7 +829,7 @@ router.post(
             });
         }
 
-        // 4) Cuota sobre el tamaño final.
+        // 4) Cuota sobre el tamaño final, con reserva mientras la subida está en curso.
         const cuota = await consultarCuotaUsuario(usuarioId);
         if (!cuota.ok) {
             console.error('❌ [media] Error consultando cuota:', cuota.error);
@@ -802,57 +851,67 @@ router.post(
             });
         }
 
-        // 5) Subida a R2.
-        const nombreArchivo = generarNombreArchivo(destino, usuarioId, extension);
+        const liberarCuota = reservarCuota(usuarioId, archivoFinal.buffer.length, cuota.disponibleBytes);
+        if (!liberarCuota) {
+            logSubida(req, destino, 'cuota_en_curso');
+            return respuestaCuotaEnCurso(res);
+        }
 
         try {
-            await subirAR2(nombreArchivo, archivoFinal.buffer, archivoFinal.mime);
-        } catch (upErr) {
-            console.error('❌ [media] Error subiendo a R2:', upErr.message || upErr);
-            logSubida(req, destino, 'error_subida');
-            return res.status(500).json({ ok: false, error: 'Error al guardar el archivo' });
-        }
+            // 5) Subida a R2.
+            const nombreArchivo = generarNombreArchivo(destino, usuarioId, extension);
 
-        const url = construirUrlPublicaR2(nombreArchivo);
-        if (!url) {
-            logSubida(req, destino, 'sin_url_publica');
-            return res.status(500).json({ ok: false, error: 'Error generando URL' });
-        }
-
-        // 6) Registro del hash.
-        const { error: errInsert } = await supabaseAdmin
-            .from('archivos_hash')
-            .insert({
-                bucket: destino,
-                sha256: hash,
-                path: nombreArchivo,
-                public_url: url,
-                size: archivoFinal.buffer.length
-            });
-
-        if (errInsert) {
-            if (errInsert.code === '23505') {
-                await borrarDeR2(nombreArchivo);
-
-                const { data: ganador } = await supabaseAdmin
-                    .from('archivos_hash')
-                    .select('public_url, path')
-                    .eq('bucket', destino)
-                    .eq('sha256', hash)
-                    .maybeSingle();
-
-                if (ganador) {
-                    logSubida(req, destino, 'reutilizado_carrera');
-                    return res.status(200).json({
-                        ok: true, url: ganador.public_url, path: ganador.path, reutilizado: true
-                    });
-                }
+            try {
+                await subirAR2(nombreArchivo, archivoFinal.buffer, archivoFinal.mime);
+            } catch (upErr) {
+                console.error('❌ [media] Error subiendo a R2:', upErr.message || upErr);
+                logSubida(req, destino, 'error_subida');
+                return res.status(500).json({ ok: false, error: 'Error al guardar el archivo' });
             }
-            console.error('⚠️ [media] No se registró el hash:', errInsert.message);
-        }
 
-        logSubida(req, destino, 'ok');
-        return res.status(200).json({ ok: true, url, path: nombreArchivo, reutilizado: false });
+            const url = construirUrlPublicaR2(nombreArchivo);
+            if (!url) {
+                logSubida(req, destino, 'sin_url_publica');
+                return res.status(500).json({ ok: false, error: 'Error generando URL' });
+            }
+
+            // 6) Registro del hash.
+            const { error: errInsert } = await supabaseAdmin
+                .from('archivos_hash')
+                .insert({
+                    bucket: destino,
+                    sha256: hash,
+                    path: nombreArchivo,
+                    public_url: url,
+                    size: archivoFinal.buffer.length
+                });
+
+            if (errInsert) {
+                if (errInsert.code === '23505') {
+                    await borrarDeR2(nombreArchivo);
+
+                    const { data: ganador } = await supabaseAdmin
+                        .from('archivos_hash')
+                        .select('public_url, path')
+                        .eq('bucket', destino)
+                        .eq('sha256', hash)
+                        .maybeSingle();
+
+                    if (ganador) {
+                        logSubida(req, destino, 'reutilizado_carrera');
+                        return res.status(200).json({
+                            ok: true, url: ganador.public_url, path: ganador.path, reutilizado: true
+                        });
+                    }
+                }
+                console.error('⚠️ [media] No se registró el hash:', errInsert.message);
+            }
+
+            logSubida(req, destino, 'ok');
+            return res.status(200).json({ ok: true, url, path: nombreArchivo, reutilizado: false });
+        } finally {
+            liberarCuota();
+        }
     }
 );
 
