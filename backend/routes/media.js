@@ -3,14 +3,14 @@
 // Subida centralizada con moderación, deduplicación por SHA-256,
 // cuota de almacenamiento por plan y marca de agua visual en el muro.
 // ================================================================
-// v2.4:
-//   - Adjuntos del chat (chat-attachments) privados: se guardan en
-//     Supabase Storage (bucket privado), sin R2, sin marca de agua y
-//     sin deduplicación entre usuarios.
-//   - GET /chat/:mensajeId/url firma el adjunto desde el backend solo
-//     para remitente o destinatario (y si el mensaje no está oculto).
-//   - POST /admin/adjuntos-r2 migra los adjuntos de chat que quedaron
-//     en R2 a Supabase Storage. Solo administradores. dry_run por defecto.
+// v2.5:
+//   - POST /admin/adjuntos-r2 también migra AUDIOS de chat
+//     (chat-audio) que siguen en R2 y no existen en Supabase Storage.
+//     Los audios no cambian de ruta: solo se copian, y su original
+//     en R2 se conserva como respaldo. Resumen por acción en la respuesta.
+//   - Adjuntos del chat privados en Supabase Storage (v2.4).
+//   - GET /chat/:mensajeId/url firma adjuntos y audios solo para
+//     remitente o destinatario (v2.4).
 //   - Marca de agua y deduplicación del muro sin cambios (v2.3).
 // ================================================================
 
@@ -777,8 +777,8 @@ router.get('/cuota', verificarToken, async (req, res) => {
 
 // ================================================================
 // GET /api/media/chat/:mensajeId/url
-// Firma un adjunto de chat solo para remitente o destinatario, y solo
-// si el mensaje no está eliminado ni oculto para esa persona.
+// Firma un adjunto de chat (o audio) solo para remitente o destinatario,
+// y solo si el mensaje no está eliminado ni oculto para esa persona.
 // ================================================================
 
 router.get('/chat/:mensajeId/url', verificarToken, async (req, res) => {
@@ -830,18 +830,98 @@ router.get('/chat/:mensajeId/url', verificarToken, async (req, res) => {
 
 // ================================================================
 // POST /api/media/admin/adjuntos-r2
-// Migra adjuntos de chat que quedaron en R2 (prefijo duplicado) a
-// Supabase Storage privado. Solo administradores.
+// Migra a Supabase Storage privado los adjuntos y audios de chat que
+// siguen en R2. Solo administradores.
 // Body: { dry_run: true|false }  (dry_run por defecto: true)
-// Orden por archivo: copiar -> verificar -> actualizar fila -> borrar R2.
+//
+// Por cada fila:
+//   - Si el archivo ya está en Supabase, no se vuelve a copiar.
+//   - Si no está y existe en R2, se copia y se verifica.
+//   - Si no está en ninguno, se reporta como "no_encontrado" y no se toca.
+//   - Adjuntos (prefijo duplicado): además se actualiza la fila a la ruta
+//     correcta y se borra el original de R2.
+//   - Audios: la ruta no cambia; el original de R2 se conserva como respaldo.
 // ================================================================
 
-const PREFIJO_ROTO = 'bucket://chat-attachments/chat-attachments/';
+const MIGRACIONES_CHAT = [
+    {
+        bucket: 'chat-attachments',
+        prefijo: 'bucket://chat-attachments/chat-attachments/',
+        rutaNueva: 'bucket://chat-attachments/',
+        reescribirFila: true
+    },
+    {
+        bucket: 'chat-audio',
+        prefijo: 'bucket://chat-audio/',
+        rutaNueva: 'bucket://chat-audio/',
+        reescribirFila: false
+    }
+];
 
 async function leerBufferDeStorage(bucket, ruta) {
     const { data, error } = await supabaseAdmin.storage.from(bucket).download(ruta);
     if (error || !data) return null;
     return Buffer.from(await data.arrayBuffer());
+}
+
+async function migrarFilaChat(m, f, dryRun) {
+    const ruta = f.imagen_url.slice(m.prefijo.length);   // <uid>/...
+    const keyR2 = m.bucket + '/' + ruta;
+    const nuevaRef = m.rutaNueva + ruta;
+    const base = { id: f.id, bucket: m.bucket, keyR2, nuevaRef };
+
+    let enSupabase = false;
+    try { enSupabase = !!(await leerBufferDeStorage(m.bucket, ruta)); } catch (e) { enSupabase = false; }
+
+    if (dryRun) {
+        let enR2 = false;
+        try { enR2 = await existeEnR2(keyR2); } catch (e) { enR2 = false; }
+        return { ...base, enSupabase, existeEnR2: enR2, accion: 'simulacion' };
+    }
+
+    try {
+        if (!enSupabase) {
+            const enR2 = await existeEnR2(keyR2);
+            if (!enR2) return { ...base, accion: 'no_encontrado' };
+
+            const { buffer, contentType } = await leerDeR2(keyR2);
+            const { error: errUp } = await supabaseAdmin.storage
+                .from(m.bucket)
+                .upload(ruta, buffer, { contentType, cacheControl: '3600', upsert: false });
+            if (errUp && !/already exists|duplicate/i.test(errUp.message || '')) throw errUp;
+
+            const verificado = await leerBufferDeStorage(m.bucket, ruta);
+            if (!verificado) throw new Error('No se verificó la copia en Supabase');
+        }
+
+        // Audios: la ruta no cambia y el original en R2 queda como respaldo.
+        if (!m.reescribirFila) {
+            return { ...base, accion: enSupabase ? 'ya_en_supabase' : 'copiado' };
+        }
+
+        // Adjuntos: se corrige la fila y se limpia R2 y el registro de hash.
+        const { error: errFila } = await supabaseAdmin
+            .from('mensajes_chat')
+            .update({ imagen_url: nuevaRef })
+            .eq('id', f.id);
+        if (errFila) throw errFila;
+
+        try { await borrarDeR2(keyR2); } catch (e) {
+            console.warn('⚠️ [media/admin] No se borró de R2:', keyR2, e.message);
+        }
+        await supabaseAdmin
+            .from('archivos_hash')
+            .delete()
+            .eq('bucket', m.bucket)
+            .eq('path', keyR2);
+
+        console.log(`[media/admin] migrado mensaje=${f.id} -> ${nuevaRef}`);
+        return { ...base, accion: 'migrado' };
+
+    } catch (e) {
+        console.error('❌ [media/admin] Error migrando', f.id, e.message);
+        return { ...base, accion: 'error', detalle: e.message };
+    }
 }
 
 router.post('/admin/adjuntos-r2', verificarToken, async (req, res) => {
@@ -858,74 +938,32 @@ router.post('/admin/adjuntos-r2', verificarToken, async (req, res) => {
     }
 
     const dryRun = !(req.body && req.body.dry_run === false);
-
-    const { data: filas, error } = await supabaseAdmin
-        .from('mensajes_chat')
-        .select('id, imagen_url')
-        .like('imagen_url', PREFIJO_ROTO + '%')
-        .limit(200);
-
-    if (error) return res.status(500).json({ ok: false, error: 'Error consultando mensajes' });
-
     const resultados = [];
 
-    for (const f of (filas || [])) {
-        const ruta = f.imagen_url.slice(PREFIJO_ROTO.length);   // <uid>/...
-        const keyR2 = 'chat-attachments/' + ruta;
-        const nuevaRef = 'bucket://chat-attachments/' + ruta;
+    for (const m of MIGRACIONES_CHAT) {
+        const { data: filas, error } = await supabaseAdmin
+            .from('mensajes_chat')
+            .select('id, imagen_url')
+            .like('imagen_url', m.prefijo + '%')
+            .limit(200);
 
-        if (dryRun) {
-            let existeR2 = false;
-            try { existeR2 = await existeEnR2(keyR2); } catch (e) { existeR2 = false; }
-            resultados.push({ id: f.id, keyR2, nuevaRef, existeEnR2: existeR2, accion: 'simulacion' });
-            continue;
-        }
+        if (error) return res.status(500).json({ ok: false, error: 'Error consultando mensajes' });
 
-        try {
-            // 1) Copiar de R2 a Supabase (si ya existe ahí, se reutiliza).
-            const yaEnSupabase = await leerBufferDeStorage('chat-attachments', ruta);
-            if (!yaEnSupabase) {
-                const { buffer, contentType } = await leerDeR2(keyR2);
-                const { error: errUp } = await supabaseAdmin.storage
-                    .from('chat-attachments')
-                    .upload(ruta, buffer, { contentType, cacheControl: '3600', upsert: false });
-                if (errUp && !/already exists|duplicate/i.test(errUp.message || '')) throw errUp;
-            }
-
-            // 2) Verificar que quedó en Supabase.
-            const verificado = await leerBufferDeStorage('chat-attachments', ruta);
-            if (!verificado) throw new Error('No se verificó la copia en Supabase');
-
-            // 3) Actualizar la fila del mensaje.
-            const { error: errFila } = await supabaseAdmin
-                .from('mensajes_chat')
-                .update({ imagen_url: nuevaRef })
-                .eq('id', f.id);
-            if (errFila) throw errFila;
-
-            // 4) Limpiar R2 y el registro de hash de ese archivo.
-            try { await borrarDeR2(keyR2); } catch (e) {
-                console.warn('⚠️ [media/admin] No se borró de R2:', keyR2, e.message);
-            }
-            await supabaseAdmin
-                .from('archivos_hash')
-                .delete()
-                .eq('bucket', 'chat-attachments')
-                .eq('path', keyR2);
-
-            resultados.push({ id: f.id, nuevaRef, accion: 'migrado' });
-            console.log(`[media/admin] migrado mensaje=${f.id} -> ${nuevaRef}`);
-
-        } catch (e) {
-            console.error('❌ [media/admin] Error migrando', f.id, e.message);
-            resultados.push({ id: f.id, accion: 'error', detalle: e.message });
+        for (const f of (filas || [])) {
+            resultados.push(await migrarFilaChat(m, f, dryRun));
         }
     }
+
+    const resumen = resultados.reduce(function (acc, r) {
+        acc[r.accion] = (acc[r.accion] || 0) + 1;
+        return acc;
+    }, {});
 
     return res.status(200).json({
         ok: true,
         dry_run: dryRun,
-        total: (filas || []).length,
+        total: resultados.length,
+        resumen,
         resultados
     });
 });
