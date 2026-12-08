@@ -3,15 +3,14 @@
 // Subida centralizada con moderación, deduplicación por SHA-256,
 // cuota de almacenamiento por plan y marca de agua visual en el muro.
 // ================================================================
-// v2.5:
-//   - POST /admin/adjuntos-r2 también migra AUDIOS de chat
-//     (chat-audio) que siguen en R2 y no existen en Supabase Storage.
-//     Los audios no cambian de ruta: solo se copian, y su original
-//     en R2 se conserva como respaldo. Resumen por acción en la respuesta.
-//   - Adjuntos del chat privados en Supabase Storage (v2.4).
-//   - GET /chat/:mensajeId/url firma adjuntos y audios solo para
-//     remitente o destinatario (v2.4).
-//   - Marca de agua y deduplicación del muro sin cambios (v2.3).
+// v2.6:
+//   - NUEVO POST /chat/urls: firma hasta 50 adjuntos o audios de chat en
+//     una sola petición. Mismas reglas de acceso que GET /chat/:id/url
+//     (remitente o destinatario, no eliminado, no oculto). Los IDs que no
+//     cumplen reglas o no existen vienen como null, sin error.
+//     Las firmas se agrupan por bucket (una llamada por bucket).
+//   - Migración de audios (v2.5), adjuntos privados (v2.4), marca de agua
+//     y deduplicación del muro (v2.3) sin cambios.
 // ================================================================
 
 'use strict';
@@ -826,6 +825,104 @@ router.get('/chat/:mensajeId/url', verificarToken, async (req, res) => {
     }
 
     return res.status(200).json({ ok: true, url: data.signedUrl });
+});
+
+// ================================================================
+// POST /api/media/chat/urls   (NUEVO en v2.6)
+// Firma hasta 50 adjuntos o audios de chat en una sola petición.
+// Body: { ids: ["uuid", ...] }
+// Respuesta: { ok: true, urls: { "<uuid>": "<url firmada>" | null } }
+// Mismas reglas que GET /chat/:mensajeId/url: remitente o destinatario,
+// no eliminado y no oculto para esa persona. Lo que no cumple reglas,
+// no existe o no se pudo firmar devuelve null (sin error).
+// ================================================================
+
+const LOTE_FIRMA_MAX = 50;
+const REGEX_UUID = /^[0-9a-f-]{36}$/i;
+
+router.post('/chat/urls', verificarToken, async (req, res) => {
+    const usuarioId = req.usuarioId || (req.usuario && req.usuario.id);
+    if (!usuarioId) return res.status(401).json({ ok: false, error: 'No autenticado' });
+
+    const entrada = req.body && req.body.ids;
+    if (!Array.isArray(entrada) || entrada.length === 0) {
+        return res.status(400).json({ ok: false, error: 'Lista de IDs requerida' });
+    }
+    if (entrada.length > LOTE_FIRMA_MAX) {
+        return res.status(400).json({ ok: false, error: `Máximo ${LOTE_FIRMA_MAX} IDs por lote` });
+    }
+
+    // Se ignora lo que no tenga forma de UUID y se normaliza a minúsculas.
+    const ids = [...new Set(
+        entrada
+            .filter(function (id) { return typeof id === 'string' && REGEX_UUID.test(id); })
+            .map(function (id) { return id.toLowerCase(); })
+    )];
+
+    const urls = {};
+    ids.forEach(function (id) { urls[id] = null; });
+
+    if (!ids.length) return res.status(200).json({ ok: true, urls });
+
+    // 1) Mensajes del lote (una sola consulta).
+    const { data: mensajes, error } = await supabaseAdmin
+        .from('mensajes_chat')
+        .select('id, imagen_url, remitente_id, destinatario_id, eliminado')
+        .in('id', ids);
+
+    if (error) return res.status(500).json({ ok: false, error: 'Error consultando mensajes' });
+
+    // 2) Mensajes que este usuario ocultó (una sola consulta).
+    const { data: ocultos, error: errOcultos } = await supabaseAdmin
+        .from('mensajes_ocultos')
+        .select('mensaje_id')
+        .in('mensaje_id', ids)
+        .eq('usuario_id', usuarioId);
+
+    if (errOcultos) return res.status(500).json({ ok: false, error: 'Error consultando mensajes ocultos' });
+
+    const ocultosSet = new Set((ocultos || []).map(function (o) { return String(o.mensaje_id).toLowerCase(); }));
+
+    // 3) Filtrar por reglas y agrupar las rutas por bucket.
+    const porBucket = new Map();
+
+    (mensajes || []).forEach(function (m) {
+        const id = String(m.id).toLowerCase();
+
+        if (m.eliminado) return;
+        if (m.remitente_id !== usuarioId && m.destinatario_id !== usuarioId) return;
+        if (ocultosSet.has(id)) return;
+
+        const c = /^bucket:\/\/(chat-attachments|chat-audio)\/(.+)$/.exec(m.imagen_url || '');
+        if (!c) return;
+
+        const ruta = c[2];
+        if (ruta.includes('..')) return;
+
+        if (!porBucket.has(c[1])) porBucket.set(c[1], []);
+        porBucket.get(c[1]).push({ id: id, ruta: ruta });
+    });
+
+    // 4) Una firma por bucket (createSignedUrls en lote).
+    for (const [bucket, items] of porBucket) {
+        const { data: firmas, error: errFirma } = await supabaseAdmin.storage
+            .from(bucket)
+            .createSignedUrls(items.map(function (i) { return i.ruta; }), 3600);
+
+        if (errFirma || !Array.isArray(firmas)) continue;
+
+        const porRuta = new Map();
+        firmas.forEach(function (f) {
+            if (f && !f.error && f.signedUrl) porRuta.set(f.path, f.signedUrl);
+        });
+
+        items.forEach(function (i) {
+            const u = porRuta.get(i.ruta);
+            if (u) urls[i.id] = u;
+        });
+    }
+
+    return res.status(200).json({ ok: true, urls });
 });
 
 // ================================================================
