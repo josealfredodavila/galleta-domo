@@ -1,7 +1,13 @@
 // ================================================================
-// MENSAJES · CANALES Y GRUPOS v2.0 · MÓDULO 6 DE 8
+// MENSAJES · CANALES Y GRUPOS v2.1 · MÓDULO 6 DE 8
 // Ruta: frontend/features/mensajes/js/mensajes-canales.js
 // Depende de: mensajes-core.js (db, toast, esc, session)
+// Cambios v2.1:
+//  - Timeout de 12 s en sesión y consulta para evitar que quede
+//    "Cargando…" colgado indefinidamente.
+//  - Secuencia por lista para descartar respuestas viejas al cambiar
+//    rápido de pestaña o filtro.
+//  - Mensaje claro y botón Reintentar si tarda o falla.
 // Cambios v2.0:
 //  - Sin emojis ni símbolos decorativos
 //  - Una sola lógica para canales y grupos (antes estaba duplicada)
@@ -18,6 +24,8 @@ const FIRMA_CANAL = 'Yo me hago cargo de lo que digo aquí';
 const LIMITE_LISTA = 50;
 const NOMBRE_MAX = 80;
 const DESCRIPCION_MAX = 500;
+const LISTA_TIMEOUT_MS = 12000;
+const _secuenciaLista = {};
 
 const CFG_CANAL = {
     etiqueta: 'canal',
@@ -66,6 +74,23 @@ function generarSlug(nombre) {
 
 function htmlVacio(texto) {
     return `<div class="empty-state-small"><div class="empty-text">${esc(texto)}</div></div>`;
+}
+
+function conTiempoLimite(promesa, ms) {
+    return new Promise((resolve, reject) => {
+        const t = setTimeout(() => reject(new Error('timeout')), ms);
+        Promise.resolve(promesa).then(
+            v => { clearTimeout(t); resolve(v); },
+            e => { clearTimeout(t); reject(e); }
+        );
+    });
+}
+
+function htmlErrorLista(texto) {
+    return `<div class="empty-state-small">
+        <div class="empty-text">${esc(texto)}</div>
+        <button type="button" class="btn-plano" data-reintentar="1" style="margin-top:10px;">Reintentar</button>
+    </div>`;
 }
 
 function abrirModal(id, campoFoco) {
@@ -154,21 +179,32 @@ function renderCanalCard(item, tipo) {
 async function cargarLista(cfg) {
     const lista = document.getElementById(cfg.listaId);
     if (!lista) return;
+
+    const clave = cfg.prefijo;
+    const miSecuencia = (_secuenciaLista[clave] = (_secuenciaLista[clave] || 0) + 1);
+    const vigente = () => miSecuencia === _secuenciaLista[clave];
+
     lista.innerHTML = htmlVacio('Cargando…');
 
     try {
-        const s = await session();
+        const s = await conTiempoLimite(session(), LISTA_TIMEOUT_MS);
+        if (!vigente()) return;
+
         if (!s) {
             lista.innerHTML = htmlVacio('Inicia sesión para ver esta sección.');
             return;
         }
 
-        const { data, error } = await db.from('grupos_video')
-            .select('id, nombre, descripcion, municipio, estado_region, marketplace_activo, avatar_url, created_at')
-            .eq('visibilidad', cfg.visibilidad)
-            .eq('activo', true)
-            .order('created_at', { ascending: false })
-            .limit(LIMITE_LISTA);
+        const { data, error } = await conTiempoLimite(
+            db.from('grupos_video')
+                .select('id, nombre, descripcion, municipio, estado_region, marketplace_activo, avatar_url, created_at')
+                .eq('visibilidad', cfg.visibilidad)
+                .eq('activo', true)
+                .order('created_at', { ascending: false })
+                .limit(LIMITE_LISTA),
+            LISTA_TIMEOUT_MS
+        );
+        if (!vigente()) return;
         if (error) throw error;
 
         const todos = data || [];
@@ -190,8 +226,14 @@ async function cargarLista(cfg) {
         }
         lista.innerHTML = items.map(i => renderCanalCard(i, cfg.etiqueta)).join('');
     } catch (e) {
+        if (!vigente()) return;
         console.error(`[Mensajes/${cfg.etiqueta}] Error al cargar:`, e);
-        lista.innerHTML = htmlVacio('No se pudo cargar. Intenta de nuevo.');
+        const lento = e && e.message === 'timeout';
+        lista.innerHTML = htmlErrorLista(
+            lento ? 'La carga tardó demasiado. Revisa tu conexión.' : 'No se pudo cargar. Intenta de nuevo.'
+        );
+        const btn = lista.querySelector('[data-reintentar]');
+        if (btn) btn.onclick = () => cargarLista(cfg);
     }
 }
 
