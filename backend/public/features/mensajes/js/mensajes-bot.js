@@ -1,8 +1,15 @@
 // ================================================================
-// MENSAJES · BOT MARQUINHOS v2.5 · MÓDULO 4 DE 8
+// MENSAJES · BOT MARQUINHOS v2.6 · MÓDULO 4 DE 8
 // Ruta: frontend/features/mensajes/js/mensajes-bot.js
 // Depende de: mensajes-core.js, mensajes-scroll-media.js,
 //             mensajes-chats.js
+//
+// CAMBIOS v2.6:
+//  - La nota de voz para Marquinhos se sube por el backend
+//    (subirViaBackend, destino chat-audio, tipo audio). Así cuenta
+//    para la cuota del plan y recibe los mismos mensajes de error.
+//  - Ya no se sube directamente a Storage desde el navegador.
+//  - Resto igual a v2.5.
 //
 // CAMBIOS v2.5:
 //  - Resumen corto en vivo junto al indicador debajo de la pregunta
@@ -1193,6 +1200,8 @@ async function grabarVozParaBot() {
 
 // ================================================================
 // ENVIAR NOTA DE VOZ A MARQUINHOS
+// v2.6: la nota se sube por el backend (cuota y límites), no
+//       directamente a Storage desde el navegador.
 // ================================================================
 
 async function enviarVozAlBot(file) {
@@ -1217,23 +1226,10 @@ async function enviarVozAlBot(file) {
             throw new Error('Inicia sesión nuevamente.');
         }
 
-        const tipoArchivo = file.type || 'audio/webm';
-
-        const path =
-            `${user.id}/bot-voice/${Date.now()}.${extensionDeAudio(tipoArchivo)}`;
-
-        const up = await db
-            .storage
-            .from('chat-audio')
-            .upload(path, file, {
-                contentType: tipoArchivo,
-                upsert: false
-            });
-
-        if (up.error) {
-            throw new Error('No se pudo subir el audio.');
-        }
-
+        /* Subida por el backend: aplica cuota y límites. subirViaBackend
+           lanza un error con el mensaje para la persona si se rechaza. */
+        const subida = await subirViaBackend(file, 'chat-audio', 'audio');
+        const path = subida.path;
         pathSubido = path;
 
         const firma = await db
