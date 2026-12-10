@@ -1,6 +1,13 @@
 // ================================================================
-// MENSAJES · CHATS v3.0 · MÓDULO 3 DE 8
+// MENSAJES · CHATS v3.1 · MÓDULO 3 DE 8
 // Ruta: frontend/features/mensajes/js/mensajes-chats.js
+//
+// ACTUALIZACIÓN v3.1 · NOTAS DE VOZ CON CUOTA
+//  - Las notas de voz y los audios adjuntos se suben por /api/media/upload
+//    (destino chat-audio, tipo audio) mediante subirViaBackend. Así cuentan
+//    para la cuota del plan y reciben los mismos mensajes de error.
+//  - Ya no se sube directamente a Storage desde el navegador.
+//  - El flujo del bot (enviarVozAlBot) no cambia.
 //
 // ACTUALIZACIÓN v3.0 · SILENCIAR Y APODOS
 //  - Silenciar: usa la misma lista que Contactos
@@ -1273,6 +1280,7 @@ function subscribeMessages(id) {
 
 /* ---------------- Adjuntos ---------------- */
 
+/* v3.1: imágenes, videos y audios se suben por el backend (cuota y límites). */
 async function uploadFile(file) {
     if (!current || !await auth()) return;
     if (current.bot) { toast('Para Marquinhos usa el botón de voz o envía una nota de voz.', 'error'); return; }
@@ -1282,11 +1290,8 @@ async function uploadFile(file) {
     let storageRef;
     try {
         if (type === 'audio') {
-            const safe = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-            const path = `${user.id}/mensajes/${Date.now()}_${Math.random().toString(36).slice(2, 8)}_${safe}`;
-            const up = await db.storage.from('chat-audio').upload(path, file, { contentType: file.type || 'application/octet-stream', cacheControl: '3600', upsert: false });
-            if (up.error) throw up.error;
-            storageRef = `bucket://chat-audio/${path}`;
+            const d = await subirViaBackend(file, 'chat-audio', 'audio');
+            storageRef = `bucket://chat-audio/${d.path}`;
         } else {
             const d = await subirViaBackend(file, 'chat-attachments', type);
             storageRef = `bucket://chat-attachments/${d.path}`;
@@ -1887,6 +1892,8 @@ function cancelarNotaVoz(silencioso) {
 
 /* ---------------- Enviar nota confirmada ---------------- */
 
+/* v3.1: la nota normal se sube por el backend (destino chat-audio, tipo audio),
+   con cuota y límites. El flujo del bot (enviarVozAlBot) no cambia. */
 async function enviarNotaVozPreparada() {
     if (vozEstado !== 'ready' || !vozBlobPreparado || vozProcesando) return;
 
@@ -1940,18 +1947,10 @@ async function enviarNotaVozPreparada() {
             throw new Error('La nota supera el límite de 50 MB.');
         }
 
-        const safe = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-        const path = `${user.id}/mensajes/${Date.now()}_${Math.random().toString(36).slice(2, 8)}_${safe}`;
-
-        const up = await db.storage.from('chat-audio').upload(path, file, {
-            contentType: file.type || 'application/octet-stream',
-            cacheControl: '3600',
-            upsert: false
-        });
-
-        if (up.error) throw up.error;
-
-        const storageRef = `bucket://chat-audio/${path}`;
+        /* Subida por el backend: aplica cuota y límites. subirViaBackend
+           lanza un error con el mensaje para la persona si se rechaza. */
+        const subida = await subirViaBackend(file, 'chat-audio', 'audio');
+        const storageRef = `bucket://chat-audio/${subida.path}`;
 
         const resp = await enviarMensajeChat(
             current.id,
