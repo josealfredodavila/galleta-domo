@@ -3,14 +3,17 @@
 // Subida centralizada con moderación, deduplicación por SHA-256,
 // cuota de almacenamiento por plan y marca de agua visual en el muro.
 // ================================================================
-// v2.9 (control de cuota en subidas concurrentes):
-//   - Reserva de cuota en memoria por usuario: mientras una subida está
-//     en curso, sus bytes se descuentan del espacio disponible. Así dos
-//     subidas simultáneas no pueden pasar la misma validación.
-//   - La reserva se libera siempre (finally), aunque la subida falle.
-//   - Aplica a la subida del muro y a los adjuntos privados del chat.
-//   - Límite de instancias: igual que v2.7 (en memoria por proceso).
-//   - Resto del archivo idéntico a v2.8.
+// v3.0 (notas de voz con cuota):
+//   - Destino "chat-audio": notas de voz del chat, privadas en Supabase
+//     Storage, con la misma cuota y reserva que los adjuntos.
+//   - Tipo "audio" aceptado solo en el destino chat-audio (y rechazado
+//     en los demás). Límite: 50 MB.
+//   - Las notas de voz no pasan por moderación de imagen/video (no hay
+//     servicio de audio); el resto del flujo es igual.
+//   - extensionSegura ignora parámetros del MIME (p. ej. ";codecs=opus").
+//   - Próximo paso: el cliente debe subir las notas por este endpoint, y
+//     después se restringe la subida directa a chat-audio en Storage.
+// v2.9: reserva de cuota en memoria por usuario.
 // v2.8: /liberar en paralelo, falla cerrada.
 // v2.7: límites de subida (tamaño de petición, 20 por minuto, 2 concurrentes).
 // v2.6: POST /chat/urls (firma por lote).
@@ -97,6 +100,7 @@ const LIMITE_IMAGEN_MB = 5;
 const LIMITE_VIDEO_MB = 100;
 const LIMITE_AVATAR_MB = 5;
 const LIMITE_CHAT_VIDEO_MB = 50;
+const LIMITE_NOTA_VOZ_MB = 50;
 
 const DESTINOS = {
     'muro-imagenes': { tipo: 'imagen', limiteMB: LIMITE_IMAGEN_MB },
@@ -106,14 +110,15 @@ const DESTINOS = {
     'sariels-avatars': { tipo: 'imagen', limiteMB: LIMITE_AVATAR_MB },
     'sariels-estados': { tipo: 'auto', limiteMBImagen: 10, limiteMBVideo: 25 },
     'chat-attachments': { tipo: 'auto', limiteMBImagen: LIMITE_IMAGEN_MB, limiteMBVideo: LIMITE_CHAT_VIDEO_MB },
+    'chat-audio': { tipo: 'audio', limiteMB: LIMITE_NOTA_VOZ_MB },
     'mercado': { tipo: 'imagen', limiteMB: 3 }
 };
 
 // Destinos del muro (perfil y feed de publicaciones) que llevan marca de agua.
 const DESTINOS_CON_MARCA = new Set(['muro-videos', 'muro-imagenes']);
 
-// Adjuntos privados del chat: Supabase Storage, nunca R2 público.
-const DESTINOS_PRIVADOS = new Set(['chat-attachments']);
+// Adjuntos y notas de voz del chat: Supabase Storage privado, nunca R2 público.
+const DESTINOS_PRIVADOS = new Set(['chat-attachments', 'chat-audio']);
 
 const MARCA_RUTA = path.join(__dirname, '..', 'public', 'watermark.png');
 const MARCA_ANCHO_RELATIVO = 0.12;
@@ -178,12 +183,17 @@ function generarNombreArchivo(destino, usuarioId, extension) {
     return `${destino}/${usuarioId}/${timestamp}-${random}.${extension}`;
 }
 
+// Devuelve la extensión segura para un tipo MIME, ignorando parámetros
+// como ";codecs=opus". Si el tipo no está permitido, devuelve null.
 function extensionSegura(mime) {
+    const base = String(mime || '').split(';')[0].trim().toLowerCase();
     const mapa = {
         'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp',
-        'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov'
+        'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov',
+        'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a',
+        'audio/mpeg': 'mp3', 'audio/wav': 'wav', 'audio/x-wav': 'wav'
     };
-    return mapa[mime] || null;
+    return mapa[base] || null;
 }
 
 function extraerDestinoYRutaR2(url) {
@@ -619,7 +629,7 @@ async function leerDeR2(path) {
 }
 
 // ================================================================
-// ADJUNTOS PRIVADOS DEL CHAT (Supabase Storage, bucket privado)
+// ADJUNTOS Y NOTAS DE VOZ DEL CHAT (Supabase Storage, bucket privado)
 // ================================================================
 
 async function subirAdjuntoPrivado(req, res, usuarioId, destino, file) {
@@ -703,12 +713,23 @@ router.post(
             logSubida(req, destino, 'sin_archivo');
             return res.status(400).json({ ok: false, error: 'Archivo requerido' });
         }
-        if (tipo !== 'imagen' && tipo !== 'video') {
+        if (tipo !== 'imagen' && tipo !== 'video' && tipo !== 'audio') {
             logSubida(req, destino, 'tipo_invalido');
             return res.status(400).json({ ok: false, error: 'Tipo inválido' });
         }
 
         const reglas = DESTINOS[destino];
+
+        // El tipo "audio" solo se acepta en el destino de notas de voz, y ese
+        // destino solo acepta audio.
+        if (reglas.tipo === 'audio' && tipo !== 'audio') {
+            logSubida(req, destino, 'tipo_no_permitido_en_destino');
+            return res.status(400).json({ ok: false, error: 'Este destino solo acepta audio' });
+        }
+        if (tipo === 'audio' && reglas.tipo !== 'audio') {
+            logSubida(req, destino, 'tipo_no_permitido_en_destino');
+            return res.status(400).json({ ok: false, error: 'Este destino no acepta audio' });
+        }
         if (reglas.tipo === 'imagen' && tipo !== 'imagen') {
             logSubida(req, destino, 'tipo_no_permitido_en_destino');
             return res.status(400).json({ ok: false, error: 'Este destino solo acepta imágenes' });
@@ -725,14 +746,17 @@ router.post(
         }
 
         // 1) Moderación sobre el archivo original, antes de cualquier cambio.
-        let resultadoModeracion;
-        try {
-            if (tipo === 'imagen') resultadoModeracion = await moderarImagen(req.file.buffer);
-            else resultadoModeracion = await moderarVideo(req.file.buffer, req.file.mimetype);
-        } catch (modErr) {
-            console.error('❌ [media] Error en moderación:', modErr.message || modErr);
-            logSubida(req, destino, 'error_moderacion');
-            return res.status(503).json({ ok: false, error: 'No pudimos revisar el contenido. Intenta de nuevo.' });
+        //    Las notas de voz no pasan por moderación: no hay servicio de audio.
+        let resultadoModeracion = { ok: true };
+        if (tipo !== 'audio') {
+            try {
+                if (tipo === 'imagen') resultadoModeracion = await moderarImagen(req.file.buffer);
+                else resultadoModeracion = await moderarVideo(req.file.buffer, req.file.mimetype);
+            } catch (modErr) {
+                console.error('❌ [media] Error en moderación:', modErr.message || modErr);
+                logSubida(req, destino, 'error_moderacion');
+                return res.status(503).json({ ok: false, error: 'No pudimos revisar el contenido. Intenta de nuevo.' });
+            }
         }
         if (!resultadoModeracion || !resultadoModeracion.ok) {
             const motivo = resultadoModeracion && resultadoModeracion.motivo;
@@ -756,7 +780,7 @@ router.post(
             return res.status(422).json({ ok: false, error: 'Contenido no permitido' });
         }
 
-        // 1.5) Adjuntos del chat: privados en Supabase Storage.
+        // 1.5) Adjuntos y notas de voz del chat: privados en Supabase Storage.
         //      Sin R2, sin marca de agua y sin deduplicación entre usuarios.
         if (DESTINOS_PRIVADOS.has(destino)) {
             return await subirAdjuntoPrivado(req, res, usuarioId, destino, req.file);
