@@ -1,11 +1,16 @@
 // ================================================================
 // PERFIL · PUBLICACIONES
-// v18 — confirmación de borrado con modal propio (sin confirm nativo)
-//        y dueño de la publicación en data-owner-id.
+// v19 — los errores de subida muestran el mensaje para la persona
+//        (campo "mensaje" del servidor) en lugar del código interno.
 // Ruta: backend/public/features/perfil/js/perfil-publicaciones.js
 //
-// CAMBIOS v18:
-//  - Eliminar publicación: se usa un modal propio en lugar de confirm().
+// CAMBIOS v19:
+//  - subirArchivoConModeracion: usa data.mensaje cuando existe. Antes
+//    mostraba códigos como "cuota_excedida" o "cuota_en_curso".
+//  - Resto igual a v18.
+//
+// CAMBIOS v18 (se conservan):
+//  - Eliminar publicación: modal propio en lugar de confirm().
 //  - Cada tarjeta guarda data-owner-id (usado por el menú de acciones).
 //
 // CAMBIOS v17 (se conservan):
@@ -804,6 +809,8 @@ function htmlAvisoModeracionPerfil() {
 // Sube el archivo a /api/media/upload con progreso (onProgress recibe 0..1).
 // Mantiene el mismo contrato: resuelve con { ok, url, ... } o rechaza con
 // un Error que incluye .status.
+// v19: el mensaje de error es el que el servidor envía para la persona
+// (campo "mensaje"); si no existe, se usa el texto genérico "error".
 function subirArchivoConModeracion(archivo, destino, tipo, token, onProgress) {
     return new Promise(function (resolve, reject) {
         var fd = new FormData();
@@ -836,11 +843,14 @@ function subirArchivoConModeracion(archivo, destino, tipo, token, onProgress) {
             }
 
             if (xhr.status < 200 || xhr.status >= 300 || !data || !data.ok) {
-                var error = new Error(
-                    data && data.error ? data.error : 'No se pudo subir el archivo'
-                );
+                var mensajeServidor = (data && data.mensaje) ||
+                    (data && data.error && data.error.indexOf('_') === -1 ? data.error : null) ||
+                    'No se pudo subir el archivo';
+
+                var error = new Error(mensajeServidor);
 
                 error.status = xhr.status;
+                error.codigo = data && data.error ? String(data.error) : '';
                 reject(error);
                 return;
             }
@@ -1895,5 +1905,5 @@ window.pubAbrirVisor = pubAbrirVisor;
 window.pubCerrarVisor = pubCerrarVisor;
 
 // ================================================================
-// FIN · PERFIL PUBLICACIONES v18
+// FIN · PERFIL PUBLICACIONES v19
 // ================================================================
