@@ -1,10 +1,15 @@
 // ================================================================
-// MENSAJES · CORE v2.3 · MÓDULO 1 DE 8
+// MENSAJES · CORE v2.4 · MÓDULO 1 DE 8
 // Ruta: backend/public/features/mensajes/js/mensajes-core.js
 // Contenido: constantes, estado compartido, helpers de texto y de
 //            tiempo, estados monotónicos, toast, modal propio
 //            (NeonModal), sesión, subida de archivos, presencia y
 //            perfiles, envío idempotente de mensajes.
+// Cambios v2.4:
+//  - subirViaBackend muestra el mensaje para la persona (campo "mensaje")
+//    en los errores de cuota ("cuota_excedida", "cuota_en_curso") y de
+//    límite de subidas. Antes mostraba el código interno.
+//  - El error conserva el código en err.codigo.
 // Cambios v2.3 (C-PME incremental):
 //  - Estados monotónicos: pendiente -> enviado -> entregado -> leido.
 //    Nunca retroceden (avanzarEstado / fusionarMensaje).
@@ -467,6 +472,9 @@ async function auth() {
     return true;
 }
 
+/* Sube un archivo al backend. Si el servidor rechaza la subida (cuota, límites,
+   moderación), el error muestra el texto para la persona (campo "mensaje").
+   El código original queda en err.codigo. */
 async function subirViaBackend(file, destino, tipo) {
     const s = await session();
     if (!s) throw new Error('Inicia sesión primero.');
@@ -476,7 +484,15 @@ async function subirViaBackend(file, destino, tipo) {
     fd.append('tipo', tipo);
     const r = await fetch('/api/media/upload', { method: 'POST', headers: { 'Authorization': 'Bearer ' + s.access_token }, body: fd });
     const d = await r.json().catch(() => ({}));
-    if (!r.ok || !d.ok) throw new Error(d.error || 'No se pudo subir el archivo.');
+    if (!r.ok || !d.ok) {
+        const legible = d.mensaje
+            || (d.error && !/^[a-z_]+$/.test(d.error) ? d.error : null)
+            || 'No se pudo subir el archivo.';
+        const err = new Error(legible);
+        err.status = r.status;
+        err.codigo = d.error ? String(d.error) : '';
+        throw err;
+    }
     return d;
 }
 
