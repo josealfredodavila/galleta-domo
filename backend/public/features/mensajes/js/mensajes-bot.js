@@ -1,15 +1,20 @@
 // ================================================================
-// MENSAJES · BOT MARQUINHOS v2.6 · MÓDULO 4 DE 8
-// Ruta: frontend/features/mensajes/js/mensajes-bot.js
+// MENSAJES · BOT MARQUINHOS v2.7 · MÓDULO 4 DE 8
+// Ruta: backend/public/features/mensajes/js/mensajes-bot.js
 // Depende de: mensajes-core.js, mensajes-scroll-media.js,
 //             mensajes-chats.js
+//
+// CAMBIOS v2.7:
+//  - La nota de voz del usuario se muestra al instante en pantalla
+//    (sin necesidad de recargar) usando .select('*').single() y
+//    append(filaUsuario, true), eliminando antes la burbuja temporal.
+//  - Se añade aviso si la inserción en historial falla.
 //
 // CAMBIOS v2.6:
 //  - La nota de voz para Marquinhos se sube por el backend
 //    (subirViaBackend, destino chat-audio, tipo audio). Así cuenta
 //    para la cuota del plan y recibe los mismos mensajes de error.
 //  - Ya no se sube directamente a Storage desde el navegador.
-//  - Resto igual a v2.5.
 //
 // CAMBIOS v2.5:
 //  - Resumen corto en vivo junto al indicador debajo de la pregunta
@@ -1200,8 +1205,8 @@ async function grabarVozParaBot() {
 
 // ================================================================
 // ENVIAR NOTA DE VOZ A MARQUINHOS
-// v2.6: la nota se sube por el backend (cuota y límites), no
-//       directamente a Storage desde el navegador.
+// v2.7: la nota del usuario se muestra al instante (sin recargar).
+//       Sigue subiendo por el backend (cuota y límites).
 // ================================================================
 
 async function enviarVozAlBot(file) {
@@ -1342,8 +1347,10 @@ async function enviarVozAlBot(file) {
             );
         }
 
+        /* 1) Guarda la nota del usuario y recupera la fila para mostrarla. */
+        let filaUsuario = null;
         try {
-            await db
+            const insUsuario = await db
                 .from('mensajes_chat')
                 .insert({
                     remitente_id: user.id,
@@ -1355,12 +1362,27 @@ async function enviarVozAlBot(file) {
                     leido: true,
                     editado: false,
                     eliminado: false
-                });
+                })
+                .select('*')
+                .single();
+
+            if (insUsuario.error) throw insUsuario.error;
+            filaUsuario = insUsuario.data;
 
         } catch (e) {
             console.warn('No se pudo guardar la nota de voz:', e);
+            toast('Tu nota se escuchó, pero no quedó guardada en el historial.', 'warning');
         }
 
+        /* 2) Quita la burbuja temporal y muestra la nota real al instante. */
+        const temp = document.getElementById(tempId);
+        if (temp) temp.remove();
+
+        if (filaUsuario) {
+            append(filaUsuario, true);
+        }
+
+        /* 3) Guarda la respuesta de texto del bot. */
         try {
             if (data.reply) {
                 await db
@@ -1382,6 +1404,7 @@ async function enviarVozAlBot(file) {
 
         guardado = true;
 
+        /* 4) Muestra la respuesta del bot (con transcripción y audio si existe). */
         const botId = 'voice-bot-' + Date.now();
 
         let botBody = '<div class="bubble-bot-info">MARQUINHOS</div>';
