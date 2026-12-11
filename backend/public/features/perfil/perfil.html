@@ -664,6 +664,23 @@
     .pi-form input, .pi-form textarea { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,.12); background: rgba(0,0,0,.4); color: #f0f4f8; font: inherit; font-size: .85rem; box-sizing: border-box; }
     .pi-form textarea { min-height: 70px; resize: vertical; }
     .pi-form[hidden] { display: none; }
+
+    /* ================ CAMPANITA DE NOTIFICACIONES (v1) ================ */
+    .pn-bell { position: relative; width: 38px; height: 38px; border-radius: 50%; border: 1px solid rgba(0,229,255,.28); background: rgba(0,229,255,.06); color: #5cc8ff; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; flex-shrink: 0; -webkit-tap-highlight-color: transparent; }
+    .pn-bell[hidden] { display: none !important; }
+    .pn-bell svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+    .pn-badge { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: #ff3366; color: #fff; font-size: .6rem; font-weight: 700; display: flex; align-items: center; justify-content: center; box-sizing: border-box; }
+    .pn-badge[hidden] { display: none; }
+    .pn-bell.sonar { animation: pnSonar 1.2s ease-out 2; }
+    @keyframes pnSonar { 0% { box-shadow: 0 0 0 0 rgba(0,229,255,.6); } 100% { box-shadow: 0 0 0 14px rgba(0,229,255,0); } }
+    @media (prefers-reduced-motion: reduce) { .pn-bell.sonar { animation: none !important; } }
+    .pn-panel { position: fixed; top: 72px; right: 12px; width: min(92vw, 360px); max-height: 70vh; overflow-y: auto; background: #060b12; border: 1px solid rgba(0,229,255,.3); border-radius: 16px; box-shadow: 0 14px 40px rgba(0,0,0,.6); z-index: 9500; display: none; }
+    .pn-panel.open { display: block; }
+    .pn-head { padding: 12px 14px; border-bottom: 1px solid rgba(255,255,255,.08); font-family: Orbitron, monospace; font-size: .7rem; letter-spacing: 1px; color: #bfefff; }
+    .pn-item { display: block; width: 100%; text-align: left; padding: 11px 14px; background: transparent; border: 0; border-bottom: 1px solid rgba(255,255,255,.06); color: #e6f1ff; font: inherit; font-size: .8rem; box-sizing: border-box; }
+    .pn-item.nueva { background: rgba(0,229,255,.06); }
+    .pn-item small { display: block; color: #6f8ba0; font-size: .66rem; margin-top: 3px; }
+    .pn-vacio { padding: 18px; text-align: center; color: #6f8ba0; font-size: .78rem; }
 </style>
 </head>
 <body>
@@ -682,6 +699,10 @@
         <span class="logo-badge">✦ WEB3</span>
     </a>
     <div class="header-actions" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="pn-bell" id="pnBell" aria-label="Notificaciones" aria-haspopup="true" aria-expanded="false" hidden>
+            <svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            <span class="pn-badge" id="pnBadge" hidden>0</span>
+        </button>
         <span class="launch-region-pill" id="launchRegionBadge" aria-label="Región y zona horaria">
             <span class="launch-region-flag" id="launchRegionFlag" aria-hidden="true">🇲🇽</span>
             <span id="launchRegionName">México</span>
@@ -1313,6 +1334,11 @@
         <button id="btnHacerLlamada" type="button">Llamar</button>
         <button id="btnCerrarLlamar" type="button">Cerrar</button>
     </div>
+</div>
+
+<div class="pn-panel" id="pnPanel" role="dialog" aria-label="Notificaciones">
+    <div class="pn-head">NOTIFICACIONES</div>
+    <div id="pnLista"></div>
 </div>
 
 <div class="toast" id="toast"></div>
@@ -2520,6 +2546,149 @@
     } else {
         iniciar();
     }
+})();
+</script>
+
+<script>
+/* CAMPANITA DE NOTIFICACIONES · MENCIONES EN TIEMPO REAL (v1) */
+(function () {
+    'use strict';
+    var btn = document.getElementById('pnBell');
+    var badge = document.getElementById('pnBadge');
+    var panel = document.getElementById('pnPanel');
+    var cont = document.getElementById('pnLista');
+    if (!btn || !panel || !badge || !cont) return;
+
+    var uid = null, canal = null, lista = [];
+
+    async function esperarCliente() {
+        for (var i = 0; i < 100 && !window.supabaseClient; i++) {
+            await new Promise(function (r) { setTimeout(r, 100); });
+        }
+        return window.supabaseClient || null;
+    }
+
+    function fechaLocal(f) {
+        var s = String(f || '');
+        return new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : s + 'Z');
+    }
+
+    function hace(f) {
+        var d = fechaLocal(f);
+        var s = Math.round((Date.now() - d) / 1000);
+        if (s < 60) return 'hace un momento';
+        if (s < 3600) return 'hace ' + Math.round(s / 60) + ' min';
+        if (s < 86400) return 'hace ' + Math.round(s / 3600) + ' h';
+        return d.toLocaleDateString('es-MX', { day: 'numeric', month: 'short' });
+    }
+
+    function pintarBadge() {
+        var n = lista.filter(function (x) { return !x.leida; }).length;
+        badge.hidden = n === 0;
+        badge.textContent = n > 9 ? '9+' : String(n);
+    }
+
+    function pintarLista() {
+        cont.textContent = '';
+        if (!lista.length) {
+            var v = document.createElement('div');
+            v.className = 'pn-vacio';
+            v.textContent = 'Aún no tienes notificaciones.';
+            cont.appendChild(v);
+            return;
+        }
+        lista.forEach(function (n) {
+            var item = document.createElement('div');
+            item.className = 'pn-item' + (n.leida ? '' : ' nueva');
+            item.textContent = n.mensaje || 'Nueva notificación';
+            var s = document.createElement('small');
+            s.textContent = hace(n.fecha);
+            item.appendChild(s);
+            cont.appendChild(item);
+        });
+    }
+
+    async function cargar() {
+        var r = await window.supabaseClient
+            .from('notificaciones')
+            .select('id,tipo,mensaje,leida,fecha,metadata')
+            .eq('user_id', uid)
+            .order('fecha', { ascending: false })
+            .limit(30);
+        if (!r.error) { lista = r.data || []; pintarLista(); pintarBadge(); }
+    }
+
+    async function marcarLeidas() {
+        if (!lista.some(function (x) { return !x.leida; })) return;
+        lista.forEach(function (x) { x.leida = true; });
+        pintarLista(); pintarBadge();
+        await window.supabaseClient.from('notificaciones')
+            .update({ leida: true }).eq('user_id', uid).eq('leida', false);
+    }
+
+    function sonar() {
+        btn.classList.remove('sonar');
+        void btn.offsetWidth;
+        btn.classList.add('sonar');
+    }
+
+    function llegoNueva(n) {
+        lista = [n].concat(lista).slice(0, 30);
+        pintarLista(); pintarBadge(); sonar();
+        if (typeof window.showToast === 'function') {
+            window.showToast('💬 ' + (n.mensaje || 'Nueva mención'), 'success');
+        }
+    }
+
+    function suscribir() {
+        canal = window.supabaseClient
+            .channel('notif-' + uid)
+            .on('postgres_changes',
+                { event: 'INSERT', schema: 'public', table: 'notificaciones', filter: 'user_id=eq.' + uid },
+                function (p) { llegoNueva(p.new); })
+            .subscribe();
+    }
+
+    function abrir() {
+        panel.classList.add('open');
+        btn.setAttribute('aria-expanded', 'true');
+        marcarLeidas();
+    }
+
+    function cerrar() {
+        panel.classList.remove('open');
+        btn.setAttribute('aria-expanded', 'false');
+    }
+
+    btn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        if (panel.classList.contains('open')) cerrar(); else abrir();
+    });
+    panel.addEventListener('click', function (e) { e.stopPropagation(); });
+    document.addEventListener('click', cerrar);
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') cerrar(); });
+
+    document.addEventListener('visibilitychange', function () {
+        if (!document.hidden && uid) cargar();
+    });
+    window.addEventListener('pagehide', function () {
+        if (canal && window.supabaseClient) window.supabaseClient.removeChannel(canal);
+    });
+
+    async function iniciar() {
+        var c = await esperarCliente();
+        if (!c) return;
+        var s = await c.auth.getSession();
+        var u = s.data && s.data.session && s.data.session.user;
+        if (!u) return;
+        uid = u.id;
+        btn.hidden = false;
+        await cargar();
+        suscribir();
+    }
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar, { once: true });
+    else iniciar();
 })();
 </script>
 
