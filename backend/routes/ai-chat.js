@@ -1,25 +1,28 @@
 /* ================================================================
-   routes/ai-chat.js - CHAT DE TEXTO CON MARQUINHOS + ESTUDIO IA (v2.5)
-   PRODUCCIÓN - GROQ + OpenAI (Edición de Imagen / TTS)
-   ================================================================ */
+   routes/ai-chat.js — CHAT DE TEXTO CON MARQUINHOS (v3.0)
+   ================================================================
+   Solo contiene POST /api/ai/chat.
+   Movidos a routes/ai-studio.js: /editar-imagen y /tts.
+   Usa el cliente compartido lib/supabase-admin.js.
+
+   ⚠️ Pendiente: este endpoint NO tiene cuota ni planGuard.
+   Confirmar con grep si el frontend lo usa; si sí, añadir cuota
+   antes de abrir a usuarios reales.
+================================================================ */
 
 'use strict';
 
 const express = require('express');
 const router = express.Router();
-const { createClient } = require('@supabase/supabase-js');
 const axios = require('axios');
-const FormData = require('form-data');
-const { S3Client, PutObjectCommand } = require('@aws-sdk/client-s3');
+
+const supabaseAdmin = require('../lib/supabase-admin');
 
 /* ================================================================
    CONFIGURACIÓN
 ================================================================ */
 
 const GROQ_API_KEY = process.env.GROQ_API_KEY;
-const OPENAI_API_KEY = process.env.OPENAI_API_KEY;
-const SUPABASE_URL = process.env.SUPABASE_URL;
-const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
 const GROQ_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions';
 const GROQ_MODEL = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
@@ -27,41 +30,6 @@ const GROQ_TIMEOUT_MS = 30000;
 
 const MAX_TOKENS_RESPUESTA = 180;
 const MAX_CARACTERES_RESPUESTA = 500;
-
-/* ================================================================
-   R2 (Cloudflare)
-================================================================ */
-
-const R2_BUCKET = process.env.R2_BUCKET || 'csariels-media';
-const R2_PUBLIC_URL = (process.env.R2_PUBLIC_URL || '').replace(/\/$/, '');
-
-const s3 = new S3Client({
-    region: 'auto',
-    endpoint: process.env.R2_ENDPOINT,
-    credentials: {
-        accessKeyId: process.env.R2_ACCESS_KEY_ID,
-        secretAccessKey: process.env.R2_SECRET_ACCESS_KEY
-    }
-});
-
-/* ================================================================
-   SUPABASE ADMIN
-================================================================ */
-
-const supabaseAdmin =
-    SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY
-        ? createClient(
-            SUPABASE_URL,
-            SUPABASE_SERVICE_ROLE_KEY,
-            {
-                auth: {
-                    autoRefreshToken: false,
-                    persistSession: false,
-                    detectSessionInUrl: false
-                }
-            }
-        )
-        : null;
 
 /* ================================================================
    AUTENTICACIÓN
@@ -409,228 +377,5 @@ router.post(
         }
     }
 );
-
-/* ================================================================
-   POST /editar-imagen (OpenAI GPT Image 1)
-   Requiere: OPENAI_API_KEY, R2 configurado
-================================================================ */
-
-router.post('/editar-imagen', autenticar, async (req, res) => {
-    const inicio = Date.now();
-    try {
-        if (!OPENAI_API_KEY) {
-            return res.status(500).json({ success: false, error: 'OpenAI no configurado en el servidor.' });
-        }
-        if (!R2_PUBLIC_URL) {
-            return res.status(500).json({ success: false, error: 'R2 no configurado en el servidor.' });
-        }
-
-        const { imagen_url, prompt } = req.body || {};
-
-        if (!imagen_url || typeof imagen_url !== 'string') {
-            return res.status(400).json({ success: false, error: 'Falta imagen_url.' });
-        }
-        if (!prompt || typeof prompt !== 'string' || prompt.trim().length < 3) {
-            return res.status(400).json({ success: false, error: 'El prompt debe tener al menos 3 caracteres.' });
-        }
-        if (prompt.length > 1000) {
-            return res.status(400).json({ success: false, error: 'El prompt no puede exceder 1000 caracteres.' });
-        }
-
-        let total = 0;
-        let esPro = false;
-        try {
-            const { data: countData } = await supabaseAdmin.rpc('contar_ediciones_ia_mes', { p_usuario_id: req.user.id });
-            total = Number(countData) || 0;
-
-            const { data: memData } = await supabaseAdmin.rpc('obtener_membresia_usuario', { p_usuario_id: req.user.id });
-            const m = Array.isArray(memData) ? memData[0] : memData;
-            esPro = Boolean(m && m.activa && m.vence_at && new Date(m.vence_at) > new Date());
-        } catch (e) {
-            console.error('⚠️ Error consultando cuota IA:', e.message);
-            total = 0;
-            esPro = false;
-        }
-
-        const limite = esPro ? 50 : 3;
-        if (total >= limite) {
-            return res.status(429).json({
-                success: false,
-                error: 'limite_ia_alcanzado',
-                mensaje: `Llegaste a tu límite de ${limite} ediciones IA este mes.`,
-                limite, usadas: total, disponibles: 0
-            });
-        }
-
-        let bufferOriginal;
-        try {
-            const imgResp = await axios.get(imagen_url, {
-                responseType: 'arraybuffer',
-                timeout: 30000,
-                maxContentLength: 20 * 1024 * 1024
-            });
-            bufferOriginal = Buffer.from(imgResp.data);
-        } catch (e) {
-            console.error('❌ No se pudo descargar la imagen original:', e.message);
-            return res.status(400).json({ success: false, error: 'No se pudo descargar la imagen original.' });
-        }
-
-        const formData = new FormData();
-        formData.append('model', 'gpt-image-1');
-        formData.append('image', bufferOriginal, { filename: 'original.png', contentType: 'image/png' });
-        formData.append('prompt', prompt.trim());
-        formData.append('n', '1');
-        formData.append('size', '1024x1024');
-
-        let respuestaOpenAI;
-        try {
-            respuestaOpenAI = await axios.post(
-                'https://api.openai.com/v1/images/edits',
-                formData,
-                {
-                    headers: { Authorization: `Bearer ${OPENAI_API_KEY}`, ...formData.getHeaders() },
-                    timeout: 60000,
-                    maxContentLength: 50 * 1024 * 1024
-                }
-            );
-        } catch (e) {
-            const detalle = e.response && e.response.data ? JSON.stringify(e.response.data) : e.message;
-            console.error('❌ Error OpenAI editar-imagen:', detalle);
-            return res.status(502).json({ success: false, error: 'OpenAI no pudo procesar la imagen. Intenta con otro prompt.' });
-        }
-
-        const primer = respuestaOpenAI.data && respuestaOpenAI.data.data && respuestaOpenAI.data.data[0];
-        if (!primer || !primer.b64_json) {
-            return res.status(502).json({ success: false, error: 'OpenAI no devolvió una imagen válida.' });
-        }
-
-        const bufferResultado = Buffer.from(primer.b64_json, 'base64');
-        const nombreArchivo = `ia/imagenes/${req.user.id}/${Date.now()}.png`;
-
-        try {
-            await s3.send(new PutObjectCommand({
-                Bucket: R2_BUCKET,
-                Key: nombreArchivo,
-                Body: bufferResultado,
-                ContentType: 'image/png',
-                CacheControl: 'public, max-age=3600'
-            }));
-        } catch (e) {
-            console.error('❌ Error subiendo a R2:', e.message);
-            return res.status(500).json({ success: false, error: 'No se pudo guardar el resultado.' });
-        }
-
-        const urlFinal = `${R2_PUBLIC_URL}/${nombreArchivo}`;
-
-        try {
-            await supabaseAdmin.from('ai_jobs').insert({
-                usuario_id: req.user.id,
-                tipo: 'editar_imagen',
-                prompt: prompt.trim(),
-                url_origen: imagen_url,
-                url_resultado: urlFinal
-            });
-        } catch (e) {
-            console.warn('⚠️ No se registró job de IA:', e.message);
-        }
-
-        const duracion = Date.now() - inicio;
-        console.log('✅ Imagen editada:', { ms: duracion, url: urlFinal });
-
-        return res.json({
-            success: true,
-            url: urlFinal,
-            cuota_restante: Math.max(0, limite - total - 1)
-        });
-
-    } catch (error) {
-        console.error('❌ Error /editar-imagen:', error.message);
-        return res.status(500).json({ success: false, error: 'Error al editar la imagen.' });
-    }
-});
-
-/* ================================================================
-   POST /tts (OpenAI Text-to-Speech)
-================================================================ */
-
-router.post('/tts', autenticar, async (req, res) => {
-    const inicio = Date.now();
-    try {
-        if (!OPENAI_API_KEY) {
-            return res.status(500).json({ success: false, error: 'OpenAI no configurado en el servidor.' });
-        }
-        if (!R2_PUBLIC_URL) {
-            return res.status(500).json({ success: false, error: 'R2 no configurado en el servidor.' });
-        }
-
-        const { texto, voz = 'alloy' } = req.body || {};
-        const vocesValidas = ['alloy', 'echo', 'fable', 'onyx', 'nova', 'shimmer'];
-
-        if (!texto || typeof texto !== 'string' || !texto.trim()) {
-            return res.status(400).json({ success: false, error: 'Falta el texto.' });
-        }
-        if (texto.length > 4000) {
-            return res.status(400).json({ success: false, error: 'El texto no puede exceder 4000 caracteres.' });
-        }
-        if (!vocesValidas.includes(voz)) {
-            return res.status(400).json({ success: false, error: 'Voz no válida.' });
-        }
-
-        let respuestaAudio;
-        try {
-            respuestaAudio = await axios.post(
-                'https://api.openai.com/v1/audio/speech',
-                {
-                    model: 'tts-1',
-                    input: texto.trim(),
-                    voice: voz,
-                    response_format: 'mp3'
-                },
-                {
-                    headers: {
-                        Authorization: `Bearer ${OPENAI_API_KEY}`,
-                        'Content-Type': 'application/json'
-                    },
-                    responseType: 'arraybuffer',
-                    timeout: 60000,
-                    maxContentLength: 20 * 1024 * 1024
-                }
-            );
-        } catch (e) {
-            const detalle = e.response && e.response.data
-                ? Buffer.from(e.response.data).toString('utf8').slice(0, 200)
-                : e.message;
-            console.error('❌ Error OpenAI TTS:', detalle);
-            return res.status(502).json({ success: false, error: 'OpenAI no pudo generar la voz.' });
-        }
-
-        const bufferAudio = Buffer.from(respuestaAudio.data);
-        const nombreArchivo = `ia/voces/${req.user.id}/${Date.now()}.mp3`;
-
-        try {
-            await s3.send(new PutObjectCommand({
-                Bucket: R2_BUCKET,
-                Key: nombreArchivo,
-                Body: bufferAudio,
-                ContentType: 'audio/mpeg',
-                CacheControl: 'public, max-age=3600'
-            }));
-        } catch (e) {
-            console.error('❌ Error subiendo audio a R2:', e.message);
-            return res.status(500).json({ success: false, error: 'No se pudo guardar el audio.' });
-        }
-
-        const urlFinal = `${R2_PUBLIC_URL}/${nombreArchivo}`;
-        const duracion = Date.now() - inicio;
-
-        console.log('✅ Voz generada:', { ms: duracion, url: urlFinal });
-
-        return res.json({ success: true, url: urlFinal });
-
-    } catch (error) {
-        console.error('❌ Error /tts:', error.message);
-        return res.status(500).json({ success: false, error: 'Error al generar la voz.' });
-    }
-});
 
 module.exports = router;
