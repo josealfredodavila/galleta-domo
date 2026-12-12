@@ -1016,6 +1016,8 @@ montarRouter('/api/promi', './routes/promi', 'routes/promi');
 
 montarRouter('/api/ai', './routes/ai-chat', 'routes/ai-chat');
 
+montarRouter('/api/ai', './routes/ai-studio', 'routes/ai-studio');
+
 montarRouter('/api/ai/voice', './routes/ai-voice', 'routes/ai-voice');
 
 montarRouter('/api/ai/chat-pet', './routes/ai-chat-pet', 'routes/ai-chat-pet');
