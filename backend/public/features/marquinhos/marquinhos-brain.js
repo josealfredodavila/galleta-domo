@@ -1,28 +1,22 @@
 // ================================================================
-// MARQUINHOS · BRAIN v7.8
+// MARQUINHOS · BRAIN v7.9
 // Memoria por usuario (RAG) + filtro de recuerdos + respuestas locales
 // + MÚSICA (Deezer: enlace de canción, sin audio)
 // + EVENTOS (Ticketmaster Discovery: solo lectura, enlace oficial)
 // + ESTADO REAL DE MENSAJES / SOLICITUDES / BLOQUEADOS (Supabase)
 //
-// v7.8 — Solicitudes de amistad se cuentan en la tabla "contactos"
-//        (contacto_id = usuario de la sesión, estado = 'pendiente'),
-//        igual que en solicitudes.js. Rutas de Contactos apuntan a
-//        /features/contactos/contactos.html.
-//        Mensajes (mensajes_chat) y bloqueados (bloqueos) sin cambios.
-// v7.7 — Nombres de tablas y columnas verificados contra Supabase
-//        (proyecto Csariels ecosistema).
-// v7.6 — Las preguntas sobre mensajes ya no pasan al backend ni a
-//        las respuestas comerciales (planes, precios, cobros).
-//        Se consulta el estado real de la sesión del usuario
-//        (conteos) y se enlaza a la vista de Mensajes.
-//        Respeta el interruptor "Consultas rápidas al usuario".
-// v7.5 — Conocimiento del ecosistema verificado contra Supabase
-//        (planes, precios, NFT, Es.stoks, Muro, Mercado, Live, IA).
-//        Precios y plazos corregidos. Se envía al backend en el
-//        campo "conocimiento" para que Marquinhos responda con datos.
-//        Estilo natural: sin saludos repetidos ni tono forzado.
-//        Se limpia el "Hola de nuevo" si el backend lo devuelve.
+// v7.9 — Un solo intento contra /api/ai/chat-pet. Se eliminan el
+//        fallback a /api/ai/chat y el reintento automático para no
+//        consumir cuota dos veces cuando el servidor ya cobró.
+//        Errores claros según el motivo (sesión, límite, tiempo,
+//        servidor o conexión). La respuesta local sigue disponible
+//        para preguntas frecuentes, sin tocar el servidor.
+// v7.8 — Solicitudes de amistad en la tabla "contactos" (contacto_id,
+//        estado = 'pendiente'). Rutas de Contactos actualizadas.
+// v7.7 — Nombres de tablas y columnas verificados en Supabase.
+// v7.6 — Preguntas sobre mensajes resueltas con conteos reales; no
+//        pasan al backend ni a respuestas comerciales.
+// v7.5 — Conocimiento verificado enviado al backend. Estilo natural.
 // ================================================================
 
 'use strict';
@@ -30,7 +24,7 @@
 (function () {
     if (window.MarquinhosBrain) return;
 
-    const VERSION = '7.8';
+    const VERSION = '7.9';
     const TIMEOUT_MS = 30000;
     const HISTORIAL_ENVIO = 20;
     const HISTORIAL_CHARS = 2000;
@@ -40,8 +34,6 @@
     const MEMORIA_MAX_LONGITUD = 500;
     const EMBEDDINGS_ENDPOINT = '/api/ai/embeddings';
     const CHAT_PET_ENDPOINT = '/api/ai/chat-pet';
-    const CHAT_ENDPOINT = '/api/ai/chat';
-    const CONTEXTO_PET = 'marquinhos_pet';
     const CONFIG_KEY = 'marquinhos_config';
 
     // ============================================================
@@ -53,12 +45,6 @@
 
     // ============================================================
     // MENSAJES: mapa de tablas y columnas (verificado en Supabase)
-    //   tabla           → nombre de la tabla en Supabase
-    //   colDestinatario → columna con el id del usuario dueño de la bandeja
-    //   colEstado       → columna de estado (null = sin filtro de estado)
-    //   valorPendiente  → valor de colEstado que significa "por revisar"
-    //   filtrosExtra    → filtros fijos adicionales (eq) para contar bien
-    //   ruta            → vista a enlazar
     // ============================================================
     const MENSAJES_CONFIG = {
         mensajes: {
@@ -93,8 +79,6 @@
     // ============================================================
     // CONOCIMIENTO DEL ECOSISTEMA (solo información pública)
     // Fuente: base de datos Csariels ecosistema (verificada).
-    // Los precios pueden cambiar: si el backend trae valores
-    // actualizados, esos tienen prioridad.
     // ============================================================
     const CONOCIMIENTO_ECOSISTEMA = {
         nombre: 'Sariel\'s',
@@ -166,7 +150,6 @@
         ]
     };
 
-    // Reglas de estilo que el backend debe seguir al responder
     const ESTILO_RESPUESTA = {
         idioma: 'español de México, natural y cercano',
         longitud: 'breve: 1 a 3 frases salvo que el usuario pida detalle',
@@ -193,9 +176,6 @@
 
     // ============================================================
     // INTENCIÓN: ESTADO DE MENSAJES / SOLICITUDES / BLOQUEADOS
-    // Se evalúa ANTES de cualquier llamada al backend.
-    // Si la pregunta suena comercial (planes, precios, cobros),
-    // no es una consulta de estado: se deja al flujo normal.
     // ============================================================
     const RE_COMERCIAL = /\b(plan|planes|precio|precios|cuesta|cuanto cuesta|costo|cobr\w*|pag(ar|o|os|a)|mensual\w*|suscrip\w*|membres\w*|incluye\w*|limite\w*|premium|basico|pro|gratis|tarifa\w*)\b/;
     const RE_TEMA_BLOQUEADOS = /\b(bloquead[oa]s?|bloquear|bloqueo|bloqueos)\b/;
@@ -228,8 +208,7 @@
     }
 
     // ============================================================
-    // RESPUESTAS LOCALES (fallback sin red)
-    // Solo datos verificados y tono natural.
+    // RESPUESTAS LOCALES (sin red, sin consumir cuota)
     // ============================================================
     const RESPUESTAS_LOCALES = [
         { keys: ['es.stok', 'es.stoks', 'es stok', 'es stoks', 'estok', 'estoks', 'stoks'],
@@ -335,8 +314,6 @@
 
     // ============================================================
     // LIMPIEZA DE SALUDOS REPETIDOS
-    // Si el backend responde "Hola de nuevo" y ya hubo conversación,
-    // se quita la frase "de nuevo" para no sonar robótico.
     // ============================================================
     function limpiarSaludoRepetido(reply, historial) {
         if (!reply || typeof reply !== 'string') return reply;
@@ -440,8 +417,6 @@
 
     // ============================================================
     // ESTADO REAL DE MENSAJES / SOLICITUDES / BLOQUEADOS
-    // Solo cuenta filas del usuario de la sesión (head: true, sin
-    // traer contenido, para no gastar egress).
     // ============================================================
     async function obtenerUsuarioId(cliente) {
         try {
@@ -484,7 +459,6 @@
             if (n === 0) return 'No tienes solicitudes pendientes.';
             return 'Tienes ' + n + ' ' + plural(n, 'solicitud pendiente', 'solicitudes pendientes') + '. Puedes revisarlas en Contactos.';
         }
-        // bloqueados
         if (n === 0) return 'No tienes usuarios bloqueados.';
         return 'Tienes ' + n + ' ' + plural(n, 'usuario bloqueado', 'usuarios bloqueados') + '. Puedes revisarlos en Contactos.';
     }
@@ -612,8 +586,7 @@
     }
 
     // ============================================================
-    // MÚSICA: validación y emisión del evento
-    // Deezer devuelve titulo, artista, caratula y enlace (sin audio).
+    // MÚSICA
     // ============================================================
     function musicaValida(m) {
         return Boolean(
@@ -639,8 +612,7 @@
     }
 
     // ============================================================
-    // EVENTOS: validación y emisión del evento
-    // Ticketmaster Discovery (solo lectura). Solo enlaces oficiales.
+    // EVENTOS (Ticketmaster Discovery, solo enlaces oficiales)
     // ============================================================
     function enlaceTicketmasterSeguro(url) {
         if (typeof url !== 'string') return false;
@@ -678,7 +650,8 @@
     }
 
     // ============================================================
-    // ENDPOINTS DE CHAT
+    // LLAMADA AL ENDPOINT (un solo intento)
+    // Devuelve siempre un objeto con ok, status o aborted.
     // ============================================================
     async function llamarEndpoint(url, payload, token) {
         const ctrl = new AbortController();
@@ -714,7 +687,7 @@
             const eventos = listaEventosValida(data && data.eventos);
 
             if (reply && typeof reply === 'string' && reply.trim()) {
-                return { ok: true, reply: reply.trim(), musica: musica, eventos: eventos };
+                return { ok: true, status: resp.status, reply: reply.trim(), musica: musica, eventos: eventos };
             }
             return { ok: false, status: resp.status, error: 'respuesta vacía' };
         } catch (e) {
@@ -724,15 +697,23 @@
         }
     }
 
-    function esperar(ms) {
-        return new Promise(function (r) { setTimeout(r, ms); });
-    }
-
     function describirFallo(r) {
         if (!r) return 'sin datos';
         if (r.aborted) return 'tiempo agotado';
         if (r.status) return 'servidor ' + r.status + (r.error ? ': ' + String(r.error).slice(0, 80) : '');
         return 'sin red' + (r.error ? ' (' + String(r.error).slice(0, 60) + ')' : '');
+    }
+
+    /* Mensaje claro para la persona, según el motivo del fallo.
+       Usa solo el estado HTTP y el tipo de error, nunca el texto crudo. */
+    function mensajeDeFallo(r) {
+        if (!r) return 'Marquinhos no está disponible ahora. Intenta de nuevo.';
+        if (r.aborted) return 'Marquinhos tardó demasiado en responder. Intenta de nuevo.';
+        if (r.status === 401 || r.status === 403) return 'Tu sesión expiró. Vuelve a iniciar sesión.';
+        if (r.status === 429) return 'Hay muchas solicitudes en este momento. Espera un momento e intenta de nuevo.';
+        if (r.status === 504) return 'Marquinhos tardó demasiado en responder. Intenta de nuevo.';
+        if (r.status) return 'Marquinhos no pudo responder ahora. Intenta de nuevo en un momento.';
+        return 'No hay conexión con Marquinhos. Revisa tu internet e intenta de nuevo.';
     }
 
     function construirHistorial(historialLocal, mensajeActual) {
@@ -754,8 +735,8 @@
 
     // ============================================================
     // PREGUNTAR
-    // Devuelve { reply, musica, eventos } si hay resultados; si no, texto.
-    // Las preguntas de estado de mensajes se resuelven aquí, sin backend.
+    // Flujo: estado de mensajes (local) → respuesta local (sin red)
+    // → un solo intento a chat-pet → error claro si falla.
     // ============================================================
     async function preguntar(texto, historialLocal, modo) {
         if (!texto || typeof texto !== 'string') return '';
@@ -765,7 +746,7 @@
         window.MarquinhosBrain.ultimaMusica = null;
         window.MarquinhosBrain.ultimosEventos = null;
 
-        // 1) Estado real de mensajes / solicitudes / bloqueados
+        // 1) Estado real de mensajes / solicitudes / bloqueados (sin backend)
         const intencion = detectarIntencionMensajes(limpio);
         if (intencion) {
             const resultado = await responderEstadoMensajes(intencion);
@@ -776,81 +757,60 @@
             ? window.Marquinhos.getUserInfo() : null;
         const ctx = { nombre: userInfo ? userInfo.nombre : null };
 
+        // 2) Respuesta local para preguntas frecuentes (no consume cuota)
+        const local = buscarRespuestaLocal(limpio, ctx);
+        if (local) return local;
+
         const modoEnvio = (modo === 'texto') ? 'texto' : 'voz';
         const historialEnvio = construirHistorial(historialLocal, limpio);
-
-        let motivoFallo = '';
-        let contextoMemoria = '';
 
         try {
             const auth = await obtenerToken();
 
             if (!auth.token) {
-                motivoFallo = auth.motivo || 'sin sesión';
-                console.warn('[Marquinhos/Brain] Sin token:', motivoFallo);
-            } else {
-                const token = auth.token;
-
-                const embedding = await generarEmbedding(limpio, token);
-                const recuerdos = await buscarRecuerdos(embedding);
-
-                if (recuerdos.length > 0) {
-                    contextoMemoria =
-                        'Datos que recuerdas de este usuario (úsalos con naturalidad si son relevantes):\n' +
-                        recuerdos.map(function (r) { return '- ' + r.contenido; }).join('\n');
-                }
-
-                guardarRecuerdo(limpio, embedding);
-
-                const payload1 = {
-                    message: limpio,
-                    history: historialEnvio,
-                    page: window.location.pathname,
-                    user_name: ctx.nombre,
-                    memoria: contextoMemoria,
-                    modo: modoEnvio,
-                    conocimiento: CONOCIMIENTO_ECOSISTEMA,
-                    estilo: ESTILO_RESPUESTA
-                };
-
-                let r1 = await llamarEndpoint(CHAT_PET_ENDPOINT, payload1, token);
-
-                // Reintento solo si la red falló ANTES de llegar al servidor.
-                // Si el servidor respondió con error, no se reintenta:
-                // cada llamada consume un mensaje del plan.
-                if (!r1.ok && !r1.status && !r1.aborted) {
-                    await esperar(600);
-                    r1 = await llamarEndpoint(CHAT_PET_ENDPOINT, payload1, token);
-                }
-
-                if (r1.ok) {
-                    return entregarRespuesta(r1.reply, r1.musica, r1.eventos, historialEnvio);
-                }
-
-                const r2 = await llamarEndpoint(CHAT_ENDPOINT, {
-                    message: limpio,
-                    context: CONTEXTO_PET,
-                    history: historialEnvio,
-                    memoria: contextoMemoria,
-                    modo: modoEnvio,
-                    conocimiento: CONOCIMIENTO_ECOSISTEMA,
-                    estilo: ESTILO_RESPUESTA
-                }, token);
-
-                if (r2.ok) {
-                    return entregarRespuesta(r2.reply, r2.musica, r2.eventos, historialEnvio);
-                }
-
-                motivoFallo = 'chat-pet: ' + describirFallo(r1) + ' | chat: ' + describirFallo(r2);
+                console.warn('[Marquinhos/Brain] Sin token:', auth.motivo || 'sin sesión');
+                return 'Inicia sesión para hablar con Marquinhos.';
             }
+
+            const token = auth.token;
+
+            // 3) Memoria: recuperar y guardar recuerdos (no consume cuota)
+            const embedding = await generarEmbedding(limpio, token);
+            const recuerdos = await buscarRecuerdos(embedding);
+
+            let contextoMemoria = '';
+            if (recuerdos.length > 0) {
+                contextoMemoria =
+                    'Datos que recuerdas de este usuario (úsalos con naturalidad si son relevantes):\n' +
+                    recuerdos.map(function (r) { return '- ' + r.contenido; }).join('\n');
+            }
+
+            guardarRecuerdo(limpio, embedding);
+
+            // 4) Un solo intento. Si falla, NO se reintenta ni se llama a otra ruta,
+            //    para no consumir la cuota dos veces.
+            const resultado = await llamarEndpoint(CHAT_PET_ENDPOINT, {
+                message: limpio,
+                history: historialEnvio,
+                page: window.location.pathname,
+                user_name: ctx.nombre,
+                memoria: contextoMemoria,
+                modo: modoEnvio,
+                conocimiento: CONOCIMIENTO_ECOSISTEMA,
+                estilo: ESTILO_RESPUESTA
+            }, token);
+
+            if (resultado.ok) {
+                return entregarRespuesta(resultado.reply, resultado.musica, resultado.eventos, historialEnvio);
+            }
+
+            console.warn('[Marquinhos/Brain] chat-pet falló:', describirFallo(resultado));
+            return mensajeDeFallo(resultado);
+
         } catch (e) {
-            motivoFallo = 'error: ' + e.message;
+            console.error('[Marquinhos/Brain] Error inesperado:', e.message);
+            return 'Algo salió mal al hablar con Marquinhos. Intenta de nuevo.';
         }
-
-        const local = buscarRespuestaLocal(limpio, ctx);
-        if (local) return local;
-
-        return 'No pude conectarme ahora (' + motivoFallo.slice(0, 120) + '). Intenta de nuevo.';
     }
 
     // Une la respuesta con música y eventos (si los hay), limpia saludos
@@ -890,5 +850,5 @@
         ultimaMusica: null,
         ultimosEventos: null
     };
-    console.log('[Marquinhos/Brain] ✅ v' + VERSION + ' cargado (conocimiento + memoria RAG + música + eventos + estado de mensajes)');
+    console.log('[Marquinhos/Brain] ✅ v' + VERSION + ' cargado (un solo intento a chat-pet, sin fallback)');
 })();
