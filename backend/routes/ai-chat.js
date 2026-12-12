@@ -1,13 +1,10 @@
 /* ================================================================
-   routes/ai-chat.js — CHAT DE TEXTO CON MARQUINHOS (v3.0)
+   routes/ai-chat.js — CHAT DE TEXTO CON MARQUINHOS (v3.1)
    ================================================================
    Solo contiene POST /api/ai/chat.
    Movidos a routes/ai-studio.js: /editar-imagen y /tts.
-   Usa el cliente compartido lib/supabase-admin.js.
-
-   ⚠️ Pendiente: este endpoint NO tiene cuota ni planGuard.
-   Confirmar con grep si el frontend lo usa; si sí, añadir cuota
-   antes de abrir a usuarios reales.
+   Usa el cliente compartido lib/supabase-admin.js y controla cuota
+   mediante services/plan-guard.js.
 ================================================================ */
 
 'use strict';
@@ -17,6 +14,7 @@ const router = express.Router();
 const axios = require('axios');
 
 const supabaseAdmin = require('../lib/supabase-admin');
+const planGuard = require('../services/plan-guard');
 
 /* ================================================================
    CONFIGURACIÓN
@@ -280,6 +278,20 @@ router.post(
             }
 
             const mensajeLimpio = message.trim().slice(0, 4000);
+
+            const permiso = await planGuard.consumirMensaje({
+                usuarioId: req.user.id,
+                personaje: 'marquinhos'
+            });
+
+            if (!permiso.permitido) {
+                return res.status(200).json({
+                    success: true,
+                    reply: 'No puedo responder ahora mismo. Revisa tu plan para seguir platicando.',
+                    limitado: true,
+                    motivo: permiso.motivo
+                });
+            }
 
             console.log('💬 Marquinhos recibió mensaje:', {
                 userId: req.user && req.user.id ? req.user.id : null,
